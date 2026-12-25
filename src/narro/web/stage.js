@@ -188,7 +188,7 @@
     if (!font?.startsWith("media/")) return;
     const name = font.replace(/\W/g, "-");
     if ([...document.fonts].some((face) => face.family.replaceAll('"', "") === name)) return;
-    const face = new FontFace(name, `url("${font}")`);
+    const face = new FontFace(name, `url("${font}")`, { weight: "100 900" });
     document.fonts.add(face);
     face.load().catch(() => {});
   }

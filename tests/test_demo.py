@@ -14,7 +14,7 @@ from narro.store import Refused
 
 PAGE = str(Path(__file__).parent / "demo_page.html")
 WIDE, HIGH = 1280, 800
-RATE = 30
+RATE = 60
 STEPS = [
     {
         "open": PAGE,
@@ -55,7 +55,7 @@ def played(tmp_path_factory):
     made = demo.play(load(), STEPS, folder, "board")
     command = [tool("ffmpeg"), "-v", "error", "-i", str(folder / "board.mp4"), "-vf", f"scale={WIDE}:{HIGH}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     raw = subprocess.run(command, capture_output=True, check=True).stdout
-    frames = np.frombuffer(raw, np.uint8).reshape(-1, HIGH, WIDE, 3).astype(np.int16)
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, HIGH, WIDE, 3)
     return made, frames, folder / "board.mp4"
 
 
@@ -68,7 +68,7 @@ def first_change(frames, moment, area):
     """Seconds from a moment to the first video frame that differs from the last one before it."""
     left, top, right, bottom = area
     index = math.ceil(moment * RATE - 0.05) - 1
-    before = frames[index, top:bottom, left:right]
+    before = frames[index, top:bottom, left:right].astype(np.int16)
     while np.abs(frames[index, top:bottom, left:right] - before).max() < 40:
         index += 1
     return index / RATE - moment
@@ -79,12 +79,12 @@ def pink_middle(frame):
     return (columns.min() + columns.max() + 1) / 2, (rows.min() + rows.max() + 1) / 2
 
 
-def test_the_video_is_thirty_even_frames_a_second(played):
+def test_the_video_is_sixty_even_frames_a_second(played):
     made, frames, video = played
     command = [tool("ffprobe"), "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,pix_fmt,width,height,r_frame_rate:frame=pts_time", "-of", "json", str(video)]
     told = json.loads(subprocess.run(command, capture_output=True, check=True, text=True).stdout)
     stream = told["streams"][0]
-    assert (stream["codec_name"], stream["pix_fmt"], stream["width"], stream["height"], stream["r_frame_rate"]) == ("h264", "yuv420p", 2560, 1600, "30/1")
+    assert (stream["codec_name"], stream["pix_fmt"], stream["width"], stream["height"], stream["r_frame_rate"]) == ("h264", "yuv420p", 2560, 1600, "60/1")
     assert (made["width"], made["height"], made["src"]) == (2560, 1600, "media/board.mp4")
     for index, frame in enumerate(told["frames"]):
         assert abs(float(frame["pts_time"]) - index / RATE) < 0.001
@@ -114,6 +114,18 @@ def test_the_card_follows_the_logged_path(played):
         card = pink_middle(frames[index])
         off.append(max(abs(card[0] - x), abs(card[1] - y)))
     assert max(off) <= 4, off
+
+
+def test_no_frame_of_a_drag_repeats(played):
+    """In the middle of the drag every frame shows the card in a new place."""
+    made, frames, _ = played
+    drag = made["clicks"][-1]
+    length = drag["until"] - drag["t"]
+    first, last = round((drag["t"] + length * 0.35) * RATE), round((drag["t"] + length * 0.75) * RATE)
+    same = 0
+    for index in range(first, last):
+        same += pink_middle(frames[index]) == pink_middle(frames[index - 1])
+    assert same <= 1, f"{same} of {last - first} frames repeat"
 
 
 def test_the_card_moved_and_the_text_arrived(played):

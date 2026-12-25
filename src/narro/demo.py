@@ -9,6 +9,7 @@ import math
 import random
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -16,7 +17,8 @@ from pathlib import Path
 from .record import HOLD_SECONDS, JOIN_SECONDS, LARGEST_ZOOM, LEAD_SECONDS, ROOM, SMALLEST_ZOOM
 from .store import SLUG, Refused
 
-RATE = 30
+RATE = 60
+SLOW = 4
 BEAT = 1 / 60
 STAMP_SLACK = 0.0004
 LONGEST = 180
@@ -30,6 +32,7 @@ END_SECONDS = 0.6
 PATH_ERROR = 0.001
 RESTING_PLACE = (0.54, 0.72)
 QUALITY = 93
+GPU = ["--use-angle=metal"] if sys.platform == "darwin" else []
 FRAME_TRACE = "disabled-by-default-devtools.timeline.frame"
 SECRET = "input[type=password], input[autocomplete*=password], input[autocomplete=one-time-code], input[autocomplete^=cc-]"
 
@@ -45,13 +48,37 @@ VERBS = {
 }
 ON_ANY = {"say", "zoom", "hold"}
 
+SLOW_CLOCK = """(() => {
+  const slow = %d;
+  const now = performance.now.bind(performance);
+  const day = Date.now.bind(Date);
+  const frame = requestAnimationFrame.bind(window);
+  const later = setTimeout.bind(window);
+  const again = setInterval.bind(window);
+  const stamp = Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp").get;
+  const begun = now();
+  const began = day();
+  const slowed = (moment) => begun + (moment - begun) / slow;
+  window.narroClock = { now, frame };
+  Performance.prototype.now = () => slowed(now());
+  Date.now = () => Math.round(began + (day() - began) / slow);
+  window.Date = new Proxy(Date, {
+    construct: (Real, given) => (given.length ? new Real(...given) : new Real(Real.now())),
+    apply: (Real) => new Real(Real.now()).toString(),
+  });
+  window.requestAnimationFrame = (draw) => frame((beat) => draw(slowed(beat)));
+  window.setTimeout = (work, wait = 0, ...given) => later(work, wait * slow, ...given);
+  window.setInterval = (work, wait = 0, ...given) => again(work, wait * slow, ...given);
+  Object.defineProperty(Event.prototype, "timeStamp", { get() { return slowed(stamp.call(this)); }, configurable: true });
+  addEventListener("play", (event) => { event.target.playbackRate = 1 / slow; }, true);
+})();""" % SLOW
 WATCH = """for (const name of ["mousemove", "mousedown", "mouseup", "dragover", "drop"]) {
   addEventListener(name, () => {
-    window.narroBeat = new Promise((tell) => requestAnimationFrame((beat) => tell((performance.timeOrigin + beat) / 1000)));
+    window.narroBeat = new Promise((tell) => narroClock.frame((beat) => tell((performance.timeOrigin + beat) / 1000)));
   }, { capture: true, passive: true });
 }"""
 BEAT_DRAWN = """() => {
-  const beat = window.narroBeat ?? (performance.timeOrigin + document.timeline.currentTime) / 1000;
+  const beat = window.narroBeat ?? (performance.timeOrigin + narroClock.now()) / 1000;
   delete window.narroBeat;
   return beat;
 }"""
@@ -164,13 +191,14 @@ def ease(p: float) -> float:
 
 
 class Take:
-    """One recording: the page, its frames and what the mouse did, all in the clock of time.time()."""
+    """One recording: the page, its frames and what the mouse did, all in the clock of time.time(). The page's own time and the mouse go SLOW times slower than in the video, so that Chrome has the time to draw every frame of it."""
 
     def __init__(self, page, size, room: Path):
         self.page = page
         self.wide, self.high = size
         self.room = room
         self.cdp = page.context.new_cdp_session(page)
+        self.cdp.send("Animation.enable")
         self.frames = []
         self.places = {}
         self.clicks = []
@@ -192,7 +220,15 @@ class Take:
         }
         self.cdp.send("Page.screencastFrameAck", received)
 
+    def slow_down(self) -> None:
+        """Movements made in CSS have a clock of their own."""
+        rate = {
+            "playbackRate": 1 / SLOW,
+        }
+        self.cdp.send("Animation.setPlaybackRate", rate)
+
     def begin(self, scale: float) -> None:
+        self.slow_down()
         self.x, self.y = RESTING_PLACE[0] * self.wide, RESTING_PLACE[1] * self.high
         self.page.mouse.move(self.x, self.y)
         self.page.context.browser.start_tracing(page=self.page, categories=["-*", FRAME_TRACE])
@@ -227,7 +263,11 @@ class Take:
         return self.start + math.ceil((time.time() + 0.002 - self.start) / BEAT) * BEAT
 
     def rest(self, seconds: float) -> None:
-        if time.time() + seconds - self.start > LONGEST:
+        """Seconds of the video."""
+        self.pause(seconds * SLOW)
+
+    def pause(self, seconds: float) -> None:
+        if time.time() + seconds - self.start > LONGEST * SLOW:
             raise Refused(f"The demo is over {LONGEST} s; make it shorter or cut it in two.")
         if seconds > 0:
             self.page.wait_for_timeout(seconds * 1000)
@@ -241,9 +281,9 @@ class Take:
         done = 0
         while done < 1:
             beat = self.next_beat()
-            done = min(1, (beat - first) / seconds)
+            done = min(1, (beat - first) / (seconds * SLOW))
             yield ease(done)
-            self.rest(beat - time.time())
+            self.pause(beat - time.time())
 
     def note(self) -> float:
         """Notes where the mouse is at the beat at which the page drew what it last did."""
@@ -295,7 +335,7 @@ class Take:
         """The one visible element a target names: a field's label, its placeholder, visible text, a selector, then a part of a text."""
         from playwright.sync_api import Error
         page = self.page
-        until = time.time() + seconds
+        until = time.time() + seconds * SLOW
         while True:
             for named in (
                 page.get_by_label(target, exact=True),
@@ -324,7 +364,7 @@ class Take:
                 for name in difflib.get_close_matches(target.lower(), names, 3, 0):
                     nearest.append(f"\"{names[name]}\"")
                 raise Refused(f"nothing on the page is \"{target}\". The nearest are {', '.join(nearest) or 'none: the page is empty'}.")
-            self.rest(0.05)
+            self.pause(0.05)
 
     def box(self, node) -> dict:
         """Where it is, once it holds still."""
@@ -334,7 +374,7 @@ class Take:
             if box and box == before:
                 return box
             before = box
-            self.rest(BEAT)
+            self.pause(BEAT)
         raise Refused("the target does not hold still, or is gone.")
 
     def middle(self, box: dict) -> tuple:
@@ -414,6 +454,7 @@ class Take:
         action = None
         if "open" in step:
             self.page.goto(address_of(step["open"]), wait_until="load", timeout=OPEN_SECONDS * 1000)
+            self.slow_down()
         elif "click" in step:
             action = self.click(step["click"])
         elif "type" in step:
@@ -558,7 +599,7 @@ def write_video(settings: dict, frames: list, times: list, start: float, count: 
     with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE) as maker:
         shown = 0
         for index in range(count):
-            moment = start + index / RATE + BEAT / 2
+            moment = start + index * SLOW / RATE + BEAT / 2
             while shown + 1 < len(frames) and times[shown + 1] <= moment:
                 shown += 1
             try:
@@ -584,14 +625,14 @@ def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800),
     room = Path(tempfile.mkdtemp(prefix="narro-demo-"))
     try:
         with sync_playwright() as driver:
-            browser = driver.chromium.launch(executable_path=settings["chrome"], args=[f"--force-device-scale-factor={scale}", "--disable-smooth-scrolling"])
+            browser = driver.chromium.launch(executable_path=settings["chrome"], args=[f"--force-device-scale-factor={scale}", "--disable-smooth-scrolling", *GPU])
             try:
                 viewport = {
                     "width": size[0],
                     "height": size[1],
                 }
                 page = browser.new_context(viewport=viewport, device_scale_factor=scale, accept_downloads=False).new_page()
-                page.add_init_script(WATCH)
+                page.add_init_script(SLOW_CLOCK + WATCH)
                 take = Take(page, size, room)
                 for index, step in enumerate(steps):
                     try:
@@ -609,7 +650,7 @@ def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800),
             finally:
                 browser.close()
         times = drawn_times(trace, take.frames)
-        count = round((take.end - take.start) * RATE)
+        count = round((take.end - take.start) / SLOW * RATE)
         made = room / f"{name}.mp4"
         write_video(settings, take.frames, times, take.start, count, made)
         folder = Path(folder)
@@ -621,14 +662,14 @@ def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800),
     path = []
     for moment in sorted(take.places):
         x, y = take.places[moment]
-        point = [round(max(0, moment - take.start), 4), round(x / size[0], 4), round(y / size[1], 4)]
+        point = [round(max(0, moment - take.start) / SLOW, 4), round(x / size[0], 4), round(y / size[1], 4)]
         if path and point[0] <= path[-1][0]:
             path.pop()
         path.append(point)
     for timed in [*take.clicks, *take.actions, *take.moments]:
-        timed["t"] = max(0.0, timed["t"] - take.start)
+        timed["t"] = max(0.0, timed["t"] - take.start) / SLOW
         if "until" in timed:
-            timed["until"] -= take.start
+            timed["until"] = (timed["until"] - take.start) / SLOW
     clicks = []
     for click in take.clicks:
         clicks.append(rounded(click))
