@@ -66,7 +66,7 @@ SLOW_CLOCK = """(() => {
     construct: (Real, given) => (given.length ? new Real(...given) : new Real(Real.now())),
     apply: (Real) => new Real(Real.now()).toString(),
   });
-  window.requestAnimationFrame = (draw) => frame((beat) => draw(slowed(beat)));
+  window.requestAnimationFrame = (draw) => frame(() => draw(slowed(now())));
   window.setTimeout = (work, wait = 0, ...given) => later(work, wait * slow, ...given);
   window.setInterval = (work, wait = 0, ...given) => again(work, wait * slow, ...given);
   Object.defineProperty(Event.prototype, "timeStamp", { get() { return slowed(stamp.call(this)); }, configurable: true });
@@ -74,7 +74,7 @@ SLOW_CLOCK = """(() => {
 })();""" % SLOW
 WATCH = """for (const name of ["mousemove", "mousedown", "mouseup", "dragover", "drop"]) {
   addEventListener(name, () => {
-    window.narroBeat = new Promise((tell) => narroClock.frame((beat) => tell((performance.timeOrigin + beat) / 1000)));
+    window.narroBeat = new Promise((tell) => narroClock.frame(() => tell((performance.timeOrigin + narroClock.now()) / 1000)));
   }, { capture: true, passive: true });
 }"""
 BEAT_DRAWN = """() => {
