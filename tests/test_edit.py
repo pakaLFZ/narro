@@ -886,6 +886,7 @@ def test_a_closer_look_at_part_of_the_film(desk):
           const tracks = document.getElementById("tracks");
           for (const [kind, scale] of [["gesturestart", 1], ["gesturechange", 0.8], ["gesturechange", 0.5]]) tracks.dispatchEvent(Object.assign(new Event(kind, { bubbles: true, cancelable: true }), { scale, clientX: x, clientY: y }));
         }""", [x, y])
+        page.wait_for_timeout(100)
         assert rows_of(page)["wide"] == pytest.approx(close / 2, rel=0.01)
         assert time_at(page, x) == pytest.approx(moment, abs=0.02)
 

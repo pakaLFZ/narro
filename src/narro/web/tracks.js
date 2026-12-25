@@ -589,8 +589,20 @@ tracks.addEventListener("pointerdown", (event) => {
 tracks.addEventListener("wheel", (event) => {
   if (!(event.ctrlKey || event.metaKey) || !desk.film || isPoster()) return;
   event.preventDefault();
-  zoomTo(perSecond * Math.exp(-within(event.deltaY, -40, 40) * 0.01), timeAt(event));
+  zoomSoon((turned?.next ?? perSecond) * Math.exp(-within(event.deltaY, -40, 40) * 0.01), event);
 }, { passive: false });
+/* However fast the wheel or the fingers go, the rows are drawn once a frame. */
+let turned = null;
+function zoomSoon(next, event) {
+  if (!turned) {
+    requestAnimationFrame(() => {
+      const { next: asked, around } = turned;
+      turned = null;
+      zoomTo(asked, around);
+    });
+  }
+  turned = { next: within(next, whole(), closest()), around: turned?.around ?? timeAt(event) };
+}
 /* A pinch comes as a wheel in Chrome and as a gesture in the app. */
 let pinched = 0;
 tracks.addEventListener("gesturestart", (event) => {
@@ -599,7 +611,7 @@ tracks.addEventListener("gesturestart", (event) => {
 });
 tracks.addEventListener("gesturechange", (event) => {
   event.preventDefault();
-  if (desk.film && !isPoster()) zoomTo(pinched * event.scale, timeAt(event));
+  if (desk.film && !isPoster()) zoomSoon(pinched * event.scale, event);
 });
 new ResizeObserver(() => requestAnimationFrame(() => document.body.dataset.mode === "edit" && !desk.lifting && drawTracks())).observe(tracks);
 

@@ -115,7 +115,7 @@ i { font-style: normal; }
 #right-tools [data-tip]::before, #design [data-tip]::before, #music [data-tip]::before { left: auto; right: 0; translate: 0; }
 #dock-top [data-tip]::before { top: auto; bottom: calc(100% + 6px); }
 #dock-top [data-tip]:first-child::before, #transport [data-tip]:first-child::before { left: 0; translate: 0; }
-#dock-top .zooms [data-tip]::before, #transport [data-tip]:last-child::before { left: auto; right: 0; translate: 0; }
+#dock-top .space ~ [data-tip]::before, #dock-top .zooms [data-tip]::before, #transport [data-tip]:last-child::before { left: auto; right: 0; translate: 0; }
 #transport [data-tip]::before { top: auto; bottom: calc(100% + 6px); }
 .chip { display: inline-flex; align-items: center; height: 28px; padding: 0 8px; border-radius: 6px; background: var(--field); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-muted); white-space: nowrap; }
 .rendering { background: linear-gradient(90deg, var(--on) var(--done), var(--field) var(--done)); }
@@ -451,7 +451,7 @@ dialog .hint { padding: 0; }
 .no-dock .zooms { display: none; }
 #dock { container-type: inline-size; }
 @container (width < 620px) { .zooms > [data-zoom] { display: none; } .zooms input[type="range"] { width: 72px; } }
-@container (width < 480px) { .zooms input[type="range"] { display: none; } }
+@container (width < 480px) { .zooms { display: none; } }
 .recording [aria-label="Stop recording motion"] { color: var(--record) !important; }
 .chip.live { background: color-mix(in srgb, var(--record) 14%, transparent); color: var(--record); }
 .chip.live:hover { background: color-mix(in srgb, var(--record) 24%, transparent); }
