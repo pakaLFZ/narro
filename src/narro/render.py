@@ -19,6 +19,8 @@ PROGRESS = "@hf-progress "
 def environment(settings: dict) -> dict:
     return os.environ | {
         "PATH": f"{settings['node_bin']}:{settings['ffmpeg_bin']}:{os.environ['PATH']}",
+        "HYPERFRAMES_FFMPEG_PATH": tool(settings, "ffmpeg"),
+        "HYPERFRAMES_FFPROBE_PATH": tool(settings, "ffprobe"),
         "HYPERFRAMES_BROWSER_PATH": settings["chrome"],
         "PRODUCER_HEADLESS_SHELL_PATH": settings["chrome"],
         "HYPERFRAMES_NO_TELEMETRY": "1",
