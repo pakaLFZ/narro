@@ -523,13 +523,14 @@ function soundRow() {
 }
 /* A sound drawn from `start` to `end` of the film, beginning `from` seconds into it. */
 function waveOf(peaks, start, end, from = 0) {
-  if (!peaks?.length) return null;
+  if (!peaks) return null;
   const canvas = el("canvas", { class: "wave" });
   canvas.sound = { peaks, start, end, from };
   return canvas;
 }
 function drawWave(canvas) {
   const { peaks, start, end, from } = canvas.sound;
+  if (!peaks.length) return;
   const [first, until] = seenTime();
   const begins = Math.max(start, first);
   const wide = Math.max(0, Math.min(end, until) - begins) * perSecond;

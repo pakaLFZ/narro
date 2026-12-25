@@ -1172,12 +1172,13 @@ def test_comments_show_on_the_timeline(desk):
         page.mouse.move(*on_frame(page, 540, 900), steps=3)
         page.keyboard.type("Slower here")
         page.keyboard.press("Enter")
-        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Select (V)").click()
         pin = page.get_by_role("button", name="Comment: Slower here")
         expect(pin).to_be_visible()
         assert time_at(page, middle(pin)[0]) == pytest.approx(4, abs=0.05)
         page.keyboard.press("Home")
         settled(page)
+        assert page.locator("#now b").inner_text() == "0:00.00"
         shot(page, "comment-pin")
         pin.click()
         assert page.locator("#now b").inner_text() == "0:04.00"
