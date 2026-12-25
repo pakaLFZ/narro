@@ -12,6 +12,13 @@ from narro import render as engine
 SHOTS = os.environ.get("NARRO_SHOTS")
 
 
+def open_browser(driver, settings):
+    """Chrome, or with NARRO_BROWSER=webkit the engine the Mac app runs on."""
+    if os.environ.get("NARRO_BROWSER") == "webkit":
+        return driver.webkit.launch()
+    return driver.chromium.launch(executable_path=settings["chrome"])
+
+
 def shot(page, name):
     if SHOTS:
         page.screenshot(path=f"{SHOTS}/{name}.png")
@@ -29,8 +36,18 @@ def drag(page, start, end, steps=6):
     page.mouse.up()
 
 
+def box_of(locator):
+    """Where it is, once it is not being drawn again."""
+    for _ in range(40):
+        box = locator.bounding_box()
+        if box:
+            return box
+        locator.page.wait_for_timeout(50)
+    raise AssertionError(f"{locator} is not on the page")
+
+
 def middle(locator):
-    box = locator.bounding_box()
+    box = box_of(locator)
     return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
 
@@ -52,7 +69,7 @@ def test_a_short_by_hand(desk, tmp_path):
     picture = tmp_path / "Sun set.png"
     Image.new("RGB", (600, 400), "#ff7a00").save(picture)
     with sync_playwright() as driver:
-        browser = driver.chromium.launch(executable_path=settings["chrome"])
+        browser = open_browser(driver, settings)
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         page.set_default_timeout(6000)
         problems = []
@@ -63,7 +80,7 @@ def test_a_short_by_hand(desk, tmp_path):
         page.get_by_role("button", name="New", exact=True).click()
         page.get_by_label("Title").fill("My first short")
         shot(page, "new")
-        page.get_by_role("button", name="Start", exact=True).click()
+        page.get_by_role("button", name="Create").click()
         page.wait_for_url("**/v/my-first-short")
         slug = "my-first-short"
         page.wait_for_function("document.getElementById('film').contentDocument?.querySelector('[data-layer]')")
@@ -118,14 +135,14 @@ def test_a_short_by_hand(desk, tmp_path):
         page.get_by_label("Stop recording motion").click()
 
         # Trimming and moving in the timeline.
-        bar = page.locator(".track[data-id='box'] .bar").bounding_box()
+        bar = box_of(page.locator(".track[data-id='box'] .bar"))
         drag(page, (bar["x"] + bar["width"] - 2, bar["y"] + 12), (bar["x"] + bar["width"] - 72, bar["y"] + 12))
         settled(page)
         assert layer_of(studio, slug, "box")["end"] < 3
         shot(page, "motion")
 
         # The row follows the pointer; the order changes when it is let go.
-        row = page.locator(".track[data-id='box'] .head").bounding_box()
+        row = box_of(page.locator(".track[data-id='box'] .head"))
         page.mouse.move(row["x"] + 60, row["y"] + 15)
         page.mouse.down()
         page.mouse.move(row["x"] + 60, row["y"] + 52, steps=5)
@@ -135,6 +152,19 @@ def test_a_short_by_hand(desk, tmp_path):
         page.mouse.up()
         settled(page)
         assert [layer["id"] for layer in studio.film(slug)["layers"]][:2] == ["hook", "box"]
+
+        # Two scenes change places, with what is in them.
+        before = studio.film(slug)
+        sheets = page.locator("#rail .slide")
+        first, second = box_of(sheets.nth(1)), box_of(sheets.nth(2))
+        drag(page, (first["x"] + 80, first["y"] + 60), (second["x"] + 80, second["y"] + 70), steps=8)
+        settled(page)
+        after = studio.film(slug)
+        assert [scene["name"] for scene in after["scenes"]] == ["Hook", "Point 2", "Point 1", "Close"]
+        assert layer_of(studio, slug, "point-2")["start"] == 3 and layer_of(studio, slug, "point-1")["start"] == 5.5
+        page.keyboard.press("Meta+z")
+        settled(page)
+        assert studio.film(slug) == before
 
         # A picture from the disk.
         page.set_input_files("#file", str(picture))
@@ -211,7 +241,7 @@ def test_a_short_by_hand(desk, tmp_path):
 def test_a_poster_by_hand(desk):
     settings, studio, url, narro, wait = desk
     with sync_playwright() as driver:
-        browser = driver.chromium.launch(executable_path=settings["chrome"])
+        browser = open_browser(driver, settings)
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         page.set_default_timeout(6000)
         problems = []
@@ -221,13 +251,13 @@ def test_a_poster_by_hand(desk):
         page.get_by_label("Title").fill("Studio night")
         page.locator("dialog").get_by_role("button", name="Poster").click()
         page.locator("dialog").get_by_role("button", name=re.compile("^A4")).click()
-        page.get_by_role("button", name="Start", exact=True).click()
+        page.get_by_role("button", name="Create").click()
         page.wait_for_url("**/v/studio-night")
         page.wait_for_function("document.getElementById('film').contentDocument?.querySelector('[data-layer]')")
         settled(page)
         page.get_by_role("button", name="Circle").click()
         settled(page)
-        page.get_by_role("button", name="Page 1").click()
+        page.get_by_role("button", name="Page 1").click(button="right")
         page.get_by_role("menuitem", name="Duplicate").click()
         settled(page)
         film = studio.film("studio-night")
@@ -238,6 +268,54 @@ def test_a_poster_by_hand(desk):
         folder = studio.folder("studio-night") / "exports"
         assert Image.open(folder / "studio-night-2.png").size == (2480, 3508)
         assert (folder / "studio-night.pdf").read_bytes().count(b"/Type /Page\n") == 2
+        assert problems == []
+        browser.close()
+
+
+def test_templates_and_taste(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "first", "--title", "First", "--shape", "square")
+    narro("music", "first", "--style", "drive")
+    narro("template", "save", "first", "Square talk", "--says", "Short answers")
+    assert "square-talk: Square talk, video, square, 10 s. Short answers" in narro("template", "list")
+    narro("taste", "add", "Titles are heavy and left-aligned", "--said", "I like the big left titles", "--from", "first")
+    with sync_playwright() as driver:
+        browser = open_browser(driver, settings)
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.set_default_timeout(6000)
+        problems = []
+        page.on("pageerror", lambda error: problems.append(str(error)))
+        page.goto(url + "v/first")
+        page.get_by_role("button", name="Claude", exact=True).click()
+        expect(page.locator("#taste")).to_contain_text("You said: I like the big left titles")
+
+        # The person adds to it by hand, and the agent sees that before it makes the next video.
+        page.get_by_role("button", name="Something you like").click()
+        page.get_by_label("What Claude should remember").fill("Drop shadows")
+        page.keyboard.press("Enter")
+        expect(page.locator("#taste")).to_contain_text("Drop shadows")
+        shot(page, "taste")
+        said = narro("new", "second", "--title", "Second")
+        assert "likes: Titles are heavy" in said and "avoid: Drop shadows" in said
+
+        # What the agent adds appears at once, and the person can strike it out.
+        narro("taste", "add", "Lo-fi music")
+        entry = page.locator("#taste .entry", has_text="Lo-fi music")
+        entry.hover()
+        entry.get_by_role("button", name="Forget this").click()
+        expect(entry).to_have_count(0)
+        assert "Lo-fi" not in narro("taste")
+
+        # A new video from the template has its shape, layers and music.
+        page.get_by_role("button", name="All videos").click()
+        page.get_by_role("button", name="New", exact=True).click()
+        page.locator("dialog").get_by_role("button", name="Square talk").click()
+        page.get_by_label("Title").fill("Third")
+        shot(page, "template")
+        page.get_by_role("button", name="Create").click()
+        page.wait_for_url("**/v/third")
+        assert studio.film("third") == studio.film("first")
+        assert json.loads((studio.folder("third") / "script" / "music.json").read_text())["style"] == "drive"
         assert problems == []
         browser.close()
 

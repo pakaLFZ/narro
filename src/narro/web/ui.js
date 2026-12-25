@@ -45,6 +45,19 @@ const ICONS = {
   frame: '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/>',
   record: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
   poster: '<rect width="14" height="18" x="5" y="3" rx="2"/><path d="M9 8h6M9 12h3"/>',
+  home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .7-1.500l7-6a2 2 0 0 1 2.600 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  ruler: '<path d="M13 7 8.700 2.700a2.400 2.400 0 0 0-3.400 0L2.700 5.300a2.400 2.400 0 0 0 0 3.400L7 13"/><path d="m8 6 2-2M18 16l2-2"/><path d="m17 11 4.300 4.300c.940.940.940 2.460 0 3.400l-2.600 2.600c-.940.940-2.460.940-3.400 0L11 17"/><path d="M21.200 6.800a1 1 0 0 0-4-4L3.800 16.200a2 2 0 0 0-.500.800L2 21.400a.5.5 0 0 0 .600.600l4.400-1.300a2 2 0 0 0 .800-.500z"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7M17 12H7"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.500 5.100 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.500-6.900A2 2 0 0 0 16.800 4H7.200a2 2 0 0 0-1.700 1.100z"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.300-4.300"/>',
+  monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  clip: '<path d="m21.400 11.100-9.200 9.200a6 6 0 0 1-8.500-8.500l8.600-8.600a4 4 0 0 1 5.700 5.700l-8.600 8.600a2 2 0 0 1-2.800-2.800l8.500-8.500"/>',
+  baseline: '<path d="M4 20h16"/><path d="m6 16 6-12 6 12"/><path d="M8 12h8"/>',
+  bucket: '<path d="m19 11-8-8-8.600 8.600a2 2 0 0 0 0 2.800l5.200 5.200c.8.8 2 .8 2.800 0z"/><path d="m5 2 5 5M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.600 1.700-2.400 2-4 .300 1.600 2 2.400 2 4z"/>',
+  "align-left": '<path d="M21 5H3M15 12H3M17 19H3"/>',
+  "align-center": '<path d="M21 5H3M17 12H7M19 19H5"/>',
+  "align-right": '<path d="M21 5H3M21 12H9M21 19H7"/>',
+  highlight: '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.600 4.600a2 2 0 0 1-2.800 0l-5.200-5.200a2 2 0 0 1 0-2.800L14 4"/>',
   layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   magnet: '<path d="M6 3v8a6 6 0 0 0 12 0V3h-4v8a2 2 0 0 1-4 0V3zM6 7h4M14 7h4"/>',
@@ -110,19 +123,33 @@ export function toast(text, then) {
   toastTimer = setTimeout(() => ($("toast").hidden = true), then ? 9000 : 5000);
 }
 
-export function openMenu(anchor, rows) {
+/* A menu, or any small card, under the button that opened it. */
+export function openSheet(anchor, nodes, kind = "") {
   const menu = $("menu");
-  menu.replaceChildren(...rows.map((row) => el("button", { type: "button", role: "menuitem", onclick: () => { menu.hidden = true; row.pick(); } }, row.icon ? icon(row.icon, 15) : null, el("span", {}, row.label, row.about ? el("small", {}, row.about) : null), row.on ? icon("check", 14) : null)));
+  menu.className = kind;
+  menu.replaceChildren(...nodes);
   menu.hidden = false;
+  anchor.setAttribute("aria-expanded", "true");
+  menu.anchor = anchor;
   const box = anchor.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - menu.offsetWidth - 8))}px`;
   const below = box.bottom + 6;
   menu.style.top = `${below + menu.offsetHeight > innerHeight - 8 ? Math.max(8, box.top - 6 - menu.offsetHeight) : below}px`;
-  menu.querySelector("button")?.focus();
+}
+export function shutSheet() {
+  const menu = $("menu");
+  if (menu.hidden) return;
+  menu.hidden = true;
+  if (menu.anchor && !menu.anchor.hasAttribute("data-pane")) menu.anchor.setAttribute("aria-expanded", "false");
+}
+/* Rows of a menu. With `ticks`, the chosen one is ticked on the left, as in a picker; otherwise on the right. */
+export function openMenu(anchor, rows, ticks = false) {
+  openSheet(anchor, rows.map((row) => el("button", { type: "button", role: "menuitem", class: "item", onclick: () => { shutSheet(); row.pick(); } }, ticks ? el("i", { class: "tick" }, row.on ? icon("check", 14) : null) : null, el("span", {}, row.label, row.about ? el("small", {}, row.about) : null), !ticks && row.on ? icon("check", 16) : null)));
+  $("menu").querySelector("button")?.focus();
 }
 addEventListener("pointerdown", (event) => {
   document.documentElement.dataset.input = "pointer";
-  if (!$("menu").contains(event.target)) $("menu").hidden = true;
+  if (!$("menu").contains(event.target)) shutSheet();
 }, true);
 
 export const clock = (frame, fps) => {

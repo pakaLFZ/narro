@@ -1,9 +1,9 @@
-/* The page around the picture: videos on the left, notes and settings on the right, and the review of rendered versions. */
+/* The page around the picture: the top row, the scenes, the notes, the list of videos, and the review of rendered versions. */
 import { $, api, clock, el, icon, iconButton, id, keep, openMenu, post, read, toast, within, word } from "./ui.js";
-import { adopt, desk, enterFilm, isPoster, onChange, pending, pick, redo, undo } from "./film.js";
+import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, undo } from "./film.js";
 import { addText, addFiles, copy, drag, drawTools, duplicate, fit, nudge, pause, paste, play, removePicked, seek, split, stageFor, trimTo, type, addKeys } from "./edit.js";
-import { drawTracks, drawDockTop, dropKeyChoice, keyedOr, removeKey, rename } from "./tracks.js";
-import { drawDesign, drawMusic, newVideo, showExport } from "./design.js";
+import { drawTracks, drawDockTop, dropKeyChoice, keyedOr, removeKey, rename, sortable } from "./tracks.js";
+import { drawDesign, drawMusic, drawStrip, newVideo, showExport } from "./design.js";
 
 const COLORS = {
   "#ff5a7a": "Pink",
@@ -32,7 +32,6 @@ let color = Object.keys(COLORS)[0];
 let looping = false;
 let listening = false;
 let rendering = null;
-let replying = null;
 let replyText = "";
 let wanted = null;
 let live = null;
@@ -163,7 +162,7 @@ function showVersion(number, frame = null) {
   document.documentElement.style.setProperty("--ratio", version.width / version.height);
   const media = `media/${slug}/${number}`;
   video.src = api(`${media}/video.mp4`);
-  drawStrip();
+  drawPictures();
   video.playbackRate = video.defaultPlaybackRate;
   if (playing) video.play().catch(() => {});
 }
@@ -178,13 +177,13 @@ function holdPicture() {
 }
 
 /* As many pictures as fit unsquashed, each the nearest of the strip's to its place. */
-function drawStrip() {
-  if (!current) return $("strip").replaceChildren();
-  const height = $("strip").clientHeight;
+function drawPictures() {
+  if (!current) return $("strip-pictures").replaceChildren();
+  const height = $("strip-pictures").clientHeight;
   const width = (height * current.width) / current.height;
-  const count = Math.max(1, Math.min(STRIP_PICTURES, Math.ceil($("strip").clientWidth / width)));
+  const count = Math.max(1, Math.min(STRIP_PICTURES, Math.ceil($("strip-pictures").clientWidth / width)));
   const picture = `url("${api(`media/${slug}/${current.v}/strip.jpg`)}")`;
-  $("strip").replaceChildren(...Array.from({ length: count }, (_, index) => {
+  $("strip-pictures").replaceChildren(...Array.from({ length: count }, (_, index) => {
     const nearest = Math.min(STRIP_PICTURES - 1, Math.floor(((index + 0.5) / count) * STRIP_PICTURES));
     return el("i", { style: `background-image:${picture.replaceAll('"', "'")};background-size:${width * STRIP_PICTURES}px ${height}px;background-position-x:${-nearest * width}px;max-width:${width}px` });
   }));
@@ -384,63 +383,212 @@ for (const grip of document.querySelectorAll(".resizer")) {
 
 async function loadVideos() {
   videos = await fetch(api("api/videos")).then((answer) => answer.json()).catch(() => videos);
-  drawRail();
+  if (!slug) drawHome();
 }
 
-/* A film's own picture, drawn small by the same code as the frame, so it is never out of date. */
-const pictures = new Map();
-function pictureOf(each) {
-  const shown = each.slug === slug && desk.film ? desk.film : each.film;
-  const shape = shown ? shown.width / shown.height : each.v ? each.width / each.height : 0.5625;
-  if (!shown) return el("span", { class: "thumb", style: each.v ? `--shape:${shape};background-image:url('${api(`media/${each.slug}/${each.v}/strip.jpg`)}')` : `--shape:${shape}` });
-  const kept = pictures.get(each.slug) ?? { node: el("span", { class: "thumb" }, el("span", { class: "small" })), drawn: window.Stage.create() };
-  pictures.set(each.slug, kept);
-  const mark = JSON.stringify(shown);
+/* ---- the rail: a numbered sheet for each scene of a video, or page of a poster, drawn small by the same code as the frame */
+const drawnSheets = [];
+const RAIL_TALL = 150;
+function sheetOf(film, moment, index, wide) {
+  const seen = film.layers.filter((layer) => layer.type !== "audio" && !layer.hidden && layer.start <= moment && layer.end > moment);
+  const small = structuredClone({ ...film, layers: seen });
+  for (const layer of small.layers) {
+    delete layer.motion;
+    if (layer.src) layer.src = api(`stage/${slug}/${layer.src}`);
+    if (layer.style?.font?.startsWith("media/")) delete layer.style.font;
+  }
+  const kept = (drawnSheets[index] ??= { node: el("i", { class: "mini" }), drawn: window.Stage.create() });
+  const mark = JSON.stringify([small, moment]);
   if (kept.mark !== mark) {
     kept.mark = mark;
-    const film = structuredClone(shown);
-    film.layers = film.layers.filter((layer) => layer.type !== "audio");
-    for (const layer of film.layers) {
-      delete layer.motion;
-      if (layer.src) layer.src = api(`stage/${each.slug}/${layer.src}`);
-    }
-    kept.node.style.setProperty("--shape", shape);
-    kept.node.style.setProperty("--full", `${film.width}px`);
-    kept.drawn.mount(kept.node.firstChild, film);
-    kept.drawn.paint(film.kind === "poster" ? 0.5 : Math.min(1.2, film.duration / 2));
+    kept.drawn.mount(kept.node, small);
+    kept.drawn.paint(moment);
     kept.drawn.follow(false);
   }
+  kept.node.style.transform = `scale(${wide / film.width})`;
   return kept.node;
 }
-new ResizeObserver(() => {
-  for (const { node } of pictures.values()) node.style.setProperty("--wide", node.clientWidth);
-}).observe($("rail"));
+
+function scenesNow() {
+  const facts = mode === "review" || !desk.film ? current : { ...desk.film, scenes: desk.film.scenes.length ? desk.film.scenes : [{ name: "Scene 1", start: 0 }] };
+  if (!facts) return null;
+  const scenes = facts.scenes.map((scene, index) => ({ ...scene, until: facts.scenes[index + 1]?.start ?? facts.duration }));
+  return { facts, scenes };
+}
+const railMoment = () => (mode === "review" ? video.currentTime : desk.now);
 
 function drawRail() {
-  const rows = videos.map((each) => {
-    const picture = pictureOf(each);
-    const long = each.film ? (each.kind === "poster" ? (each.film.duration > 1 ? `${each.film.duration} pages` : "Poster") : clock(Math.round(each.film.duration * each.film.fps), each.film.fps).slice(0, -3)) : each.v ? clock(Math.round(each.duration * 30), 30).slice(0, -3) : "";
-    return el("div", { class: `video ${each.slug === slug ? "on" : ""}` },
-      el("button", { type: "button", class: "enter", "aria-label": each.title, "aria-current": each.slug === slug ? "page" : undefined, onclick: () => each.slug !== slug && go(each.slug) }, el("span", { class: "sheet-of" }, picture, long ? el("span", { class: "long" }, long) : null), el("span", { class: "name" }, each.title)),
-      iconButton("more", `Options for ${each.title}`, (event) => openMenu(event.currentTarget, [
-        { label: "Rename", icon: "pen", pick: () => rename(each.title, (title) => work(each.slug, "rename", { title })) },
-        { label: "Duplicate", icon: "copy", pick: () => work(each.slug, "duplicate", {}) },
-        { label: "Move to the bin", icon: "trash", pick: () => work(each.slug, "discard", {}) },
-      ]), { "data-tip": undefined }));
+  const found = scenesNow();
+  if (!found || document.body.classList.contains("at-home")) return $("sheets").replaceChildren();
+  if (desk.lifting) return;
+  const { facts, scenes } = found;
+  const shape = facts.width / facts.height;
+  const wide = Math.round(Math.min($("rail").clientWidth - 40, RAIL_TALL * Math.max(1, shape), RAIL_TALL * shape));
+  const film = mode === "review" ? null : desk.film;
+  const cards = scenes.map((scene, index) => {
+    const moment = isPoster() ? index + 0.5 : Math.min(scene.start + 1.2, scene.start + (scene.until - scene.start) * 0.6);
+    const picture = film ? sheetOf(film, moment, index, wide) : null;
+    const strip = film ? "" : `;background-image:url('${api(`media/${slug}/${current.v}/strip.jpg`)}');background-size:${wide * STRIP_PICTURES}px 100%;background-position-x:${(-Math.min(STRIP_PICTURES - 1, Math.floor((moment / facts.duration) * STRIP_PICTURES)) * wide)}px`;
+    return el("button", { type: "button", class: "slide", "data-start": scene.start, "aria-label": scene.name, onpointerdown: (event) => {
+      if (event.button || !film) return;
+      event.preventDefault();
+      const rows = [...$("sheets").querySelectorAll(".slide[data-start]")];
+      sortable(event, rows[index], rows, rows[0].offsetHeight, (from, to) => from !== to && reorder(from, to), () => goTo(scene));
+    }, onclick: (event) => (!film || !event.detail) && goTo(scene), oncontextmenu: (event) => {
+      event.preventDefault();
+      if (film) openMenu(event.currentTarget, sceneMenu(scene, index));
+    } }, el("span", { class: "sheet", style: `--shape:${shape};--wide:${wide}px${strip}` }, picture, el("span", { class: "n" }, String(index + 1))));
   });
-  $("videos").replaceChildren(...rows);
-  for (const { node } of pictures.values()) node.style.setProperty("--wide", node.clientWidth);
+  const more = film && isPoster() ? el("button", { type: "button", class: "slide more-sheet", "aria-label": "Add a page", onclick: () => insertPage(facts.duration, []) }, icon("plus", 16)) : "";
+  $("sheets").replaceChildren(...cards, more);
+  markScene();
+}
+function goTo(scene) {
+  if (mode === "review") {
+    video.pause();
+    return seekFrame(Math.round(scene.start * current.fps));
+  }
+  pause();
+  if (isPoster()) pick([]);
+  seek(scene.start);
+  drawRail();
+}
+let sceneShown = null;
+function markScene() {
+  const moment = railMoment() + 0.01;
+  let now = null;
+  for (const card of $("sheets").querySelectorAll("[data-start]")) if (Number(card.dataset.start) <= moment) now = card;
+  for (const card of $("sheets").children) card.toggleAttribute("aria-current", false);
+  now?.setAttribute("aria-current", "page");
+  if (now !== null && now?.dataset.start !== sceneShown) {
+    sceneShown = now.dataset.start;
+    now.scrollIntoView({ block: "nearest" });
+  }
+}
+
+/* Scenes change places with everything that lives inside them; what runs across several stays where it is. */
+function reorder(from, to) {
+  const { scenes, duration } = desk.film;
+  const parts = scenes.map((scene, index) => ({ scene, start: scene.start, until: scenes[index + 1]?.start ?? duration }));
+  const next = [...parts];
+  next.splice(to, 0, next.splice(from, 1)[0]);
+  const edits = [];
+  const marks = [];
+  let at = parts[0].start;
+  for (const part of next) {
+    const shift = at - part.start;
+    marks.push({ name: isPoster() ? `Page ${marks.length + 1}` : part.scene.name, start: short(at) });
+    if (shift) for (const layer of desk.film.layers) if (layer.start >= part.start - 0.01 && layer.end <= part.until + 0.01) edits.push({ do: "layer", id: layer.id, set: { start: short(layer.start + shift), end: short(layer.end + shift) } });
+    at += part.until - part.start;
+  }
+  change([...edits, { do: "film", set: { scenes: marks } }]);
+  seek(marks[to].start);
+}
+function sceneMenu(scene, index) {
+  if (!isPoster()) {
+    return [
+      { label: "Rename", pick: () => rename(scene.name, (name) => change([{ do: "film", set: { scenes: desk.film.scenes.map((each) => (each.start === scene.start ? { ...each, name } : each)) } }])) },
+      { label: "Remove the scene mark", pick: () => change([{ do: "film", set: { scenes: desk.film.scenes.filter((each) => each.start !== scene.start) } }]) },
+    ];
+  }
+  const mine = desk.film.layers.filter((layer) => layer.start === index && layer.end === index + 1);
+  const rows = [{ label: "Duplicate", pick: () => insertPage(index + 1, mine) }];
+  if (desk.film.duration > 1) rows.push({ label: "Delete", pick: () => {
+    change([...mine.map((layer) => ({ do: "remove", id: layer.id })), ...shifted(index + 1, -1), { do: "film", set: { duration: desk.film.duration - 1, scenes: [] } }]);
+    seek(Math.min(index, desk.film.duration - 1));
+  } });
+  return rows;
+}
+const shifted = (from, by) => desk.film.layers.filter((layer) => layer.start >= from).map((layer) => ({ do: "layer", id: layer.id, set: { start: layer.start + by, end: layer.end + by } }));
+function insertPage(page, layers) {
+  if (desk.film.duration >= 30) return toast("A poster has at most 30 pages.");
+  const edits = [...shifted(page, 1), { do: "film", set: { duration: desk.film.duration + 1, scenes: [] } }];
+  const taken = new Set(desk.film.layers.map((layer) => layer.id));
+  for (const layer of layers.toReversed()) {
+    let name = layer.id;
+    for (let number = 2; taken.has(name); number += 1) name = `${layer.id.replace(/-\d+$/, "")}-${number}`;
+    taken.add(name);
+    edits.push({ do: "add", at: 0, layer: { ...structuredClone(layer), id: name, start: page, end: page + 1 } });
+  }
+  change(edits);
+  seek(page);
+}
+
+/* ---- home: every video and poster, as folio lists its decks */
+let query = "";
+let sort = stored("sort", "edited");
+function drawHome() {
+  const field = el("input", { class: "field", type: "search", value: query, placeholder: "Search by title", "aria-label": "Search videos", oninput: () => { query = field.value; rows(); } });
+  const list = el("div", { class: "list" });
+  const rows = () => {
+    const shown = videos.filter((each) => each.title.toLowerCase().includes(query.trim().toLowerCase()));
+    if (sort === "name") shown.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }));
+    list.replaceChildren(el("div", { class: "heads" }, el("span", {}, "Name"), el("span"), el("span", {}, "Date modified"), el("span", {}, "Length")), ...shown.map((each) => {
+      const poster = each.kind === "poster";
+      const seconds = Math.round(each.film?.duration ?? each.duration);
+      const long = poster ? `${each.film?.duration ?? 1} ${each.film?.duration > 1 ? "pages" : "page"}` : seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "";
+      return el("div", { class: "deck", role: "link", tabindex: 0, "aria-label": each.title, onclick: (event) => !event.target.closest(".icon") && go(each.slug), onkeydown: (event) => event.key === "Enter" && event.target === event.currentTarget && go(each.slug) },
+        el("span", { class: "name" }, icon(poster ? "poster" : "film", 16), el("span", {}, each.title)),
+        iconButton("more", `Options for ${each.title}`, (event) => openMenu(event.currentTarget, [
+          { label: "Rename", pick: () => rename(each.title, (title) => work(each.slug, "rename", { title })) },
+          { label: "Duplicate", pick: () => work(each.slug, "duplicate", {}) },
+          ...(each.film ? [{ label: "Keep as a template", pick: () => rename(each.title, (label) => work(each.slug, "template", { label }), "Keep") }] : []),
+          { label: "Move to the bin", pick: () => work(each.slug, "discard", {}) },
+        ]), { class: "icon small", "data-tip": undefined }),
+        el("span", { class: "when" }, new Date(each.changed).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })),
+        el("span", { class: "long" }, long));
+    }));
+    if (!shown.length) list.append(el("div", {}, el("span", { class: "long" }, videos.length ? "Nothing by that name." : "No videos yet. New makes one.")));
+  };
+  const sorts = el("div", { class: "choices", role: "group", "aria-label": "Sort" }, ...Object.entries({ edited: "Edited", name: "Name" }).map(([value, label]) => el("button", { type: "button", "aria-pressed": value === sort, onclick: () => { sort = value; keep("narro.sort", value); drawHome(); } }, label)));
+  rows();
+  const typed = document.activeElement?.closest?.("#home") && document.activeElement.type === "search";
+  $("home").replaceChildren(el("div", { class: "home" },
+    el("header", {}, el("h1", {}, "narro"), el("span", {}, word("New", (event) => desk.choices && newVideo(event.currentTarget, library.templates, go), { kind: "outline", icon: "plus" }), themeButton())),
+    el("div", { class: "finder" }, el("label", {}, icon("search", 14), field), sorts), list));
+  if (typed) field.focus();
+}
+
+/* What Claude keeps about the person's taste, theirs to read, add to and strike out. */
+let library = { templates: [], taste: [] };
+let avoiding = false;
+async function loadLibrary() {
+  library = await fetch(api("api/library")).then((answer) => answer.json()).catch(() => library);
+  drawTaste();
+}
+async function keepTaste(body) {
+  try {
+    await post("api/library", body);
+  } catch (reason) {
+    toast(reason.message);
+  }
+  loadLibrary();
+}
+function drawTaste() {
+  const open = stored("taste", true);
+  const typed = $("taste").querySelector("input")?.value ?? "";
+  const field = el("input", { class: "field", value: typed, placeholder: avoiding ? "Never do this" : "What you like", "aria-label": "What Claude should remember", maxlength: 300 });
+  const rows = library.taste.map((entry) => el("div", { class: "entry" }, icon(entry.avoid ? "x" : "check", 13), el("span", {}, entry.says, entry.said ? el("small", {}, `You said: ${entry.said}`) : null), iconButton("trash", "Forget this", () => keepTaste({ do: "drop", id: entry.id }), { "data-tip": undefined })));
+  $("taste").replaceChildren(
+    el("button", { type: "button", class: "fold", "aria-expanded": open, onclick: () => { keep("narro.taste", !open); drawTaste(); } }, icon("down", 13), el("span", {}, "Your taste"), library.taste.length ? el("i", { class: "num" }, String(library.taste.length)) : null),
+    ...(open ? [...rows, el("form", { onsubmit: (event) => {
+      event.preventDefault();
+      if (!field.value.trim()) return;
+      const says = field.value;
+      field.value = "";
+      keepTaste({ do: "add", says, avoid: avoiding });
+    } }, iconButton(avoiding ? "x" : "check", avoiding ? "Something to avoid" : "Something you like", () => { avoiding = !avoiding; drawTaste(); }, { "data-tip": undefined }), field)] : []));
 }
 
 async function work(target, verb, body) {
   try {
     const made = await post(`api/v/${target}/${verb}`, body);
     if (verb === "duplicate") go(made.slug);
+    if (verb === "template") toast("Kept. New offers it as a start.");
     if (verb === "discard") {
       toast("Moved to the studio's bin.");
       if (target === slug) go("");
     }
-    if (verb === "rename" && target === slug) load();
   } catch (reason) {
     toast(reason.message);
   }
@@ -462,7 +610,7 @@ function setMode(next, drawn = true) {
     requestAnimationFrame(fit);
   } else {
     pause();
-    drawStrip();
+    drawPictures();
   }
   setTab(mode === "edit" ? tab : "notes", false);
   if (drawn) draw();
@@ -474,6 +622,8 @@ function setTab(next, kept = true) {
   $("design").hidden = next !== "design";
   $("music").hidden = next !== "music";
   $("notes").hidden = $("composer").hidden = next !== "notes";
+  $("taste").hidden = next !== "notes" || mode !== "edit";
+  drawStrip();
   drawPanelHead(next);
   if (next === "design") drawDesign();
   if (next === "music") drawMusic();
@@ -491,22 +641,14 @@ function askClaude() {
 }
 
 const MODES = {
-  edit: { label: "Edit", icon: "pen", about: "Change the film, by hand or with Claude" },
-  review: { label: "Review", icon: "eye", about: "Watch a rendered version and leave notes on it" },
+  edit: { label: "Edit", icon: "ruler", about: "Change the film, by hand or with Claude" },
+  review: { label: "Review", icon: "message", about: "Watch a rendered version and leave notes on it" },
 };
-const TABS = {
-  design: { label: "Design", icon: "layers" },
-  music: { label: "Music", icon: "music" },
-  notes: { label: "Claude", icon: "chat" },
-};
+const TABS = { design: "Design", music: "Music", notes: "Claude" };
+const waiting = () => state?.notes.filter((note) => note.status === "fixed" || (note.by === "agent" && note.status === "open")).length ?? 0;
 function drawPanelHead(shown = mode === "edit" ? tab : "notes") {
-  const waiting = state?.notes.filter((note) => note.status === "fixed" || (note.by === "agent" && note.status === "open")).length ?? 0;
-  const both = Boolean(desk.film && state?.versions.length);
-  const now = MODES[mode];
-  $("panel-head").replaceChildren(el("button", { type: "button", class: "mode", "aria-haspopup": "menu", "aria-label": `Mode: ${now.label}`, disabled: !both, onclick: (event) => openMenu(event.currentTarget, Object.entries(MODES).map(([name, each]) => ({ ...each, on: name === mode, pick: () => setMode(name) }))) }, icon(now.icon), el("span", {}, now.label), both ? icon("down", 14) : null), el("span", { class: `presence ${listening ? "on" : ""}` }, listening ? "Claude is here" : ""));
-  const names = mode !== "edit" ? [] : isPoster() ? ["design", "notes"] : ["design", "music", "notes"];
-  $("tabs").hidden = !names.length;
-  $("tabs").replaceChildren(...names.map((name) => el("button", { type: "button", "aria-label": TABS[name].label, "aria-pressed": name === shown, onclick: () => setTab(name) }, icon(TABS[name].icon), name === shown ? el("span", {}, TABS[name].label) : null, name === "notes" && waiting ? el("i", { class: "num" }, String(waiting)) : null)));
+  const names = mode !== "edit" ? ["notes"] : isPoster() ? ["design", "notes"] : ["design", "music", "notes"];
+  $("tabs").replaceChildren(...names.map((name) => el("button", { type: "button", "aria-pressed": name === shown, onclick: () => setTab(name) }, mode === "edit" ? TABS[name] : "Notes", name === "notes" && waiting() ? el("span", { class: "num" }, String(waiting())) : null)), el("span", { class: "presence" }, listening ? "Claude is here" : ""));
 }
 
 const stale = () => {
@@ -535,46 +677,70 @@ async function exportNow() {
     toast("Exporting…");
     const made = await post(`api/v/${slug}/export`, { v: mode === "review" && current ? current.v : null });
     $("toast").hidden = true;
-    showExport(made);
+    showExport(made, $("export"));
   } catch (reason) {
     toast(reason.message);
   }
 }
 
+const THEMES = { light: { label: "Light", icon: "sun" }, dark: { label: "Dark", icon: "moon" }, system: { label: "System", icon: "monitor" } };
+const darkNow = matchMedia("(prefers-color-scheme: dark)");
+const theme = () => stored("look", "light");
+function setTheme(next) {
+  keep("narro.look", next);
+  document.documentElement.dataset.theme = next === "dark" || (next === "system" && darkNow.matches) ? "dark" : "light";
+  drawTop();
+  if (!slug) drawHome();
+  if (mode === "edit") drawTracks();
+}
+darkNow.addEventListener("change", () => setTheme(theme()));
+const themeButton = () => iconButton(THEMES[theme()].icon, "Theme", (event) => openMenu(event.currentTarget, Object.entries(THEMES).map(([name, each]) => ({ label: each.label, on: name === theme(), pick: () => setTheme(name) }))));
+
+/* The words an agent needs to find this place: the video, the moment and the scene. */
+async function copyPlace() {
+  const found = scenesNow();
+  const moment = railMoment();
+  const index = found.scenes.findLastIndex((scene) => scene.start <= moment + 0.01);
+  const text = isPoster() ? `narro ${slug} page ${index + 1}` : `narro ${slug}${mode === "review" ? `@${current.v}` : ""} at ${moment.toFixed(2)} s (${found.scenes[index]?.name ?? ""})`;
+  await navigator.clipboard.writeText(text).catch(() => {});
+  toast(`Copied ${text}`);
+}
+
 function drawTop() {
-  const dark = document.documentElement.dataset.theme === "dark";
+  document.body.classList.toggle("at-home", !slug);
+  $("home").hidden = Boolean(slug);
+  if (!slug) {
+    for (const name of ["left-tools", "tools", "right-tools"]) $(name).replaceChildren();
+    $("strip").hidden = true;
+    document.body.classList.remove("strip");
+    return;
+  }
   const versions = state?.versions ?? [];
   const approved = current && state.approved === current.v;
   const rail = stored("rail", true);
   const panel = stored("panel", true);
   const review = mode === "review";
-  $("left-tools").className = `corner ${rail ? "" : "matte"}`;
-  $("right-tools").className = `corner ${panel ? "" : "matte"}`;
+  const both = desk.film && versions.length;
   $("left-tools").replaceChildren(
-    iconButton("left", rail ? "Hide the list" : "Show the list", () => setPane("rail", !rail), { "aria-expanded": rail }),
-    iconButton("plus", "New", () => desk.choices && newVideo(go)));
+    iconButton("home", "All videos", () => go("")),
+    iconButton("left", rail ? "Hide the scenes" : "Show the scenes", () => setPane("rail", !rail), { "aria-expanded": rail, "data-pane": "" }),
+    iconButton(MODES[mode].icon, `Mode: ${MODES[mode].label}`, (event) => openMenu(event.currentTarget, Object.entries(MODES).map(([name, each]) => ({ label: each.label, about: each.about, on: name === mode, pick: () => setMode(name) }))), { disabled: !both }),
+    iconButton("copy", "Copy video and moment", copyPlace));
   if (review) {
-    $("tools").replaceChildren(current ? el("div", { class: "pill matte" },
-      word(`Version ${current.v}`, (event) => openMenu(event.currentTarget, versions.toReversed().map((each) => ({ label: `Version ${each.v}: ${each.summary}`, on: each.v === current.v, pick: () => { showVersion(each.v); draw(); } }))), { menu: true }),
-      el("i", { class: "divider" }),
-      word(approved ? "Approved" : "Approve", () => act({ kind: "approve", v: approved ? null : current.v }), { icon: approved ? "check" : undefined })) : "", el("div", { id: "progress" }));
-  } else if ($("tools").dataset.kind !== `${desk.film?.kind}`) {
-    drawTools(askClaude);
+    $("tools").replaceChildren(...(current ? [
+      word(`Version ${current.v}`, (event) => openMenu(event.currentTarget, versions.toReversed().map((each) => ({ label: `Version ${each.v}`, about: each.summary, on: each.v === current.v, pick: () => { showVersion(each.v); draw(); } }))), { menu: true }),
+      word(approved ? "Approved" : "Approve", () => act({ kind: "approve", v: approved ? null : current.v }), { icon: approved ? "check" : undefined }),
+    ] : []));
+  } else {
+    drawTools();
   }
-  $("tools").dataset.kind = review ? "review" : `${desk.film?.kind}`;
-  $("progress")?.replaceChildren(rendering !== null ? el("span", { class: "chip matte rendering", style: `--done:${rendering}%` }, `Rendering ${rendering}%`) : "");
   $("right-tools").replaceChildren(
+    rendering !== null ? el("span", { class: "chip rendering", style: `--done:${rendering}%` }, `Rendering ${rendering}%`) : "",
     desk.film && !isPoster() ? iconButton("film", "Render a version", startRender, { disabled: !stale() || rendering !== null }) : "",
-    iconButton("download", "Export", exportNow, { disabled: rendering !== null || !(desk.film || current) }),
-    iconButton(dark ? "sun" : "moon", dark ? "Light theme" : "Dark theme", () => {
-      if (dark) delete document.documentElement.dataset.theme;
-      else document.documentElement.dataset.theme = "dark";
-      try { localStorage.setItem("narro.theme", dark ? "light" : "dark"); } catch { /* not kept */ }
-      drawTop();
-      drawTracks();
-    }),
-    el("i", { class: "divider" }),
-    iconButton("right", panel ? "Hide the panel" : "Show the panel", () => setPane("panel", !panel), { "aria-expanded": panel }));
+    iconButton("download", "Export", exportNow, { disabled: rendering !== null || !(desk.film || current), id: "export" }),
+    iconButton("inbox", "Ask Claude", askClaude, { class: `icon ${waiting() ? "dot" : ""}` }),
+    themeButton(),
+    iconButton("right", panel ? "Hide the panel" : "Show the panel", () => setPane("panel", !panel), { "aria-expanded": panel, "data-pane": "" }));
 }
 
 function drawTransport() {
@@ -590,7 +756,7 @@ function drawTransport() {
     el("div", { class: "time", id: "time" }),
     el("div", { class: "space" }),
     draft.drawing.length ? iconButton("undo", "Undo the last stroke", () => { draft.drawing.pop(); drawTransport(); paint(); }) : "",
-    ...(tool ? Object.entries(COLORS).map(([value, name]) => el("button", { type: "button", class: "dot", style: `--pen:${value}`, "aria-label": name, "aria-pressed": value === color, onclick: () => { color = value; drawTransport(); } }, el("i"))) : []),
+    ...(tool ? Object.entries(COLORS).map(([value, name]) => el("button", { type: "button", class: "dot-colour", style: `--pen:${value}`, "aria-label": name, "aria-pressed": value === color, onclick: () => { color = value; drawTransport(); } }, el("i"))) : []),
     ...Object.entries(TOOLS).map(([name, label]) => iconButton(name, label, () => choose(name), { "aria-pressed": tool === name, ...off })),
   );
   ink.classList.toggle("drawing", Boolean(tool));
@@ -600,6 +766,7 @@ function drawTransport() {
 function drawTime() {
   if (!current || mode !== "review") return;
   const frame = frameNow();
+  markScene();
   $("time")?.replaceChildren(el("b", {}, clock(frame, current.fps)), ` / ${clock(current.frames, current.fps)}`);
   $("playhead").style.left = `${(frame / Math.max(1, current.frames - 1)) * 100}%`;
   const bar = $("timeline");
@@ -637,7 +804,7 @@ function card(note) {
   const on = note.id === selected;
   const before = current?.v === note.v;
   const acts = [];
-  if (on && replying !== note.id) {
+  if (on) {
     if (note.status === "fixed" && note.frame !== null && note.v) {
       acts.push(word(before ? "See the fix" : "See before", stop(() => {
         const target = before ? state.versions.find((each) => each.v === note.fixed_in) : version;
@@ -647,32 +814,38 @@ function card(note) {
     }
     if (note.status !== "done") acts.push(word("Done", stop(() => act({ kind: "status", note: note.id, status: "done" }))));
     else acts.push(word("Reopen", stop(() => act({ kind: "status", note: note.id, status: "open" }))));
-    acts.push(word("Reply", stop(() => { replying = note.id; replyText = ""; drawNotes(); $("reply").focus(); })));
     if (note.by === "person" && !note.replies.length) acts.push(word("Delete", stop(() => act({ kind: "delete", note: note.id })), { kind: "quiet" }));
   }
+  const bubble = (by, text) => el("div", { class: `say ${by === "agent" ? "theirs" : "mine"}` }, text);
   return el("article", { class: `card ${note.status} ${on ? "on" : ""}`, tabindex: 0, onclick: () => !getSelection().toString() && open(note), onkeydown: (event) => event.key === "Enter" && event.target === event.currentTarget && open(note) },
-    el("div", { class: "line" }, el("span", {}, note.by === "agent" ? "Claude" : "You"), el("time", {}, where), el("span", { class: "space" }), el("span", {}, status)),
-    el("div", { class: "say" }, note.text),
-    ...note.replies.map((reply) => el("div", { class: "reply" }, el("div", { class: "line" }, reply.by === "agent" ? "Claude" : "You"), el("div", { class: "say" }, reply.text))),
-    replying === note.id ? replyBox(note) : null,
-    acts.length ? el("div", { class: "acts" }, ...acts) : null,
-  );
+    el("div", { class: "about" }, el("span", {}, where), note.layer ? el("span", {}, note.layer) : null, el("span", { class: "space" }), el("span", {}, status)),
+    bubble(note.by, note.text),
+    ...note.replies.map((reply) => bubble(reply.by, reply.text)),
+    on ? replyBox(note) : null,
+    acts.length ? el("div", { class: "acts" }, ...acts) : null);
+}
+
+/* One field with its verb inside it: Enter does it, Shift+Enter starts a line. */
+function inputBar(field, verb, done) {
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") field.blur();
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    done();
+  });
+  return el("div", { class: "input-bar" }, field, word(verb, done));
 }
 
 function replyBox(note) {
   const save = () => {
     const text = replyText.trim();
     if (!text) return;
-    replying = null;
     replyText = "";
     act({ kind: "reply", id: id(), note: note.id, text });
   };
-  const area = el("textarea", { id: "reply", placeholder: "Reply", "aria-label": "Reply", oninput: (event) => (replyText = event.target.value), onkeydown: (event) => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) save();
-    if (event.key === "Escape") { replying = null; replyText = ""; drawNotes(); }
-  } });
-  area.value = replyText;
-  return el("div", { class: "reply", onclick: (event) => event.stopPropagation() }, area, el("div", { class: "row" }, el("div", { class: "space" }), word("Cancel", () => { replying = null; replyText = ""; drawNotes(); }, { kind: "quiet" }), word("Reply", save)));
+  const field = el("textarea", { id: "reply", rows: 1, placeholder: "Message Claude", "aria-label": "Reply", oninput: (event) => (replyText = event.target.value) });
+  field.value = replyText;
+  return el("div", { onclick: (event) => event.stopPropagation() }, inputBar(field, "Reply", save));
 }
 
 function drawNotes() {
@@ -683,9 +856,8 @@ function drawNotes() {
   const time = (note) => (note.frame === null ? -1 : note.frame / versionOf(note.v).fps);
   const notes = [...(state?.notes ?? [])].sort((a, b) => rank[a.status] - rank[b.status] || time(a) - time(b));
   list.replaceChildren(
-    editing() ? (notes.length ? "" : el("div", { class: "empty" }, "Ask Claude for anything here: a note keeps the moment and the layer you are on.")) : current ? el("div", { class: "version" }, el("b", {}, `Version ${current.v}. `), current.summary) : el("div", { class: "empty" }, state ? "Not rendered yet." : "Press New to start a video or a poster."),
-    ...notes.map(card),
-  );
+    editing() ? (notes.length ? "" : el("div", { class: "empty" }, "Ask for anything here. A note keeps the moment and the layer you are on.")) : current ? el("div", { class: "version" }, el("b", {}, `Version ${current.v}. `), current.summary) : el("div", { class: "empty" }, state ? "Not rendered yet." : ""),
+    ...notes.map(card));
   list.scrollTop = top;
   if (typing) {
     $("reply")?.focus();
@@ -696,32 +868,28 @@ function drawNotes() {
 function drawComposer() {
   const holder = $("composer");
   if (!current && !editing()) return holder.replaceChildren();
-  let area = $("write");
-  if (!area) {
-    area = el("textarea", { id: "write", placeholder: "What should change?", "aria-label": "What should change?", onfocus: begin, oninput: (event) => { draft.text = event.target.value; }, onkeydown: (event) => {
-      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) saveNote();
-      if (event.key === "Escape") area.blur();
-    } });
-    holder.replaceChildren(el("div", { class: "box" }, area, el("div", { class: "row", id: "where" })), el("div", { id: "sender" }));
+  let field = $("write");
+  if (!field) {
+    field = el("textarea", { id: "write", rows: 1, placeholder: "What should change?", "aria-label": "What should change?", onfocus: begin, oninput: (event) => { draft.text = event.target.value; } });
+    holder.replaceChildren(el("div", { id: "where" }), inputBar(field, "Add note", saveNote), el("div", { id: "sender" }));
   }
-  if (area.value !== draft.text) area.value = draft.text;
+  if (field.value !== draft.text) field.value = draft.text;
   const { fps } = versionOf(draft.v ?? (editing() ? 0 : current.v));
   const pinned = draft.frame !== null && !draft.whole;
   const where = draft.whole ? "Whole video" : pinned ? clock(draft.frame, fps) + (draft.end ? ` – ${clock(draft.end, fps)}` : "") : null;
-  $("where").replaceChildren(
-    where ? el("span", { class: "chip" }, isPoster() && !draft.whole ? `Page ${Math.floor(desk.now) + 1}` : where) : "",
+  $("where").hidden = !where;
+  $("where").replaceChildren(...(where ? [
+    el("span", { class: "chip" }, isPoster() && !draft.whole ? `Page ${Math.floor(desk.now) + 1}` : where),
     draft.layer ? el("span", { class: "chip" }, draft.layer) : "",
-    pinned ? iconButton("x", "Unpin from this moment", clearDraft) : "",
-    pinned ? word("Until here", () => markRange("end"), { kind: "quiet" }) : draft.whole ? "" : word("Whole video", () => { draft.whole = true; drawComposer(); area.focus(); }, { kind: "quiet" }),
-    draft.whole ? iconButton("x", "Pin to a moment instead", clearDraft) : "",
-    el("div", { class: "space" }),
-    word("Add note", saveNote),
-  );
+    pinned && !isPoster() ? word("Until here", () => markRange("end"), { kind: "quiet" }) : "",
+    draft.whole ? "" : word("Whole video", () => { draft.whole = true; drawComposer(); field.focus(); }, { kind: "quiet" }),
+    iconButton("x", draft.whole ? "Pin to a moment instead" : "Unpin from this moment", clearDraft, { "data-tip": undefined }),
+  ] : []));
   const unsent = state.notes.some((note) => !note.sent);
   $("sender").replaceChildren(unsent ? word("Send to Claude", () => {
     act({ kind: "send" });
     toast(listening ? "Sent. Claude is reading your notes." : "Saved. Claude is not listening now, so ask in the chat to read them.");
-  }, { kind: "solid send" }) : "");
+  }, { kind: "solid" }) : "");
 }
 
 function draw() {
@@ -733,7 +901,7 @@ function draw() {
   drawTime();
   document.title = state?.title ?? "narro";
   drawRail();
-  drawPanelHead();
+  drawPanelHead($("design").hidden ? ($("music").hidden ? "notes" : "music") : "design");
 }
 
 /* Scrubbing: one seek at a time, always to the newest place asked for. */
@@ -785,7 +953,7 @@ function tick() {
   requestAnimationFrame(tick);
 }
 new ResizeObserver(paint).observe(ink);
-new ResizeObserver(drawStrip).observe($("strip"));
+new ResizeObserver(() => requestAnimationFrame(drawPictures)).observe($("strip-pictures"));
 
 addEventListener("keydown", (event) => {
   document.documentElement.dataset.input = "keyboard";
@@ -869,6 +1037,7 @@ function listen() {
   live.onopen = () => {
     if (slug) flush();
     loadVideos();
+    loadLibrary();
   };
   live.onmessage = (message) => {
     const event = JSON.parse(message.data);
@@ -876,6 +1045,7 @@ function listen() {
       listening = event.listening;
       drawPanelHead($("design").hidden ? ($("music").hidden ? "notes" : "music") : "design");
     }
+    if (event.type === "library") loadLibrary();
     if (event.type === "videos" || event.type === "changed") loadVideos();
     if (event.slug !== slug) return;
     if (event.type === "film" && !pending()) load();
@@ -906,19 +1076,17 @@ async function enter() {
   video.pause();
   video.removeAttribute("src");
   $("hold").hidden = true;
-  server = state = current = selected = replying = rendering = wanted = null;
+  server = state = current = selected = rendering = wanted = null;
   draft = emptyDraft();
   tool = null;
   replyText = "";
   pause();
   enterFilm(slug);
+  drawnSheets.length = 0;
   if (!slug) {
-    await loadVideos();
-    const [first] = videos;
-    if (first) {
-      history.replaceState(null, "", api(`v/${first.slug}`));
-      return enter();
-    }
+    document.title = "narro";
+    drawTop();
+    return loadVideos();
   }
   draw();
   if (slug) {
@@ -942,8 +1110,11 @@ onChange((what) => {
     if (tab === "music" && desk.picked.length) setTab("design");
   }
 });
+onChange((what) => what === "time" && markScene());
+new ResizeObserver(() => requestAnimationFrame(drawRail)).observe($("rail"));
 for (const name of ["rail", "panel"]) document.body.classList.toggle(`no-${name}`, !stored(name, true));
 if (window.__TAURI_INTERNALS__) document.documentElement.dataset.app = "mac";
+document.documentElement.dataset.theme = theme() === "dark" || (theme() === "system" && darkNow.matches) ? "dark" : "light";
 document.body.dataset.guides = "off";
 document.body.dataset.mode = mode;
 desk.choices = await fetch(api("api/choices")).then((answer) => answer.json());

@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import film as films
-from . import music, render, sound
+from . import library, music, render, sound
 from .store import Refused, Studio, clean_text
 
 WEB = Path(__file__).parent / "web"
@@ -280,6 +280,14 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                     return self.stream("agent" if rest == "wait" else "page")
                 if rest == "api/videos":
                     return self.answer_json(studio.list())
+                if rest == "api/library":
+                    return self.answer_json({
+                        "templates": library.templates(studio),
+                        "taste": library.taste(studio),
+                    })
+                match = re.fullmatch(r"template/([a-z0-9-]+)/(media/[A-Za-z0-9][A-Za-z0-9._-]*)", unquote(rest))
+                if match:
+                    return self.file(library.template_folder(studio, match[1]) / match[2], "no-cache")
                 if rest == "api/choices":
                     return self.answer_json(choices())
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)", rest)
@@ -339,7 +347,9 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                     return self.answer_json({"ok": True})
                 if rest == "api/videos":
                     return self.answer_json(self.begin(body))
-                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|voice|rename|duplicate|discard)", rest)
+                if rest == "api/library":
+                    return self.answer_json(self.keep(body))
+                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|voice|rename|duplicate|discard|template)", rest)
                 if match:
                     return self.answer_json(self.work(match[1], match[2], body))
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)/op", rest)
@@ -363,7 +373,10 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
             title = clean_text(body.get("title"))[:120]
             shape = body.get("shape", "vertical")
             slug = studio.free_slug(title)
-            studio.start(slug, title, shape, body.get("kind", "video"), bool(body.get("empty")))
+            if body.get("template"):
+                library.start_from(studio, slug, title, str(body["template"]))
+            else:
+                studio.start(slug, title, shape, body.get("kind", "video"), bool(body.get("empty")))
             brief = str(body.get("brief") or "").strip()
             if brief:
                 note = {
@@ -382,7 +395,24 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
             hub.tell({"type": "videos"})
             return {"slug": slug}
 
+        def keep(self, body: dict) -> dict:
+            """The person's own hand on what is kept about their taste."""
+            if body.get("do") == "add":
+                library.add_taste(studio, str(body.get("says") or ""), bool(body.get("avoid")), by="person")
+            elif body.get("do") == "drop":
+                library.drop_taste(studio, str(body.get("id")))
+            elif body.get("do") == "drop template":
+                library.drop_template(studio, str(body.get("name")))
+            else:
+                raise Refused("That is not something the library does.")
+            hub.tell({"type": "library"})
+            return {"ok": True}
+
         def work(self, slug: str, verb: str, body: dict) -> dict:
+            if verb == "template":
+                name = library.save_template(studio, slug, str(body.get("label") or ""))
+                hub.tell({"type": "library"})
+                return {"name": name}
             if verb == "film":
                 studio.edit(slug, body.get("edits"))
                 return state_of(slug)

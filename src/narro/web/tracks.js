@@ -1,6 +1,6 @@
 /* The timeline: a row for each layer, its keyframes, the scenes above and the sound below. A poster has its pages here instead. */
-import { $, clock, el, icon, iconButton, openMenu, toast, within } from "./ui.js";
-import { beats, change, desk, frameOf, gesture, isPoster, layerOf, onChange, pick, pickedLayers, redo, setMusic, short, tell, toFrame, undo, canRedo, canUndo } from "./film.js";
+import { $, clock, el, icon, iconButton, openMenu, within } from "./ui.js";
+import { beats, change, desk, frameOf, gesture, isPoster, layerOf, onChange, pick, pickedLayers, setMusic, short, tell, toFrame } from "./film.js";
 import { addKeys, drag, heard, pause, play, retimed, seek, split } from "./edit.js";
 
 const HEAD = 160;
@@ -25,35 +25,22 @@ export function setZoom(next, around = desk.now) {
 }
 
 export function drawDockTop() {
-  if (!desk.film) return $("dock-top").replaceChildren();
-  const history = [iconButton("undo", "Undo (⌘Z)", undo, { disabled: !canUndo() }), iconButton("redo", "Redo (⇧⌘Z)", redo, { disabled: !canRedo() })];
-  if (isPoster()) {
-    $("dock-top").replaceChildren(...history, iconButton("magnet", "Snap", toggleSnap, { "aria-pressed": desk.snapping }));
-    return;
-  }
+  if (!desk.film || isPoster()) return $("dock-top").replaceChildren();
   const [one] = pickedLayers();
   $("dock-top").replaceChildren(
     iconButton(desk.playing ? "pause" : "play", desk.playing ? "Pause (Space)" : "Play (Space)", play),
     iconButton("loop", "Play again at the end (L)", () => { desk.looping = !desk.looping; drawDockTop(); }, { "aria-pressed": desk.looping }),
     el("div", { class: "time", id: "now" }),
     el("div", { class: "space" }),
-    ...history,
-    el("i", { class: "divider" }),
     iconButton("split", "Split at the playhead (S)", split),
     iconButton("key", "Keyframe here (K)", () => one && one.type !== "audio" && addKeys(one, keyedOr(one)), { disabled: !one || one.type === "audio" }),
     iconButton("record", desk.recording ? "Stop recording motion" : "Record motion: what you move becomes keyframes", () => { desk.recording = !desk.recording; document.body.classList.toggle("recording", desk.recording); drawDockTop(); }, { "aria-pressed": desk.recording }),
-    iconButton("magnet", "Snap", toggleSnap, { "aria-pressed": desk.snapping }),
-    el("i", { class: "divider" }),
+    el("i", { class: "hair" }),
     iconButton("minus", "Zoom out", () => setZoom(zoom / 1.5), { disabled: zoom <= 1 }),
-    iconButton("plus", "Zoom in", () => setZoom(zoom * 1.5)),
-  );
+    iconButton("plus", "Zoom in", () => setZoom(zoom * 1.5)));
   drawNow();
 }
 export const keyedOr = (layer) => (layer.keys && Object.keys(layer.keys).length ? Object.keys(layer.keys) : ["x", "y", "scale"]);
-function toggleSnap() {
-  desk.snapping = !desk.snapping;
-  drawDockTop();
-}
 
 export function drawNow() {
   if (!desk.film || isPoster()) return;
@@ -91,7 +78,7 @@ function pulled(places, targets, event) {
 }
 
 /* The row follows the pointer and its neighbours slide out of the way; the order changes when it is let go. */
-export function sortable(event, row, rows, height, drop) {
+export function sortable(event, row, rows, height, drop, still) {
   const from = rows.indexOf(row);
   let to = from;
   desk.lifting = true;
@@ -111,7 +98,9 @@ export function sortable(event, row, rows, height, drop) {
     tell("picked");
   }, still() {
     desk.lifting = false;
-    tell("picked");
+    for (const other of rows) other.classList.remove("lifted", "sliding");
+    if (still) still();
+    else tell("picked");
   } });
 }
 
@@ -304,11 +293,11 @@ function scenesRow() {
 }
 
 /* A name typed in place of a browser prompt. */
-export function rename(name, then) {
+export function rename(name, then, verb = "Rename") {
   const field = el("input", { class: "field", value: name, "aria-label": "Name", maxlength: 80 });
   const dialog = $("dialog");
-  dialog.className = "glass small";
-  dialog.replaceChildren(el("form", { method: "dialog", onsubmit: () => field.value.trim() && then(field.value.trim()) }, field, el("div", { class: "row end" }, el("button", { type: "submit", class: "word solid" }, "Rename"))));
+  dialog.removeAttribute("style");
+  dialog.replaceChildren(el("form", { method: "dialog", onsubmit: () => field.value.trim() && then(field.value.trim()) }, field, el("div", { class: "row end" }, el("button", { type: "submit", class: "word solid" }, verb))));
   dialog.showModal();
   field.select();
 }
@@ -322,7 +311,7 @@ function soundRow() {
     let at = 0;
     for (const section of score.sections) {
       const long = (section.beats * 60) / score.bpm;
-      if (at < film.duration) pieces.push(el("span", { class: "section", style: `left:${at * perSecond}px;width:${Math.min(long, film.duration - at) * perSecond}px` }, section.chords.join(" ")));
+      if (at < film.duration) pieces.push(el("span", { class: "piece", style: `left:${at * perSecond}px;width:${Math.min(long, film.duration - at) * perSecond}px` }, section.chords.join(" ")));
       at += long;
     }
   }
@@ -359,56 +348,10 @@ function drawWave(canvas) {
   }
 }
 
-/* ---- a poster's pages */
-function pages() {
-  const count = desk.film.duration;
-  const now = Math.floor(desk.now);
-  const names = desk.film.scenes;
-  const shift = (from, by) => desk.film.layers.filter((layer) => layer.start >= from).map((layer) => ({ do: "layer", id: layer.id, set: { start: layer.start + by, end: layer.end + by } }));
-  const onPage = (page) => desk.film.layers.filter((layer) => layer.start === page && layer.end === page + 1);
-  const insert = (page, layers) => {
-    if (count >= 30) return toast("A poster has at most 30 pages.");
-    const edits = [...shift(page, 1), { do: "film", set: { duration: count + 1, scenes: [] } }];
-    const taken = new Set(desk.film.layers.map((layer) => layer.id));
-    for (const layer of layers.toReversed()) {
-      let id = layer.id;
-      for (let number = 2; taken.has(id); number += 1) id = `${layer.id.replace(/-\d+$/, "")}-${number}`;
-      taken.add(id);
-      edits.push({ do: "add", at: 0, layer: { ...structuredClone(layer), id, start: page, end: page + 1 } });
-    }
-    change(edits);
-    seek(page);
-  };
-  const swap = (page, other) => {
-    const edits = [];
-    for (const [from, to] of [[page, other], [other, page]]) for (const layer of onPage(from)) edits.push({ do: "layer", id: layer.id, set: { start: to, end: to + 1 } });
-    change(edits);
-    seek(other);
-  };
-  const remove = (page) => {
-    const edits = onPage(page).map((layer) => ({ do: "remove", id: layer.id }));
-    change([...edits, ...shift(page + 1, -1), { do: "film", set: { duration: count - 1, scenes: [] } }]);
-    seek(Math.min(page, count - 2));
-  };
-  const cards = names.map((scene, page) => el("button", { type: "button", class: `page ${page === now ? "on" : ""}`, onclick: (event) => {
-    if (page !== now) {
-      pick([]);
-      return seek(page);
-    }
-    openMenu(event.currentTarget, [
-      { label: "Duplicate", icon: "copy", pick: () => insert(page + 1, onPage(page)) },
-      ...(page ? [{ label: "Move earlier", icon: "back", pick: () => swap(page, page - 1) }] : []),
-      ...(page < count - 1 ? [{ label: "Move later", icon: "next", pick: () => swap(page, page + 1) }] : []),
-      ...(count > 1 ? [{ label: "Delete", icon: "trash", pick: () => remove(page) }] : []),
-    ]);
-  } }, scene.name, page === now ? icon("more", 14) : null));
-  return el("div", { class: "pages" }, ...cards, el("button", { type: "button", class: "page", onclick: () => insert(count, []) }, icon("plus", 14), "Page"));
-}
-
 export function drawTracks() {
   if (!desk.film) return tracks.replaceChildren();
   document.body.classList.toggle("poster", isPoster());
-  if (isPoster()) return tracks.replaceChildren(pages());
+  if (isPoster()) return tracks.replaceChildren();
   measure();
   const { scrollLeft, scrollTop } = tracks;
   const wide = desk.film.duration * perSecond;
@@ -435,7 +378,7 @@ tracks.addEventListener("wheel", (event) => {
   event.preventDefault();
   setZoom(zoom * Math.exp(-event.deltaY * 0.01), (event.clientX - tracks.getBoundingClientRect().left - HEAD + tracks.scrollLeft) / perSecond);
 }, { passive: false });
-new ResizeObserver(() => document.body.dataset.mode === "edit" && drawTracks()).observe(tracks);
+new ResizeObserver(() => requestAnimationFrame(() => document.body.dataset.mode === "edit" && !desk.lifting && drawTracks())).observe(tracks);
 
 let asked = false;
 const soon = () => {
@@ -449,13 +392,7 @@ const soon = () => {
   });
 };
 onChange((what) => {
-  if (what === "time") isPoster() ? pagesNow() : drawNow();
+  if (what === "time") drawNow();
   else if (what === "playing") drawDockTop();
   else soon();
 });
-let pageShown = null;
-function pagesNow() {
-  if (pageShown === Math.floor(desk.now)) return;
-  pageShown = Math.floor(desk.now);
-  soon();
-}

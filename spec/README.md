@@ -1,28 +1,154 @@
 # Spec
 
-Asked for by the user, 2026-12-26: "make a module on fornax that allows u to make videos, with a player (remote) for me to view and give advice. use paperbank's theme for the video reviewer, take reference of standard video editor but focus on u and me communication ... focus on ai video making via script".
+What the user asked for, in their words, and how each is met.
+
+Asked for by the user, 2026-12-26: "make a module on fornax that allows u to make videos, with a player (remote) for me to view and give advice. use paperbank's theme for the video reviewer, take reference of standard video editor but focus on u and me communication ... focus on ai video making via script". The next three sections are from that demand. The demands after them came later the same day.
 
 ## Script
 
-- A video is `script/index.html` in [HyperFrames' form](https://hyperframes.heygen.com): elements with `data-start` and `data-duration`, animated on one paused GSAP timeline, so a frame depends only on its time.
-- An element with `data-scene="Name"` is a scene. Its name is shown over the timeline and beside every note.
-- Everything the script uses lies in its folder. A render copies the folder into the version, so each version keeps the script that made it.
+- A video is `script/film.json`: layers with keyframes, drawn by `web/stage.js` in the editor and in the render alike, so a frame depends only on the film and the time.
+- [HyperFrames](https://hyperframes.heygen.com) turns the film into frames. A video may also be a page of its own, `script/index.html` in HyperFrames' form; it is reviewed the same way but not edited by hand.
+- A scene has a name and a start. Its name is shown in the timeline and beside every note.
+- Everything the script uses lies in its folder. A render copies what it needs into the version, so each version keeps the script that made it.
 - A version is never changed. A failed render leaves none.
 
 ## Notes
 
-- A note belongs to a frame, a range of frames, or the whole video, of one version. Its drawing is kept as fractions of the picture.
-- open → fixed (the agent, naming the version) → done (the person only). A reply by the person opens it again. The agent cannot fix a note in the version it was written on.
+- A note belongs to a frame, a range of frames, or the whole video, of one version or of the film in the editor before any render. It keeps the layer that was chosen. Its drawing is kept as fractions of the picture.
+- open → fixed (the agent, naming the version) → done (the person only). A reply by the person opens it again. The agent cannot fix a note in the version it was written on; a note on the film in the editor needs no render.
 - The agent can pin a question to a moment.
 - Notes reach the agent together, when the person presses Send. `narro wait` blocks on the server's event stream and does not poll. The page says whether an agent is listening.
 
 ## Reviewer
 
-- From a video editor: play, step by frame, speed, loop, filmstrip, scenes, note marks, version switch at the same moment. No editing: changes are asked for in notes.
+- For rendered versions: play, step by frame, speed, loop, filmstrip, scenes, note marks, version switch at the same moment.
 - Every action is kept in the browser and shown at once, then sent in order. Ids are made in the browser, so an action sent twice counts once.
 - A seek lands in the middle of a frame, so the browser and ffmpeg show the same one.
 - The server listens on 127.0.0.1 only, and every address holds a secret kept in the studio (mode 600), because other users share the machine.
-- Colours are achromatic, as in paperbank; the pen is the only colour.
-- Below 900 px wide, the notes go under the video.
+- The interface is achromatic, as in paperbank. Colour is kept for the pen, the chosen keyframe and path, the snap lines, recording and warnings.
+- The app's window is at least 900 px wide, as folio's panes need.
 
-Checked by `pytest tests`: the whole loop in headless Chromium.
+Checked by `tests/test_loop.py`: a drawn note reaches the agent with its exact frame, the fix comes back, and a wrong address is refused.
+
+## The Mac app
+
+"then u build the app on mac as well, in the same style as folio (u need to update its git first as it has been updated a lot) use clapperboard as icon"
+
+- `desktop/` is a [Tauri](https://v2.tauri.app) app. It runs the installed `narro` command, named by `command` in the config, for the editor's address, and shows that page in its own window. `desktop/build.sh --install` puts it in `/Applications`.
+- The window shows only narro's own address; any other link opens in the browser. A second start brings the open window forward.
+- The icon is a clapperboard, drawn in `desktop/icon.svg`.
+- The style is folio's desktop app's; see Layout.
+- Checked by: the editor's tests can run in the app's kind of browser engine with `NARRO_BROWSER=webkit`. The window itself has no automatic test.
+
+## Shorts, sound and music
+
+"design it for easy making for rednote, instagram or x videos, usually short one, better with audio and music support. see how agents can make music as well and make a music component"
+
+| Part | How it is met |
+|---|---|
+| Shapes | vertical 9:16, portrait 3:4, feed 4:5, square and wide, each with the area the apps' buttons leave free, in `places.json` |
+| A start | a 10 second film whose hook is on screen in the first frame, inside the free area |
+| Export | an MP4, a cover picture, and for each app whether it fits |
+| Music | `music.json` is a score: tempo, key, and a section for each scene with chords, layers, energy and melody. A style alone fits itself to the scenes. `synth.py` computes every instrument, so there are no samples and no licence |
+| Your own track | any sound file takes the score's place |
+| Voice | Kokoro speaks on this machine; the music dips under it |
+| Loudness | -14 LUFS, 48 kHz AAC, with sample peaks held to -1.5 dB before encoding |
+
+- Sizes and free areas: [Hopper](https://www.hopperhq.com/blog/instagram-reel-size/) gives 1080x1920 with 14% clear at the top and 35% at the bottom, and a wider strip at the lower right; [ContentStudio](https://contentstudio.io/blog/instagram-reel-size) gives smaller margins. narro's vertical area clears 15% and 35%. The lowest 96 px of it reach 38 px into Hopper's lower right strip.
+- Length: Reels over 3 minutes are not recommended to new viewers ([Buffer](https://buffer.com/resources/instagram-reels-length)).
+- X: a free account posts up to 2:20 and 512 MB from the app ([Mallary](https://www.mallary.ai/blog/how-long-can-a-video-be-on-twitter)). [OpenTweet](https://opentweet.io/answers/x-api-video-upload-limit) gives 20 minutes and 8 GB through X's API. narro checks the smaller limits.
+- RedNote: no official specification was found. Its shapes, 9:16 and 3:4, are not from an official source.
+- Loudness: [Artistrack](https://artistrack.com/best-audio-export-settings-for-instagram-reels-tiktok/) advises about -14 LUFS, 48 kHz and AAC. It is measured by [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770).
+- How agents make music: [midi-cli-rs](https://software-wrighter-lab.github.io/2026/02/20/midi-cli-rs-music-for-ai-agents) takes a mood, a length and a seed, as `narro music` does. [Libretto](https://huggingface.co/papers/2606.22708.md) has the agent write plain text and revise it from measurements. [apfelstrudel](https://github.com/rcarmo/apfelstrudel) lets an agent edit live-coded patterns. [Decomposer](https://www.alphaxiv.org/abs/2607.01849) turns finished music back into editable programs. narro follows them in keeping music as text that an agent can write, measure and change.
+- [ACE-Step 1.5](https://github.com/ACE-Step/ACE-Step-1.5) is an optional music model that runs on a Mac. A track made with it can be dropped in. It is not included, and no timing on an M1 was found.
+- Not known: how the generated music sounds to a person. Nobody has listened to it to judge it.
+- Checked by `tests/test_edit.py`, which picks a style, adds an effect and exports a video with sound, and by measuring: all six styles come out at -14.0 LUFS over 30 s in ffmpeg's own meter. Two mixes with a voice, music and an effect came out at -14.8 and -15.0, because the peaks are held down after the loudness is set.
+
+## Speed
+
+"it needs to be efficient as well make it fast"
+
+Measured on an M1 with 16 GB:
+
+| What | Time |
+|---|---|
+| Render a 10 s film, 1080x1920 at 30 fps | 6.0 s |
+| Render again when only the sound changed | 0.5 s |
+| Live pictures of 6 moments, without a render | 2.6 s |
+| A poster's PNG and PDF | 0.9 s |
+| Compose and mix 30 s of music | 0.45 to 0.66 s, by style |
+
+- A version's picture has a digest. When it matches an earlier version's, only the sound is made again.
+- The editor draws the film in the browser, so a change needs no render to be seen. A mix is kept and made once.
+- Checked by hand with the times above. No test holds a time.
+
+## Layers and keyframes
+
+"it should be a modern agentic video maker thus it should have most features. including things like key frames, layers, element movements ,et"
+
+- Seven kinds of layer: text, shape, image, video, audio, captions and HTML. The first is on top.
+- Place, scale, turn, opacity and blur take keyframes, with eight eases. Eleven ways to come in and go out, and five movements that repeat.
+- By hand: drag, size and turn on the frame, type on it, snap to edges, cuts and beats, record motion into keyframes, trim, split, reorder, lock and hide.
+- An HTML layer draws what the others cannot, with motion that depends only on the time.
+- What it does not have: footage or pictures made by a model, transitions as an object of their own, and motion tracking.
+- Checked by `tests/test_edit.py`: moving, sizing, typing, recording, trimming, reordering, undo, a picture from the disk, and that a wrong film is refused by name.
+
+## Making it together
+
+"its like an agentic video maker, but as human I can still make the whole thing by myself, so its this collaborate idea"
+
+- The person and the agent change the same `film.json` and `music.json`. The person's edits name a layer and a field, so they fit whatever the agent wrote meanwhile.
+- The agent's change shows in the open editor at once, and the person can undo it like their own. A file saved with a mistake is not shown; the one before it stays, with the reason.
+- A brief in the New form goes to the agent as a note, and the person can start on the same film.
+- Only the person marks a note done or approves a version.
+- Checked by `tests/test_edit.py`: a whole short made by hand from New to Export, with the agent changing the film in the middle.
+
+## Posters
+
+"also consider add a mode of poster making, this should be easy as we have canvae's code"
+
+- canvae turned out to have no poster maker. Its card pictures and its icon style were the parts to learn from.
+- A poster reuses narro's own layers, holding still. Each second is a page, up to 30. The video shapes, A4 and A3 are offered.
+- Export writes each page as a PNG at twice its size, and one PDF whose text stays text.
+- Checked by `tests/test_edit.py`: an A4 poster of two pages, the size of its PNG and the pages of its PDF.
+
+## Layout
+
+"again, top bar with the traffic light is the row for tools. I want compact layout like folio (including left and rigth panel), which u shall just copy"
+
+"damn I asked you to copy folio for style u did not copy. when I say copy, I mean the exact style"
+
+"not the web version, the mac app version folio"
+
+The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/editor-row.js` (the row) and `inject/look.js` (panes, option row, menus), over folio's own controls (`packages/web/src/ui`). Those scripts run only in its Windows build; on this Mac the traffic lights take the place of the Windows buttons, at the place paperbank's app has them.
+
+| Copied | Value |
+|---|---|
+| Top row | one 40 px bar; 32 px icon buttons with a 16 px line icon, no box until touched; tools centred, sliding left when short of room |
+| Second row | 40 px, only while something is chosen: its options in one line, an x at the end; the panes start under it and the picture does not move |
+| Panes | flush with the window, square, one hairline on the inner edge; 196 px and 328 px, dragged wider or narrower, a double click puts them back |
+| Left pane | numbered sheets. folio shows slides; narro shows the scenes of a video or the pages of a poster |
+| Right pane | tabs as plain words, 12 px section names that fold, rows with the name at the left and the control at the right |
+| Menus and forms | a white sheet, one hairline, 10 px corners, one soft lift |
+| Home | folio's list of decks, as the list of videos and posters |
+
+- The timeline has no counterpart in folio, and is drawn from the same colours, sizes and buttons.
+- Checked by `tests/test_look.py`: 18 controls, light and dark, against values read from folio running with its desktop scripts (`tests/folio_look.json`). The one value left out is the paper behind a thumbnail, which the picture covers.
+
+## Studying videos, templates and taste
+
+"it should also support video analysis for agents, so that agents can compare videos frame by frame and save templates, preferenes, and taste"
+
+| Command | What it does |
+|---|---|
+| `narro study` | measures cuts, shots, pace, motion, colours, brightness, loudness, tempo and cuts on the beat, and writes contact sheets |
+| `narro frames` | every frame between two moments, on one picture |
+| `narro compare` | two videos side by side, and frame by frame when both have the same shape |
+| `narro template` | keeps a film with its music and media as a start for others |
+| `narro taste` | keeps what the person likes and avoids, with their own words |
+
+- The measurements do not read text or judge style. The agent must open the contact sheets and look.
+- Taste is one list. The person sees, adds to and strikes out the same entries in the editor. `narro new` prints it, so the agent meets it before it begins. The agent adds only what the person said or clearly chose.
+- Cuts follow [PySceneDetect's adaptive detector](https://www.scenedetect.com/docs/head/api/detectors.html): a frame's change against the average change around it. Tempo follows [Ellis](https://www.ee.columbia.edu/~dpwe/talks/ellis-coversong-mirex06-poster.pdf); it can come out at half or double.
+- Memory of the user's preferences: [UniVA](https://arxiv.org/pdf/2511.08521) names it as one of three levels of a video agent's memory.
+- Templates and taste are checked by `tests/test_edit.py`. Study, frames and compare were run on rendered films: study found both cuts of a three-scene film at their exact times. It counted a four-scene film as one shot, because only the words changed over a plain backdrop.

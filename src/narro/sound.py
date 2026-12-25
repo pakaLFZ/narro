@@ -184,7 +184,16 @@ def mix(settings: dict, script: Path, film, score, duration: float, engine_sound
     level = loudness(total)
     if level <= -60:
         return None
-    return limit(total * db(min(40, target - level)))
+    gain = min(40, target - level)
+    made = limit(total * db(gain))
+    # Turning peaks down takes some loudness away, so it is given back, twice at most.
+    for _ in range(2):
+        short = target - loudness(made)
+        if short < 0.1 or gain >= 40:
+            break
+        gain += short
+        made = limit(total * db(gain))
+    return made
 
 
 def wav(sound: np.ndarray) -> bytes:

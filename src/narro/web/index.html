@@ -7,7 +7,7 @@
 <title>narro</title>
 <base href="{{base}}">
 <link rel="icon" href="data:,">
-<script>try { if (localStorage.getItem("narro.theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch {}</script>
+<script>try { const look = JSON.parse(localStorage.getItem("narro.look")); if (look === "dark" || (look === "system" && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.dataset.theme = "dark"; } catch {}</script>
 <link rel="stylesheet" href="app.css">
 <link rel="modulepreload" href="ui.js">
 <link rel="modulepreload" href="edit.js">
@@ -15,22 +15,22 @@
 <script src="stage.js" defer></script>
 </head>
 <body>
-<div id="grab" data-tauri-drag-region></div>
-<header id="top">
-  <div id="left-tools" class="corner"></div>
-  <div id="tools"></div>
-  <div id="right-tools" class="corner"></div>
+<header id="top" data-tauri-drag-region>
+  <div id="left-tools" class="group"></div>
+  <div id="tools" class="group" data-tauri-drag-region></div>
+  <div id="right-tools" class="group"></div>
 </header>
+<div id="strip" role="toolbar" aria-label="Options of what is chosen" hidden></div>
 <main id="main">
-  <nav id="rail" class="pane" aria-label="Videos and posters"><div class="pane-header" data-tauri-drag-region></div><div id="videos"></div></nav>
+  <section id="home" aria-label="All videos and posters" hidden></section>
+  <nav id="rail" aria-label="Scenes"><div id="sheets"></div></nav>
   <section id="watch" hidden>
     <div id="stage"><div id="screen"><video id="video" playsinline preload="auto"></video><canvas id="hold" hidden></canvas><canvas id="ink"></canvas></div></div>
-    <div id="review-dock" class="pane">
+    <div id="review-dock">
       <div id="transport"></div>
       <div id="timeline" role="slider" tabindex="0" aria-label="Position in the video" aria-valuemin="0">
         <div id="scenes"></div>
-        <div id="strip"></div>
-        <div id="wave"></div>
+        <div id="strip-pictures"></div>
         <div id="marks"></div>
         <div id="range"></div>
         <div id="playhead"></div>
@@ -39,21 +39,21 @@
   </section>
   <section id="edit" hidden>
     <div id="scene"><div id="board"><iframe id="film" tabindex="-1" aria-label="The picture"></iframe><div id="hand"></div></div></div>
-    <div id="dock" class="pane"><div id="dock-top"></div><div id="tracks"></div></div>
+    <div id="dock"><div id="dock-top"></div><div id="tracks"></div></div>
   </section>
-  <aside id="talk" class="pane">
-    <div id="panel-head" class="pane-header" data-tauri-drag-region></div>
+  <aside id="talk" aria-label="Panel">
     <div id="tabs"></div>
     <div id="design" class="tab" hidden></div>
     <div id="music" class="tab" hidden></div>
     <div id="notes"></div>
+    <div id="taste"></div>
     <div id="composer"></div>
   </aside>
 </main>
-<div class="resizer" data-side="rail" role="separator" aria-orientation="vertical" aria-label="Width of the list"></div>
+<div class="resizer" data-side="rail" role="separator" aria-orientation="vertical" aria-label="Width of the scenes"></div>
 <div class="resizer" data-side="panel" role="separator" aria-orientation="vertical" aria-label="Width of the panel"></div>
-<div id="menu" class="glass" role="menu" hidden></div>
-<div id="toast" class="glass" role="status" hidden></div>
+<div id="menu" role="menu" hidden></div>
+<div id="toast" role="status" hidden></div>
 <dialog id="dialog"></dialog>
 <input id="file" type="file" multiple hidden>
 <script type="module" src="app.js"></script>

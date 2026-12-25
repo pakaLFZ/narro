@@ -300,13 +300,14 @@ class Studio:
                 continue
             video = json.loads(path.read_text())
             versions = self.versions(slug)
+            film = self.film_or_none(slug)
             found.append({
                 "slug": slug,
                 "title": video["title"],
                 "changed": versions[-1]["created"] if versions else video["created"],
                 "ready": bool(versions),
-                "kind": self.kind(slug),
-                "film": self.film_or_none(slug),
+                "kind": film["kind"] if film else "page",
+                "film": film,
                 "v": versions[-1]["v"] if versions else 0,
                 "width": versions[-1]["width"] if versions else 0,
                 "height": versions[-1]["height"] if versions else 0,
@@ -321,12 +322,6 @@ class Studio:
             return self.film(slug)
         except Refused:
             return None
-
-    def kind(self, slug: str) -> str:
-        text = self.film_text(slug)
-        if text is None:
-            return "page"
-        return "poster" if b'"kind": "poster"' in text[:200] else "video"
 
     def find_note(self, talk: dict, note_id: str) -> dict:
         matches = []

@@ -1,6 +1,6 @@
 /* The picture being worked on: played with its sound, and changed by hand on the frame. */
-import { $, api, el, icon, iconButton, openMenu, toast, within, word } from "./ui.js";
-import { change, desk, freeId, gesture, isPoster, layerOf, onChange, pick, pickedLayers, settle, short, tell, toFrame, upload, valued } from "./film.js";
+import { $, api, el, iconButton, toast, within } from "./ui.js";
+import { canRedo, canUndo, change, desk, freeId, gesture, isPoster, layerOf, onChange, pick, pickedLayers, redo, settle, short, tell, toFrame, undo, upload, valued } from "./film.js";
 
 const PULL = 7;
 const HANDLE = 9;
@@ -159,12 +159,12 @@ export function fit() {
   const room = $("scene").getBoundingClientRect();
   if (!room.width) return;
   const { width, height } = desk.film;
-  scale = Math.min((room.width - 24) / width, (room.height - 4) / height);
+  scale = Math.min(room.width / width, room.height / height);
   Object.assign($("board").style, { width: `${width * scale}px`, height: `${height * scale}px` });
   Object.assign($("film").style, { width: `${width}px`, height: `${height}px`, transform: `scale(${scale})` });
   show();
 }
-new ResizeObserver(fit).observe($("scene"));
+new ResizeObserver(() => requestAnimationFrame(fit)).observe($("scene"));
 
 const seenAt = (layer) => layer.type !== "audio" && !layer.hidden && desk.now >= layer.start - 1e-6 && desk.now < layer.end - 1e-6;
 const turned = (x, y, degrees) => {
@@ -657,25 +657,29 @@ export function addKeys(layer, names) {
   change([{ do: "layer", id: layer.id, set }]);
 }
 
-export function drawTools(askClaude) {
-  const poster = isPoster();
+export function drawTools() {
   const guidesOn = document.body.dataset.guides === "on";
-  $("tools").replaceChildren(el("div", { class: "pill matte", role: "toolbar", "aria-label": "Add" },
+  const hair = () => el("i", { class: "hair" });
+  $("tools").replaceChildren(
     iconButton("text", "Text (T)", addText),
     iconButton("box", "Box", () => addShape("rect")),
     iconButton("circle", "Circle", () => addShape("ellipse")),
-    iconButton("image", poster ? "Picture" : "Picture, video or sound", choose),
-    poster ? "" : iconButton("captions", "Captions", addCaptions),
+    iconButton("image", isPoster() ? "Picture" : "Picture, video or sound", choose),
+    isPoster() ? "" : iconButton("captions", "Captions", addCaptions),
     iconButton("code", "HTML", addHtml),
-    el("i", { class: "divider" }),
+    hair(),
+    iconButton("undo", "Undo (⌘Z)", undo, { disabled: !canUndo() }),
+    iconButton("redo", "Redo (⇧⌘Z)", redo, { disabled: !canRedo() }),
+    hair(),
     iconButton("frame", "Room the apps leave free", () => {
       document.body.dataset.guides = guidesOn ? "off" : "on";
-      drawTools(askClaude);
+      drawTools();
       drawHand();
     }, { "aria-pressed": guidesOn }),
-    word("Ask Claude", askClaude, { icon: "chat" }),
-  ), el("div", { id: "progress" }));
-  tell("tools");
+    iconButton("magnet", "Snap", () => {
+      desk.snapping = !desk.snapping;
+      drawTools();
+    }, { "aria-pressed": desk.snapping }));
 }
 
 onChange((what) => {

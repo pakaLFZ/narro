@@ -1,22 +1,194 @@
 ---
 name: narro
-description: Make a video by writing it as a script and revise it from the person's notes on exact frames. Use when the user asks for a video, clip, animation or motion graphic, mentions narro, or has sent notes on a video.
+description: Make short videos and posters with the person on one film of layers, give them music, a voice and captions, revise them from notes on exact frames, and study or compare videos frame by frame. Use when the user asks for a video, reel, short, clip, animation, motion graphic, poster, cover or background music, wants a video analysed, compared or turned into a template, mentions narro, or has sent notes on a video.
 ---
 
-1. `narro new <name> --title "..."` prints the script's path. Edit that `index.html`.
-2. `narro render <name> --summary "..."` makes the next version. The summary is what the person reads first: say what changed.
-3. `narro look <name> --at 1,2.5,4` and open the picture. Check every scene, including the middle of each movement, before showing the video.
-4. `narro open <name>` shows it to the person, only when they asked to see it; otherwise give them that command.
-5. Run `narro wait <name>` in the background. It ends when they press Send.
-6. `narro notes <name>`, then open each note's picture: it is the frame they saw with their drawing.
-7. Change the script, render, look, then `narro reply <name> <note> "what changed" --fixed` for each note. Without `--fixed` it is an answer or a question. Go back to 5.
+A video is `film.json` (layers with keyframes) and, beside it, `music.json`. The person edits the same files in the editor, so either of you can do any part. `narro VERB --help` lists every option.
 
-## Script rules
+## The loop
 
-- Root: `data-composition-id`, `data-start="0"`, `data-duration`, `data-width`, `data-height`. Put the timeline in `window.__timelines["<composition id>"]`, created with `paused: true`.
-- Each scene: `class="clip scene" data-scene="Name" data-start data-duration data-track-index`.
-- Only seekable motion. No `Date.now()`, `setTimeout`, `requestAnimationFrame` or unseeded `Math.random()`.
-- Fonts, pictures and data go in the script folder, with no network addresses.
-- Use `fromTo` for anything moved more than once.
-- Sound is an `<audio data-start data-duration data-track-index data-volume src>` element.
-- Use the person's own data and structures as they are; never redraw a scientific result by eye.
+1. `narro taste` prints what the person likes and avoids. Read it before making anything.
+2. `narro new NAME --title "Title"` prints the path of a starter `film.json`. Add `--shape`, `--poster` or `--template NAME`. A title chosen in the app may already have a film: `narro list`.
+3. Write `film.json`. Put pictures, clips, sounds and fonts in `media/` beside it.
+4. `narro check NAME` names the layer and field of any mistake, and prints the scenes, the layers and the length of a beat.
+5. `narro look NAME --at 0,1.2,3` draws those moments without a render. Open the picture. Look at the first frame, the middle of every movement and every scene. For a poster, page 1 is `0.5` and page 2 is `1.5`.
+6. Tell the person it is ready. `narro open NAME` shows it on their screen; run it only when they asked to see it.
+7. Run `narro wait NAME` in the background. It ends when they send notes, send a brief from the New form, or approve a version.
+8. `narro notes NAME`, then open each note's picture. A note names its moment, its layer if one was chosen, and has their drawing on the frame.
+9. Make the change, check, look, then `narro reply NAME NOTE "what changed" --fixed`. Leave out `--fixed` to answer or ask. A note on a rendered version needs a newer render before it can be fixed; a note on the film in the editor does not. Go back to 7.
+10. `narro ask NAME "question" --at 3.2` pins a question to a moment.
+
+`narro render NAME --summary "what changed"` makes the next version, for the person to review or export. Do not render just to look. When only the sound changed, the picture is reused. `narro export NAME --cover 1.5` takes the newest version, so render first if the film changed; it writes the MP4 and a cover picture and says what RedNote, Instagram and X make of it. For a poster, export writes a PNG of each page and one PDF; there is nothing to render.
+
+## Working on one film together
+
+- Read `film.json` again right before each write. The person may have changed it since.
+- Make small edits to the layers you mean to change. Do not write the whole file again from memory.
+- Never undo or overwrite what the person changed. If your idea clashes with theirs, ask.
+- Keep every layer's `id`. Notes, undo and the person's open selection go by it.
+- A saved change shows in the open editor at once, and the person can undo it. A file with a mistake is not shown, so run `narro check` after each write.
+- Layers marked `"locked": true` are the person's to change.
+- Approval and "Done" belong to the person.
+
+## film.json
+
+Times are seconds. Sizes and places are pixels of the frame. `x` and `y` are the middle of a layer, not its corner. The first layer in the list is on top.
+
+| Shape | Frame | Free of the apps' buttons: x, y | For |
+|---|---|---|---|
+| `vertical` | 1080x1920 | 120 to 888, 288 to 1248 | RedNote, Instagram, X |
+| `portrait` | 1080x1440 | 84 to 996, 96 to 1260 | RedNote, X |
+| `feed` | 1080x1350 | 72 to 1008, 72 to 1278 | feed pictures |
+| `square` | 1080x1080 | 72 to 1008, 72 to 984 | X |
+| `wide` | 1920x1080 | 120 to 1800, 72 to 972 | X |
+| `a4`, `a3` | 1240x1754, 1754x2480 | margins of 88, 118 | posters only |
+
+| Film field | What it takes |
+|---|---|
+| `kind` | `video` or `poster`. Keep it as the first field |
+| `shape`, `background` | a shape above; a colour `#rrggbb` or `#rrggbbaa` (every colour is written so) |
+| `duration`, `fps` | 0.5 to 600; 24, 25, 30, 50 or 60 |
+| `scenes` | `[{"name": "Hook", "start": 0}]`; each lasts to the next. The music follows them |
+| `layers` | at most 300 |
+
+Every layer has `id` (lower-case letters, digits, hyphens), `type`, `start` and `end`, and may have `name`, `hidden`, `locked`. Every layer except audio also takes the fields in the second table.
+
+| Type | Its own fields | `style` |
+|---|---|---|
+| `text` | `text` | `size` `weight` `color` `align` (left, center, right) `width` `line` `spacing` (em) `fill` `padding` `radius` `stroke` `stroke_width` `shadow` `font` |
+| `captions` | `lines`: `[{"start", "end", "text"}]`, timed from the layer's start | as text, and `highlight`, the colour of the word being spoken |
+| `shape` | | `form` (rect, ellipse) `width` `height` `fill` `radius` `stroke` `stroke_width` `shadow` |
+| `image` | `src` | `width` `height` `fit` (cover, contain) `radius` `shadow` |
+| `video` | `src` `from` (seconds into the file) `volume` (0 unless given) `fade` | as image |
+| `audio` | `src` `from` `volume` (1 unless given) `fade` `voice` | none |
+| `html` | `html` `css` `motion` | `width` `height` |
+
+| Movement | How it is written |
+|---|---|
+| Place | `x` `y` `scale` (1) `rotation` (degrees) `opacity` (0 to 1) `blur` (pixels) |
+| Keyframes | `"keys": {"x": [{"t": 0, "v": 100, "ease": "out"}, {"t": 1, "v": 500}]}` for any of those six. `t` counts from the layer's start. The ease shapes the way to the next key. A property with keys ignores its plain value |
+| Eases | `inout` (the default) `linear` `in` `out` `back` `bounce` `elastic` `hold` (stays, then jumps) |
+| `in`, `out` | `{"kind": "rise", "seconds": 0.5, "amount": 1}`: `fade` `rise` `drop` `left` `right` `pop` `zoom` `blur` `wipe`, and for text layers `words` `type` |
+| `loop` | the same form: `float` `pulse` `wiggle` `spin` (seconds a turn) `drift` (a slow zoom over the whole layer). Give `seconds`: the default 0.5 is fast |
+
+- `src` is `media/` and a file name of letters, digits, `.`, `_` and `-`. No web addresses.
+- `font` is an installed font's name or a file such as `media/title.woff2`. The default is Inter, with the system's Chinese fonts behind it.
+- `"voice": true` marks speech: it is brought to an even loudness and the music dips under it.
+- Caption words light up in turn, each for as long as its share of letters. Match the lines to the speech; short lines stay close to it.
+- An html layer's `css` reaches only that layer. `motion` is the body of a function that gets `root` and `gsap` and returns a function of the seconds since the layer began, or a paused gsap timeline. A frame must depend only on its time: no `Date`, `setTimeout`, `requestAnimationFrame` or `Math.random`.
+- In a poster every second is a page: a layer on page 1 has `start` 0 and `end` 1. At most 30 pages. It takes text, shapes, images and html, and no keys, `in`, `out` or `loop`.
+
+This film uses every layer type:
+
+```json
+{
+ "kind": "video", "shape": "vertical", "duration": 8, "fps": 30, "background": "#111111",
+ "scenes": [{"name": "Hook", "start": 0}, {"name": "Walk", "start": 2.5}, {"name": "Close", "start": 6}],
+ "layers": [
+  {"id": "captions", "type": "captions", "start": 0, "end": 6, "x": 504, "y": 1150,
+   "lines": [{"start": 0.2, "end": 1.7, "text": "Dusk lasts twenty minutes"}, {"start": 2.7, "end": 4.6, "text": "so leave before it starts"}],
+   "style": {"size": 64, "weight": 800, "width": 768, "color": "#ffffff", "highlight": "#ffd60a", "stroke": "#000000", "stroke_width": 10}},
+  {"id": "hook", "type": "text", "start": 0, "end": 2.5, "x": 504, "y": 620, "text": "Walk at dusk",
+   "style": {"size": 150, "weight": 800, "width": 768, "align": "left", "line": 1, "color": "#ffffff"},
+   "keys": {"scale": [{"t": 0, "v": 1.08, "ease": "out"}, {"t": 0.5, "v": 1}]},
+   "out": {"kind": "rise", "seconds": 0.25}},
+  {"id": "dot", "type": "shape", "start": 2.5, "end": 6, "y": 420,
+   "style": {"form": "ellipse", "width": 90, "height": 90, "fill": "#ffd60a"},
+   "keys": {"x": [{"t": 0, "v": 170}, {"t": 2, "v": 838, "ease": "hold"}, {"t": 3, "v": 504}]},
+   "in": {"kind": "pop", "seconds": 0.4}, "loop": {"kind": "pulse", "seconds": 1.5}},
+  {"id": "bar", "type": "html", "start": 6, "end": 8, "x": 504, "y": 900, "style": {"width": 768, "height": 240},
+   "html": "<div class=\"bar\"></div>", "css": ".bar { height: 40px; background: #ffd60a; transform-origin: 0 50%; }",
+   "motion": "const bar = root.querySelector('.bar'); return (t) => { bar.style.transform = `scaleX(${Math.min(1, t / 0.8)})`; };"},
+  {"id": "close", "type": "text", "start": 6, "end": 8, "x": 504, "y": 700, "text": "Go tonight",
+   "style": {"size": 130, "weight": 800, "width": 768, "align": "left", "color": "#ffffff"}, "in": {"kind": "words", "seconds": 0.5}},
+  {"id": "walk", "type": "video", "src": "media/walk.mp4", "start": 2.5, "end": 6, "from": 1, "volume": 0,
+   "x": 540, "y": 960, "style": {"width": 1080, "height": 1920}},
+  {"id": "dusk", "type": "image", "src": "media/dusk.jpg", "start": 0, "end": 2.5, "x": 540, "y": 960,
+   "style": {"width": 1080, "height": 1920}, "loop": {"kind": "drift", "seconds": 3}},
+  {"id": "line-1", "type": "audio", "src": "media/line-1.wav", "start": 0.2, "end": 1.7, "voice": true}
+ ]
+}
+```
+
+A video may instead be a page of its own, `script/index.html` in HyperFrames' form. It is rendered and reviewed the same way but cannot be edited by hand, so write one only when asked.
+
+## Music, effects and voice
+
+`narro music NAME --style calm` writes `music.json`. The styles are `bright` `calm` `lofi` `drive` `bold` `playful`. `--take 2` gives another tune, `--level -4` a softer one, `--off` none, and `--file track.mp3 --from 12` the person's own track.
+
+- A `music.json` with a style alone, `{"style": "calm", "seed": 1, "level": 0}`, is composed again whenever the scenes change. It picks a tempo that brings beats near the cuts, and gives each scene a section. `bpm`, `key` and `hits` may be added to it.
+- `--write` writes every section out, to compose by hand. From then on it no longer follows the scenes.
+- `narro voice NAME "words" --at 0.2 --voice af_heart` speaks a line on this machine and adds it as a voice layer. `zf_xiaobei` speaks Chinese. It prints when the line ends; write captions to match.
+
+```json
+{
+ "style": "lofi", "seed": 2, "bpm": 90, "key": "Bb", "level": 0, "end": "ring",
+ "sections": [
+  {"name": "Hook", "beats": 4, "chords": ["Cm9"], "play": ["drums", "bass", "chords"], "energy": 0.7},
+  {"name": "Walk", "beats": 8, "chords": ["F7", "Bbmaj9"], "play": ["drums", "bass", "chords", "arp"], "energy": 0.9,
+   "lead": "D5 1, F5 0.5, - 0.5, G5 2, F5 4"}
+ ],
+ "hits": [{"at": 2.667, "sound": "whoosh", "level": -3}]
+}
+```
+
+- `beats` are whole numbers. Together they should come to `duration x bpm / 60`.
+- One chord lasts a bar of 4 beats, and the list repeats. A root alone is major; else add `m` `7` `maj7` `m7` `m9` `maj9` `add9` `sus2` `sus4` `5` or `dim`.
+- `play` is any of `drums` `bass` `chords` `arp` `lead`. `energy` is 0 to 1.
+- `lead` is a melody of `note beats`, with `-` for a rest. Without it, a section that plays `lead` gets a made tune.
+- `end` is `ring` (the last chord rings out) or `loop` (the end runs into the start).
+- `hits` are effects at a second of the film: `whoosh` `pop` `click` `riser` `impact`. A whoosh and a riser start early so that they land on their moment.
+- Your own file: `{"file": "music/track.mp3", "start": 12, "level": 0, "hits": []}`.
+
+The mix is brought to -14 LUFS. You cannot hear it, and nobody has listened to the generated music to judge it. Say so, ask the person to listen, and use their own track when they have one.
+
+## What makes a good short
+
+The person's taste comes before these.
+
+- Hook: the first frame already shows readable words or the most striking picture. No logo, no fade from black.
+- Free area: words and faces stay inside the shape's free area. Backgrounds fill the frame.
+- One idea a scene. If a scene needs two sentences, it is two scenes.
+- Cuts on beats: put scene starts and big movements on multiples of 60 / bpm, which `narro check` prints.
+- Size, on a frame 1080 wide: 110 to 160 for a hook, 60 or more for other words, nothing under 40.
+- Time: every line stays up long enough to read it twice.
+- Contrast: words over a picture get a `stroke`, a `fill` or a dark shape between.
+- Movement has a reason. One entrance style for one kind of thing, 0.3 to 0.6 s.
+- Captions whenever there is a voice.
+- Ending: finish on the point or on what to do next, hold it for a second or more, then stop.
+- Length: as short as the idea allows. Instagram does not recommend Reels over 3 minutes to new viewers.
+- Truth: use the person's own data and pictures as they are. Never redraw a scientific result by eye.
+
+## Studying and comparing videos
+
+VIDEO is a file, a video's name (its newest rendered version), or `name@3` for version 3. A film that was never rendered cannot be studied: use `narro look`.
+
+| Command | What it gives |
+|---|---|
+| `narro study VIDEO` | cuts, shots, pace, motion, colours, brightness, loudness, tempo, how many cuts fall on the beat, and the paths of its contact sheets: first, middle and last frame of each shot. The tempo may be half or double the real one |
+| `narro frames VIDEO --from 2 --to 3` | every frame between two moments, on one picture; over 60 frames, 60 spread evenly |
+| `narro compare A B` | two videos side by side, and frame by frame when both have the same shape |
+
+The numbers do not read words or judge style, and new words over the same backdrop do not count as a cut. Open the contact sheets and look at them: what the hook says, where words sit, how things come in, what repeats. Then say which findings were measured and which are what you saw.
+
+To make a template from a reference:
+
+1. `narro study` it, look at the sheets, and use `narro frames` on the movements that matter.
+2. Write down its structure: scene lengths, where words sit, sizes, entrances, pace, tempo.
+3. Build a new film with that structure from plain shapes, stand-in words and narro's own music. Do not take its footage, pictures, words, music, logo, characters or brand colours.
+4. `narro compare` your render with it for pace and layout, not to match its pictures.
+5. `narro template save NAME "Label" --says "what it is for"` prints the template's name. `narro new SLUG --title T --template THAT-NAME` starts from it, in its own shape. `narro template list` shows them all.
+
+A template keeps the film, its music and its media, so take the person's private pictures out first.
+
+## Taste
+
+- `narro taste add "Titles are left-aligned and heavy" --said "their exact words" --from NAME`, with `--avoid` for something to stay away from. `narro taste drop ID` removes one.
+- Add only what the person said or clearly chose, in their own words. A fix for one video is not a preference unless they say so. Never invent one.
+- They see and change the same list in the editor. If a new wish goes against an old entry, ask which holds.
+
+## Limits
+
+- A person decides whether the music is good. The voice is a computer's.
+- narro generates no footage or pictures. It arranges what it is given and what it can draw.
+- The free areas come from published guides for Instagram. RedNote publishes no official figures that were found.

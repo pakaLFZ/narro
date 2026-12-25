@@ -7,7 +7,7 @@ use tauri::{webview::NewWindowResponse, AppHandle, Manager, Url, WebviewUrl, Web
 use tauri_plugin_opener::OpenerExt;
 
 /// The traffic lights stand on the centre line of the editor's top row, over the list (src/narro/web/app.css, --lights).
-const TRAFFIC_LIGHTS: (f64, f64) = (24.0, 41.0);
+const TRAFFIC_LIGHTS: (f64, f64) = (13.0, 22.0);
 
 struct Editor(Arc<Mutex<Option<Url>>>);
 
@@ -51,7 +51,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("narro")
         .inner_size(1320.0, 860.0)
-        .min_inner_size(760.0, 520.0)
+        .min_inner_size(900.0, 560.0)
         .center()
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)

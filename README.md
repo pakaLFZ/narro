@@ -1,39 +1,13 @@
 # narro
 
-An agent writes a video as a script. A person watches it in the browser, marks frames and writes notes. The agent reads each note with its exact frame, renders the next version and answers.
+Short videos and posters, made by a person and an AI agent on one film of layers. You can make the whole thing by hand in the editor. The agent edits the same files, so either of you can do any part, and you can undo what it did. Everything runs on your own machine.
+
+## Install on a Mac
+
+Needs Node 22.19 or newer and Python 3.10 or newer. No Homebrew and no sudo. Run in this folder, with `PY` the path of that Python:
 
 ```
-narro new intro --title "Intro"            # studio/intro/script/index.html, a starter to edit
-narro render intro --summary "First cut"   # the next version, checked by the engine's linter first
-narro look intro --at 1,2.5,4              # those moments in one picture, for the agent's own check
-narro open intro                           # the reviewer, on the person's screen
-narro wait intro                           # blocks until the person presses Send
-narro notes intro                          # open notes: moment, scene, words, picture with their drawing
-narro reply intro 1a2b3c4d "Twice as big" --fixed
-narro ask intro "Is this pause too long?" --at 3.2
-```
-
-## Config
-
-`$NARRO_CONFIG`, else `./narro.json`, else `~/.config/narro/config.json`. `narro doctor` checks the paths.
-
-| Key | What it is |
-|---|---|
-| `studio` | folder that holds the videos |
-| `engine` | npm folder with `hyperframes`, `gsap` and `@fontsource-variable/inter` installed |
-| `node_bin` | `bin` folder of Node 22.19 or newer |
-| `ffmpeg_bin` | folder with `ffmpeg` and `ffprobe` |
-| `chrome` | `chrome-headless-shell` executable |
-| `port` | the reviewer's port on 127.0.0.1 (4340) |
-| `workers` | browsers a render uses (4) |
-| `open_command` | command that opens an address on the person's screen, as a list; left out, `narro open` prints the address |
-
-## Set up on a Mac
-
-Needs Node 22.19 or newer and Python 3.10 or newer. No Homebrew and no sudo. Run in the repo's folder, with `PY` the path of that Python:
-
-```
-"$PY" -m venv .venv && .venv/bin/pip install -e . pytest playwright
+"$PY" -m venv .venv && .venv/bin/pip install -e '.[voice]' pytest playwright
 mkdir -p toolchain/engine toolchain/ffmpeg
 cd toolchain/ffmpeg
 for tool in ffmpeg ffprobe; do
@@ -46,10 +20,101 @@ export HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1
 npx hyperframes browser ensure && npx hyperframes browser path
 ```
 
-Then write `~/.config/narro/config.json` with full paths: `studio`, `engine` (that folder), `node_bin` (the folder of `node`), `ffmpeg_bin` (`toolchain/ffmpeg`), `chrome` (the printed path) and `"open_command": ["open"]`. End with `.venv/bin/narro doctor`.
+Write `~/.config/narro/config.json` with the fields below, then run `.venv/bin/narro doctor`. Leave `[voice]` out if you do not want computer voices.
+
+## Config
+
+narro reads `$NARRO_CONFIG`, else `./narro.json`, else `~/.config/narro/config.json`. Write full paths.
+
+| Field | What it is |
+|---|---|
+| `studio` | folder that holds the videos, templates and your taste |
+| `engine` | `toolchain/engine`, with `hyperframes`, `gsap` and `@fontsource-variable/inter` installed |
+| `node_bin` | the folder of `node` |
+| `ffmpeg_bin` | `toolchain/ffmpeg`, with `ffmpeg` and `ffprobe` |
+| `chrome` | the `chrome-headless-shell` that the last install line printed |
+| `command` | the `narro` command, such as `.venv/bin/narro` with its full path; the Mac app needs it |
+| `port` | the editor's port on 127.0.0.1 (4340) |
+| `workers` | browsers a render uses (4) |
+| `open_command` | what opens an address on your screen, `["open"]` on a Mac; left out, `narro open` prints the address |
+| `reveal_command` | what shows an export in its folder, `["open", "-R"]` on a Mac; left out, nothing opens |
+| `exports` | folder for exported files; left out, each video has its own `exports` folder |
+
+## The Mac app
+
+`desktop/build.sh --install` builds narro.app and puts it in `/Applications`. It needs [Bun](https://bun.sh) and [Rust](https://rustup.rs). Without the app, `narro open` shows the same editor in the browser.
+
+## Make a video by hand
+
+The app opens on the list of your videos and posters. Press New, give it a title, choose a shape or one of your templates, and press Create.
+
+| Where | What is there |
+|---|---|
+| The list | open, rename, duplicate, keep as a template, or move to the bin (each row's ... button) |
+| Top row, left | back to the list, show the scenes, Edit or Review, copy the video and moment for a chat with Claude |
+| Top row, middle | add text, a box, a circle, a picture, video or sound, captions or HTML; undo, redo; show the room the apps leave free; snap |
+| Top row, right | render a version, export, Ask Claude, light or dark, show the panel |
+| Second row | how the chosen layer looks: font, size, colours, alignment, corners; the x closes it |
+| Left panel | the scenes of a video or pages of a poster: click to go there, drag to reorder, right-click to rename, duplicate or delete |
+| The frame | drag to move, a corner to size, the round handle to turn, double-click text to type; drop files on it |
+| Timeline | a row for each layer: drag it to move, its edges to trim, its name to reorder; diamonds are keyframes; scenes are above and music is below |
+| Buttons over the timeline | play, loop, split, keyframe, record motion, zoom |
+| Right panel, Design | the place, keyframes and movement of the chosen layer; with nothing chosen, the video's shape, length and backdrop |
+| Right panel, Music | six styles, another take, your own track, sound effects, and a voice that speaks what you type |
+| Right panel, Claude | notes to the agent, its answers, and your taste |
+
+To animate by hand, press the record button, move the playhead, then move the layer: each move becomes a keyframe. Things snap to the middle, to edges, to the free area, to cuts and to beats; hold Cmd to stop that.
+
+## Keys
+
+| Key | In the editor |
+|---|---|
+| Space | play or pause |
+| `,` `.` | one frame back or on; in a poster, one page |
+| Arrows | move the chosen layer by 1, with Shift by 10; with nothing chosen, step a frame, with Shift a second |
+| Home, End | first and last frame |
+| T, Enter | new text; type in the chosen text |
+| S, K | split at the playhead; keyframe here |
+| `[` `]` | trim the chosen layers' start or end to the playhead |
+| L | play again at the end |
+| Delete, Esc | remove the chosen keyframe or layers; choose nothing |
+| Cmd Z, Shift Cmd Z | undo, redo |
+| Cmd C, X, V, D, A | copy, cut, paste, duplicate, choose all |
+| Ctrl and scroll, or pinch | zoom the timeline |
+
+When you review a rendered version: Space, the arrows (a frame, with Shift a second), I and O to mark a range, C to see the version before, L to loop the range, M for sound.
+
+## Work with Claude
+
+Link the skill once: `ln -s "$PWD/skills/narro" ~/.claude/skills/narro`. Then ask for a video in plain words, or write a brief in the New form.
+
+1. Ask Claude writes a note that keeps the moment and the layer you are on. On a rendered version you can draw on the frame.
+2. Send to Claude hands over all your notes together. "Claude is here" shows when it is listening; if it is not, ask it in the chat to read them.
+3. Its changes appear in the editor, and Undo takes them back. It marks a note fixed; only you mark it done, and only you approve a version.
+
+Your taste is a list of what you like and what to avoid. Claude reads it before making anything and adds only what you said. You can add to it or strike things out.
+
+Claude can also measure a video you like, compare two videos, and turn a structure into a template: `narro study`, `narro compare`, `narro template`.
+
+## Posters
+
+Choose Poster in the New form: any video shape, or A4 or A3. A poster has the same layers, holding still, on up to 30 pages. Export writes a PNG of each page at twice its size and one PDF whose text stays text.
+
+## Music
+
+The music is computed on your machine from a score that follows your scenes, so it has no samples and no licence to buy. Nobody has judged how it sounds, so listen before you post. "Your own track" takes any sound file, and its rights are yours to check. The mix is brought to -14 LUFS. The music dips under a voice.
+
+## Export
+
+Export renders the video if it changed, writes an MP4 and a cover picture, and says whether RedNote, Instagram and X will take it as it is. On an M1 with 16 GB, a 10 second vertical video renders in 6 seconds.
+
+## Tests
+
+`.venv/bin/python -m pytest tests` works a whole short, a poster and a review by hand in a headless browser, in a temporary studio.
 
 ## Built on
 
-- [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache 2.0) turns the script into the MP4.
+- [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache 2.0) turns the film into the MP4.
+- [GSAP](https://gsap.com) and [Inter](https://rsms.me/inter/) draw it.
+- [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) speaks, if you installed `[voice]`.
 - [retake](https://github.com/rafabittt/retake) (MIT) is the reference for notes on exact frames that go from open to fixed to approved. No code is copied.
-- paperbank's theme gives the reviewer its colours, type and glass.

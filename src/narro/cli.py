@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -178,7 +179,33 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("slug")
     verb.add_argument("--title", required=True)
     verb.add_argument("--shape", default="vertical", help="vertical (RedNote, Instagram, X), portrait, feed, square or wide; for a poster also a4 and a3")
+    verb.add_argument("--template", help="start from a kept template, with its own shape")
     verb.add_argument("--poster", action="store_true", help="a poster, or several pages of one, instead of a video")
+    verb = verbs.add_parser("study", help="measure a video: cuts, shots, pace, colours, sound and beat, with pictures of every shot")
+    verb.add_argument("video", help="a file, a video's name, or name@3 for version 3")
+    verb = verbs.add_parser("frames", help="every frame between two moments, on one picture")
+    verb.add_argument("video", help="a file, a video's name, or name@3 for version 3")
+    verb.add_argument("--from", dest="begin", type=float, required=True)
+    verb.add_argument("--to", type=float, required=True)
+    verb = verbs.add_parser("compare", help="two videos side by side, and frame by frame when they have the same shape")
+    verb.add_argument("first")
+    verb.add_argument("second")
+    verb = verbs.add_parser("template", help="keep a video as a start for others")
+    does = verb.add_subparsers(dest="does", required=True)
+    does.add_parser("list")
+    keep = does.add_parser("save")
+    keep.add_argument("slug")
+    keep.add_argument("label")
+    keep.add_argument("--says", default="", help="what it is for")
+    does.add_parser("drop").add_argument("name")
+    verb = verbs.add_parser("taste", help="what the person likes and avoids; read it before making anything")
+    does = verb.add_subparsers(dest="does")
+    keep = does.add_parser("add")
+    keep.add_argument("says")
+    keep.add_argument("--avoid", action="store_true", help="something to stay away from")
+    keep.add_argument("--said", default="", help="the person's own words")
+    keep.add_argument("--from", dest="source", default="", help="the video it came from")
+    does.add_parser("drop").add_argument("id")
     verbs.add_parser("check", help="read film.json and music.json and say what is wrong").add_argument("slug")
     verb = verbs.add_parser("music", help="give the video music: a style composed to fit it, or a track of your own")
     verb.add_argument("slug")
@@ -263,11 +290,84 @@ def set_music(args, settings: dict, studio: Studio) -> None:
     print("No music." if score is None else script / "music.json")
 
 
+def find_video(settings: dict, studio: Studio, asked: str) -> Path:
+    path = Path(asked).expanduser()
+    if path.is_file():
+        return path
+    slug, _, number = asked.partition("@")
+    if number and not number.isdigit():
+        raise Refused(f"{asked}: a version is a number, as in {slug}@3.")
+    version = studio.version(slug, int(number) if number else None)
+    if not version["v"]:
+        raise Refused(f"{slug} has no version yet. `narro render {slug}` makes one.")
+    return studio.version_folder(slug, version["v"]) / "video.mp4"
+
+
+def study_room(studio: Studio, *asked) -> Path:
+    from .library import room
+    names = []
+    for each in asked:
+        name = Path(each).stem if Path(each).is_file() else each
+        names.append(re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-")[-60:] or "video")
+    folder = room(studio) / "studies" / "-to-".join(names)
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def tell_kept_taste(studio: Studio) -> None:
+    from .library import tell_taste
+    said = tell_taste(studio)
+    if said:
+        print(f"\nThe person's taste:\n{said}")
+
+
 def run(args, settings: dict) -> None:
     from . import render as engine
     studio = Studio(settings["studio"])
     if args.verb == "new":
-        print(studio.start(args.slug, args.title, args.shape, "poster" if args.poster else "video"))
+        if args.template:
+            from .library import start_from
+            print(start_from(studio, args.slug, args.title, args.template))
+        else:
+            print(studio.start(args.slug, args.title, args.shape, "poster" if args.poster else "video"))
+        tell(settings, {"type": "videos"})
+        tell_kept_taste(studio)
+    elif args.verb == "study":
+        from . import study
+        video = find_video(settings, studio, args.video)
+        print(study.tell_study(study.study(settings, video, study_room(studio, args.video))))
+        written = video.parent / "version.json"
+        if written.exists():
+            print("Its scenes as written, for changes too soft to count as cuts:")
+            for scene in json.loads(written.read_text())["scenes"]:
+                print(f"  {scene['start']:6.2f} s  {scene['name']}, {scene['duration']:g} s")
+    elif args.verb == "frames":
+        from . import study
+        video = find_video(settings, studio, args.video)
+        print(study.frames(settings, video, args.begin, args.to, study_room(studio, args.video) / f"frames-{args.begin:g}-{args.to:g}.png"))
+    elif args.verb == "compare":
+        from . import study
+        first, second = find_video(settings, studio, args.first), find_video(settings, studio, args.second)
+        print(study.tell_compare(study.compare(settings, first, second, study_room(studio, args.first, args.second))))
+    elif args.verb == "template":
+        from . import library
+        if args.does == "save":
+            print(library.save_template(studio, args.slug, args.label, args.says))
+        elif args.does == "drop":
+            library.drop_template(studio, args.name)
+        else:
+            for each in library.templates(studio):
+                print(f"{each['name']}: {each['label']}, {each['film']['kind']}, {each['film']['shape']}, {each['film']['duration']:g} {'pages' if each['film']['kind'] == 'poster' else 's'}{'. ' + each['says'] if each['says'] else ''}")
+        tell(settings, {"type": "library"})
+    elif args.verb == "taste":
+        from . import library
+        if args.does == "add":
+            print(library.add_taste(studio, args.says, args.avoid, args.said, args.source)["id"])
+        elif args.does == "drop":
+            library.drop_taste(studio, args.id)
+        else:
+            print(library.tell_taste(studio) or "Nothing kept yet. `narro taste add` keeps what the person says they like.")
+        tell(settings, {"type": "library"})
     elif args.verb == "check":
         from . import film as films
         from . import sound
@@ -312,6 +412,9 @@ def run(args, settings: dict) -> None:
             print(f"{check['place']}: {check['says']}")
         for path in made["files"]:
             print(path)
+        film = studio.film(args.slug)
+        if film and film["kind"] == "video" and args.version is None and studio.version(args.slug).get("revision") != studio.revision(args.slug):
+            print(f"The film has changed since that version. `narro render {args.slug}` makes a new one to export.")
     elif args.verb == "render":
         def progress(percent):
             tell(settings, {
@@ -345,6 +448,7 @@ def run(args, settings: dict) -> None:
             print(engine.sheet(pictures, target))
     elif args.verb == "notes":
         print_notes(settings, studio, args.slug, args.all)
+        tell_kept_taste(studio)
     elif args.verb == "reply":
         with studio.talk(args.slug) as talk:
             note = studio.find_note(talk, args.note)
