@@ -667,7 +667,7 @@ onChange((what) => {
     if (!desk.playing && ((one && one.type !== "audio") || isPoster())) soon(false);
   } else if (what === "picked") {
     soon(true);
-  } else if (what !== "playing" && what !== "sound") {
+  } else if (!["playing", "sound", "notes", "stretch"].includes(what)) {
     soon(false);
   }
 });

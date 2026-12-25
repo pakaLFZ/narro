@@ -17,6 +17,8 @@ export const desk = {
   now: 0,
   playing: false,
   looping: false,
+  stretch: null,
+  notes: [],
   recording: false,
   snapping: true,
   typing: false,
@@ -95,10 +97,11 @@ function keepStep(step) {
   undone.length = 0;
 }
 
-export function change(edits) {
+export function change(edits, score) {
   if (!edits.length) return;
-  keepStep({ go: edits, back: apply(edits) });
+  keepStep({ go: edits, back: apply(edits), music: score && { go: score, back: desk.music } });
   send(edits);
+  if (score) setMusic(score, true);
   tell("film");
 }
 
@@ -134,10 +137,8 @@ function step(from, to, way) {
   if (!each) return;
   to.push(each);
   const edits = each[way];
-  if (each.music) {
-    setMusic(each.music[way], true);
-    return;
-  }
+  if (each.music) setMusic(each.music[way], true);
+  if (!edits) return;
   apply(edits);
   send(edits);
   desk.picked = desk.picked.filter(layerOf);
@@ -248,7 +249,7 @@ export function adopt(state, mine = false) {
 export const settle = adoptLate;
 
 export function enterFilm(slug) {
-  Object.assign(desk, { slug, film: null, music: null, score: null, sound: null, wrong: null, revision: null, picked: [], now: 0, playing: false, typing: false });
+  Object.assign(desk, { slug, film: null, music: null, score: null, sound: null, wrong: null, revision: null, picked: [], stretch: null, notes: [], now: 0, playing: false, typing: false });
   held = false;
   late = moving = null;
   done.length = undone.length = 0;

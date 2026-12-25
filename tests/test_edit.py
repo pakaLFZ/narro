@@ -3,6 +3,7 @@ import json
 import os
 import re
 import time
+import wave
 
 import pytest
 from PIL import Image
@@ -18,7 +19,7 @@ def open_browser(driver, settings):
     """Chrome, or with NARRO_BROWSER=webkit the engine the Mac app runs on."""
     if os.environ.get("NARRO_BROWSER") == "webkit":
         return driver.webkit.launch()
-    return driver.chromium.launch(executable_path=settings["chrome"])
+    return driver.chromium.launch(executable_path=settings["chrome"], ignore_default_args=["--hide-scrollbars"])
 
 
 def shot(page, name):
@@ -652,6 +653,535 @@ def test_the_playhead_is_one_line_over_every_row(desk, tmp_path):
         names = box_of(page.locator(".track.scenes .head"))
         assert playhead() < names["x"] + names["width"]
         assert page.locator("#head").evaluate("node => getComputedStyle(node).visibility") == "hidden"
+        browser.close()
+
+
+def rows_of(page):
+    """The timeline's own numbers: how far it is scrolled, how long a second is, and where the playhead stands from its left edge."""
+    return page.evaluate("""() => {
+      const tracks = document.getElementById("tracks");
+      const names = 160;
+      const film = parseFloat(document.querySelector(".inner").style.getPropertyValue("--wide"));
+      const left = tracks.getBoundingClientRect().left + names;
+      return { left, scrolled: tracks.scrollLeft, down: tracks.scrollTop, room: tracks.clientWidth - names, wide: film, playhead: document.getElementById("head").getBoundingClientRect().left - left };
+    }""")
+
+
+def time_at(page, x, duration=10):
+    rows = rows_of(page)
+    return (x - rows["left"] + rows["scrolled"]) / rows["wide"] * duration
+
+
+def wheel(page, x, y, across, down, key=None):
+    page.mouse.move(x, y)
+    if key:
+        page.keyboard.down(key)
+    page.mouse.wheel(across, down)
+    if key:
+        page.keyboard.up(key)
+    page.wait_for_timeout(120)
+
+
+def tone(path, seconds, loud_from, loud_to):
+    """A sound that is silent but for one stretch."""
+    rate = 8000
+    samples = bytearray()
+    for index in range(int(seconds * rate)):
+        loud = loud_from <= index / rate < loud_to and index % 20 < 10
+        samples += (20000 if loud else 0).to_bytes(2, "little", signed=True)
+    with wave.open(str(path), "wb") as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(2)
+        sound.setframerate(rate)
+        sound.writeframes(bytes(samples))
+
+
+@pytest.mark.parametrize("size", [(1440, 900), (720, 480)])
+def test_the_timeline_hides_and_shows(desk, size):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    narro("render", "clip", "--summary", "First", "--draft")
+    with sync_playwright() as driver:
+        browser = open_browser(driver, settings)
+        page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+        page.set_default_timeout(6000)
+        page.add_init_script("window.__TAURI_INTERNALS__ = { invoke: async () => null };")
+        page.goto(url + "v/clip")
+        page.wait_for_function("document.getElementById('film').contentDocument?.querySelector('[data-layer]')")
+        settled(page)
+        hide = page.get_by_role("button", name="Hide the timeline (H)")
+        show = page.get_by_role("button", name="Show the timeline (H)")
+        for mode, rows, clock in [("Edit", "#tracks", "#now"), ("Review", "#timeline", "#time")]:
+            if mode == "Review":
+                page.get_by_role("button", name="Mode: Edit").click()
+                page.get_by_role("menuitem", name="Review").click()
+                page.wait_for_timeout(500)
+            picture = page.locator("#board" if mode == "Edit" else "#screen")
+            before = box_of(picture)
+            button = box_of(hide)
+            panel = box_of(page.locator("#right-tools .icon").last)
+            assert panel["x"] - button["x"] - button["width"] == pytest.approx(2, abs=0.5) and button["width"] == 32
+            overlaps = page.evaluate("""() => {
+              const boxes = [...document.querySelectorAll("#top button")].map((button) => button.getBoundingClientRect());
+              return boxes.some((box, index) => index && box.left < boxes[index - 1].right - 0.5) || boxes.at(-1).right > innerWidth;
+            }""")
+            assert not overlaps, mode
+            hide.click()
+            page.wait_for_timeout(200)
+            assert show.get_attribute("aria-expanded") == "false" and show.get_attribute("data-tip")
+            assert not page.locator(rows).is_visible()
+            assert box_of(picture)["height"] > before["height"] + 50
+            shot(page, f"hidden-{mode}-{size[0]}")
+
+            # Play and the time stay where they were.
+            page.locator("#dock-top" if mode == "Edit" else "#transport").get_by_role("button", name=re.compile("^Play \\(")).click()
+            page.wait_for_timeout(500)
+            page.keyboard.press(" ")
+            assert float(page.locator(f"{clock} b").inner_text().split(":")[1]) > 0.1
+            page.reload()
+            page.wait_for_selector("#right-tools .icon")
+            expect(show).to_be_visible()
+            page.wait_for_timeout(400)
+            page.keyboard.press("h")
+            expect(hide).to_be_visible()
+            if mode == "Edit":
+                assert page.locator(rows).is_visible()
+            page.wait_for_timeout(200)
+        browser.close()
+
+
+def test_the_timeline_is_dragged_taller(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    narro("render", "clip", "--summary", "First", "--draft")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        dock = page.locator("#dock")
+        first = box_of(dock)
+        edge = (first["x"] + 300, first["y"])
+        page.mouse.move(*edge)
+        page.mouse.down()
+        for up in (40, 90, 140):
+            page.mouse.move(edge[0], edge[1] - up, steps=2)
+            page.wait_for_timeout(80)
+            assert box_of(dock)["y"] == pytest.approx(first["y"] - up, abs=1.5)
+            board = box_of(page.locator("#board"))
+            assert board["y"] + board["height"] <= box_of(dock)["y"]
+        shot(page, "taller")
+        page.mouse.move(edge[0], 5, steps=3)
+        page.mouse.up()
+        page.wait_for_timeout(200)
+        assert box_of(dock)["height"] == 900 - 248
+        page.reload()
+        page.wait_for_timeout(600)
+        assert box_of(dock)["height"] == 900 - 248
+
+        # A small window holds it to what fits, and the large one has it back.
+        page.set_viewport_size({"width": 1000, "height": 500})
+        page.wait_for_timeout(200)
+        assert box_of(dock)["height"] == 500 - 248
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(200)
+        top = box_of(dock)
+        assert top["height"] == 900 - 248
+        drag(page, (top["x"] + 300, top["y"]), (top["x"] + 300, 890))
+        assert box_of(dock)["height"] == 148
+        top = box_of(dock)
+        page.mouse.dblclick(top["x"] + 300, top["y"])
+        assert box_of(dock)["height"] == first["height"]
+
+        # The review's pictures grow with their panel.
+        page.get_by_role("button", name="Mode: Edit").click()
+        page.get_by_role("menuitem", name="Review").click()
+        page.wait_for_timeout(500)
+        pictures = page.locator("#strip-pictures")
+        assert box_of(pictures)["height"] == 48
+        review = box_of(page.locator("#review-dock"))
+        drag(page, (review["x"] + 300, review["y"]), (review["x"] + 300, review["y"] - 60))
+        page.wait_for_timeout(200)
+        assert box_of(pictures)["height"] == 108
+        shot(page, "review-taller")
+        browser.close()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_many_rows_scroll_between_the_scenes_and_the_music(desk, tmp_path, theme):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.evaluate(f"localStorage.setItem('narro.look', '\"{theme}\"')")
+        page.reload()
+        page.wait_for_selector(".track[data-id]")
+        page.keyboard.press("Meta+a")
+        page.keyboard.press("Meta+d")
+        page.keyboard.press("Meta+a")
+        page.keyboard.press("Meta+d")
+        page.keyboard.press("Escape")
+        for _ in range(4):
+            page.keyboard.press("Shift+ArrowRight")
+        settled(page)
+        tracks = page.locator("#tracks")
+        assert page.locator(".track[data-id]").count() == 16
+        assert tracks.evaluate("node => node.offsetWidth - node.clientWidth") == 10
+        box = box_of(tracks)
+
+        def look():
+            page.mouse.move(700, 300)
+            page.wait_for_timeout(150)
+            page.screenshot(path=str(tmp_path / "now.png"))
+            return Image.open(tmp_path / "now.png").convert("L")
+
+        def thumb(picture):
+            """Where the scroll bar's handle is drawn, down its own column."""
+            x = round(box["x"] + box["width"] - 5)
+            shades = [picture.getpixel((x, y)) for y in range(round(box["y"]) + 2, round(box["y"] + box["height"]) - 2)]
+            rest = max(set(shades), key=shades.count)
+            strong = max(abs(shade - picture.getpixel((round(box["x"]) + 100, round(box["y"]) + 4))) for shade in shades)
+            return strong > 15, shades, rest
+
+        before = look()
+        assert thumb(before)[0]
+        still = [page.locator(".ruler"), page.locator(".track.scenes"), page.locator(".track.sound")]
+        places = [box_of(each)["y"] for each in still]
+        row = box_of(page.locator(".track[data-id]").first)
+        wheel(page, 800, row["y"] + 20, 0, 120)
+        assert rows_of(page)["down"] > 60
+        assert [box_of(each)["y"] for each in still] == places
+        after = look()
+        assert thumb(after)[0] and thumb(after)[1] != thumb(before)[1]
+        shot(page, f"scrolled-{theme}")
+
+        # The playhead is still one unbroken line, over the ruler, the scenes, every row and the music.
+        x = round(rows_of(page)["left"] + rows_of(page)["playhead"])
+        column = [after.getpixel((x, y)) for y in range(round(box["y"]) + 18, round(box["y"] + box["height"]) - 1)]
+        assert max(column) < 110 if theme == "light" else min(column) > 145
+        browser.close()
+
+
+def test_a_closer_look_at_part_of_the_film(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        lane = box_of(page.locator(".track.rest .lane"))
+        x, y = lane["x"] + 450, lane["y"] + 10
+        fit = rows_of(page)["wide"]
+
+        # Command or Control and the wheel zoom around the pointer.
+        for key in ["Meta", "Control"]:
+            moment = time_at(page, x)
+            for _ in range(5):
+                wheel(page, x, y, 0, -30, key)
+            assert time_at(page, x) == pytest.approx(moment, abs=0.02)
+        close = rows_of(page)["wide"]
+        assert close > fit * 10
+        wheel(page, x, y, 200, 0)
+        assert rows_of(page)["scrolled"] > 100
+
+        # A pinch in the app comes as a gesture.
+        moment = time_at(page, x)
+        page.evaluate("""([x, y]) => {
+          const tracks = document.getElementById("tracks");
+          for (const [kind, scale] of [["gesturestart", 1], ["gesturechange", 0.8], ["gesturechange", 0.5]]) tracks.dispatchEvent(Object.assign(new Event(kind, { bubbles: true, cancelable: true }), { scale, clientX: x, clientY: y }));
+        }""", [x, y])
+        assert rows_of(page)["wide"] == pytest.approx(close / 2, rel=0.01)
+        assert time_at(page, x) == pytest.approx(moment, abs=0.02)
+
+        # Shift Z shows all of it, and again goes back in at the playhead.
+        page.keyboard.press("Shift+z")
+        assert rows_of(page)["wide"] == pytest.approx(fit, abs=1)
+        assert page.locator("#tracks").evaluate("node => node.scrollWidth <= node.clientWidth")
+        page.mouse.click(lane["x"] + 500, lane["y"] + 10)
+        page.keyboard.press("Shift+z")
+        rows = rows_of(page)
+        assert rows["wide"] == pytest.approx(close / 2, rel=0.01) and rows["playhead"] == pytest.approx(rows["room"] / 2, abs=3)
+
+        # The keys, the buttons and the slider keep the playhead where it is.
+        for act in [lambda: page.keyboard.press("Meta+-"), lambda: page.get_by_role("button", name="Zoom out").click(), lambda: page.keyboard.press("Meta+="), lambda: page.get_by_role("button", name="Zoom in").click()]:
+            wide = rows_of(page)["wide"]
+            act()
+            now = rows_of(page)
+            assert now["wide"] != wide and now["playhead"] == pytest.approx(rows["playhead"], abs=3)
+        slider = page.get_by_label("Zoom of the timeline")
+        box = box_of(slider)
+        page.mouse.move(*middle(slider))
+        page.mouse.down()
+        seen = []
+        for across in (0.6, 0.75, 0.9):
+            page.mouse.move(box["x"] + box["width"] * across, box["y"] + box["height"] / 2)
+            page.wait_for_timeout(60)
+            seen.append(rows_of(page)["wide"])
+        page.mouse.up()
+        assert seen == sorted(seen) and seen[0] < seen[2]
+        assert rows_of(page)["playhead"] == pytest.approx(rows["playhead"], abs=4)
+        page.keyboard.press("Shift+z")
+        assert float(slider.input_value()) == 0
+
+        # Z fills the rows with the scene at the playhead, or with the layer that is chosen.
+        page.mouse.click(lane["x"] + 0.4 * fit, lane["y"] + 10)
+        page.keyboard.press("z")
+        rows = rows_of(page)
+        assert time_at(page, rows["left"] + 24) == pytest.approx(3, abs=0.02) and time_at(page, rows["left"] + rows["room"] - 24) == pytest.approx(5.5, abs=0.02)
+        page.locator(".track[data-id='close'] .head").click() if page.locator(".track[data-id='close']").count() else page.locator(".track[data-id] .head").last.click()
+        page.get_by_role("button", name=re.compile("^Zoom to what is chosen")).click()
+        rows = rows_of(page)
+        assert time_at(page, rows["left"] + 24) == pytest.approx(8, abs=0.02)
+        shot(page, "closer")
+        browser.close()
+
+
+def test_the_rows_go_along_with_the_playhead(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        for _ in range(6):
+            page.keyboard.press("Meta+=")
+        rows = rows_of(page)
+        second = rows["wide"] / 10
+        shown = rows["room"] / second
+        assert shown < 1.5
+
+        # Playing turns the page; the playhead never leaves the rows.
+        page.keyboard.press(" ")
+        for _ in range(12):
+            page.wait_for_timeout(150)
+            assert -1 <= rows_of(page)["playhead"] <= rows["room"]
+        assert rows_of(page)["scrolled"] > 100
+
+        # Whoever scrolls away to look elsewhere is left there.
+        page.evaluate("document.getElementById('tracks').scrollLeft = 6 * %f" % second)
+        page.wait_for_timeout(500)
+        assert rows_of(page)["scrolled"] == pytest.approx(6 * second, abs=2)
+        page.keyboard.press(" ")
+        page.wait_for_timeout(100)
+
+        # A step to a moment out of view brings it into view.
+        page.keyboard.press("Home")
+        assert rows_of(page)["playhead"] == pytest.approx(0, abs=1)
+        for _ in range(3):
+            page.keyboard.press("'")
+        rows = rows_of(page)
+        assert 0 <= rows["playhead"] <= rows["room"]
+
+        # A bar held at the end of the rows scrolls them on, and stays under the pointer.
+        page.keyboard.press("Home")
+        page.wait_for_timeout(150)
+        bar = page.locator(".track[data-id='hook'] .bar")
+        box = box_of(bar)
+        held = (rows["left"] + 200, box["y"] + 12)
+        page.mouse.move(*held)
+        page.mouse.down()
+        page.mouse.move(rows["left"] + rows["room"] - 4, held[1], steps=5)
+        page.wait_for_timeout(700)
+        rows = rows_of(page)
+        assert rows["scrolled"] > 100
+        page.mouse.move(rows["left"] + 400, held[1], steps=4)
+        page.wait_for_timeout(100)
+        rows = rows_of(page)
+        page.keyboard.down("Meta")
+        page.mouse.move(rows["left"] + 401, held[1])
+        page.wait_for_timeout(100)
+        start = box_of(bar)["x"]
+        page.mouse.up()
+        page.keyboard.up("Meta")
+        assert rows["left"] + 401 - start == pytest.approx(200, abs=second / 30 + 2)
+        settled(page)
+        assert layer_of(studio, "clip", "hook")["start"] > 0.4
+        browser.close()
+
+
+def test_a_marked_stretch(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        now = lambda: float(page.locator("#now b").inner_text().split(":")[1])
+
+        # The arrows and ; ' go from cut to cut.
+        page.keyboard.press("ArrowDown")
+        assert now() == 3
+        page.keyboard.press("'")
+        assert now() == 5.5
+        page.keyboard.press(";")
+        page.keyboard.press("ArrowUp")
+        assert now() == 0
+        page.keyboard.press("'")
+
+        # I and O mark; L and play stay inside.
+        page.keyboard.press("i")
+        for _ in range(12):
+            page.keyboard.press(".")
+        page.keyboard.press("o")
+        page.wait_for_timeout(80)
+        band = page.locator(".stretch")
+        box = box_of(band)
+        assert time_at(page, box["x"]) == pytest.approx(3, abs=0.02) and time_at(page, box["x"] + box["width"]) == pytest.approx(3.4, abs=0.02)
+        page.keyboard.press("l")
+        page.keyboard.press("Home")
+        page.keyboard.press(" ")
+        seen = []
+        for _ in range(12):
+            page.wait_for_timeout(100)
+            seen.append(now())
+        page.keyboard.press(" ")
+        assert min(seen) >= 2.99 and max(seen) <= 3.41 and seen != sorted(seen), seen
+
+        # Its end is dragged, live, and lands on the next cut, with a line there meanwhile.
+        rows = rows_of(page)
+        cut = rows["left"] + 0.55 * rows["wide"]
+        page.mouse.move(box["x"] + box["width"] - 3, box["y"] + 10)
+        page.mouse.down()
+        page.mouse.move(cut - 40, box["y"] + 10, steps=4)
+        page.wait_for_timeout(80)
+        assert box_of(band)["width"] > box["width"] + 50 and not page.locator("#pull").is_visible()
+        page.mouse.move(cut - 6, box["y"] + 10, steps=2)
+        page.wait_for_timeout(80)
+        assert box_of(page.locator("#pull"))["x"] == pytest.approx(cut, abs=1)
+        shot(page, "stretch")
+        page.mouse.up()
+        assert not page.locator("#pull").is_visible()
+        wide = box_of(band)
+        assert time_at(page, wide["x"] + wide["width"]) == pytest.approx(5.5, abs=0.01)
+
+        # Esc unmarks it. Shift and a drag on the ruler marks another.
+        page.keyboard.press("Escape")
+        expect(band).to_have_count(0)
+        page.keyboard.down("Shift")
+        drag(page, (rows["left"] + 100, box["y"] + 10), (rows["left"] + 300, box["y"] + 10))
+        page.keyboard.up("Shift")
+        page.wait_for_timeout(80)
+        assert box_of(band)["width"] == pytest.approx(200, abs=8)
+
+        # N stops the snapping, for the timeline too.
+        page.keyboard.press("n")
+        assert page.get_by_role("button", name="Snap (N)").get_attribute("aria-pressed") == "false"
+        browser.close()
+
+
+def test_time_is_taken_out_and_put_in(desk, tmp_path):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    path = studio.folder("clip") / "script" / "film.json"
+    film = json.loads(path.read_text())
+    film["layers"].append({"id": "back", "name": "Back", "type": "shape", "start": 0, "end": 10, "x": 540, "y": 960, "keys": {"opacity": [{"t": 0, "v": 0.2}, {"t": 4, "v": 0.5}, {"t": 9, "v": 1}]}, "style": {"form": "rect", "width": 1080, "height": 1920, "fill": "#222222"}})
+    film["layers"].append({"id": "stay", "name": "Stay", "type": "shape", "start": 6, "end": 7, "x": 540, "y": 960, "locked": True, "style": {"form": "rect", "width": 100, "height": 100, "fill": "#444444"}})
+    path.write_text(json.dumps(film))
+    narro("music", "clip", "--style", "calm")
+    sound = tmp_path / "talk.wav"
+    tone(sound, 10, 4, 5)
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.set_input_files("#file", str(sound))
+        page.wait_for_selector(".track[data-id='audio']")
+        settled(page)
+        page.keyboard.press("Escape")
+
+        # A sound's own row shows where it is loud.
+        page.wait_for_selector(".track[data-id='audio'] .wave")
+        heights = page.locator(".track[data-id='audio'] .wave").evaluate("""canvas => {
+          const pen = canvas.getContext("2d");
+          const tall = (from, to) => {
+            let most = 0;
+            for (let x = Math.round(canvas.width * from); x < canvas.width * to; x += 1) {
+              const drawn = pen.getImageData(x, 0, 1, canvas.height).data.filter((_, index) => index % 4 === 3 && _ > 0).length;
+              most = Math.max(most, drawn);
+            }
+            return most;
+          };
+          return [tall(0.1, 0.35), tall(0.42, 0.48), tall(0.55, 0.9)];
+        }""")
+        assert heights[1] > 8 * max(heights[0], heights[2], 1) or heights[1] > 10 > 3 >= max(heights[0], heights[2]), heights
+        shot(page, "sound-in-its-row")
+
+        # An effect after the cut comes along with it.
+        page.get_by_role("button", name="Music", exact=True).click()
+        for _ in range(9):
+            page.keyboard.press("Shift+ArrowRight")
+        page.get_by_role("button", name="Whoosh").click()
+        settled(page)
+        music = studio.folder("clip") / "script" / "music.json"
+        assert json.loads(music.read_text())["hits"][0]["at"] == 9
+        before = studio.film("clip")
+
+        # The scene from 3 to 5.5 s goes, from every row.
+        page.keyboard.press("Home")
+        page.keyboard.press("'")
+        page.keyboard.press("i")
+        page.keyboard.press("'")
+        page.keyboard.press("o")
+        page.keyboard.press("Shift+Backspace")
+        settled(page)
+        after = studio.film("clip")
+        assert after["duration"] == 7.5
+        assert [(scene["name"], scene["start"]) for scene in after["scenes"]] == [("Hook", 0), ("Point 2", 3), ("Close", 5.5)]
+        assert layer_of(studio, "clip", "point-1") is None and layer_of(studio, "clip", "point-2")["start"] == 3
+        back = layer_of(studio, "clip", "back")
+        assert back["end"] == 7.5 and [(key["t"], key["v"]) for key in back["keys"]["opacity"]] == [(0, 0.2), (6.5, 1)]
+        assert layer_of(studio, "clip", "stay")["start"] == 6
+        first, second = layer_of(studio, "clip", "audio"), layer_of(studio, "clip", "audio-2")
+        assert (first["start"], first["end"], second["start"], second["end"], second["from"]) == (0, 3, 3, 7.5, 5.5)
+        assert json.loads(music.read_text())["hits"][0]["at"] == 6.5
+        expect(page.locator("#toast")).to_contain_text("2.50 s taken out of every row")
+        shot(page, "taken-out")
+
+        # One press takes all of it back.
+        page.keyboard.press("Meta+z")
+        settled(page)
+        assert studio.film("clip") == before and json.loads(music.read_text())["hits"][0]["at"] == 9
+
+        # A second put in moves what comes later, and what runs across gets longer.
+        ruler = box_of(page.locator(".ruler .lane"))
+        rows = rows_of(page)
+        page.mouse.click(ruler["x"] + 0.3 * rows["wide"], ruler["y"] + 10, button="right")
+        page.get_by_role("menuitem", name="Put a second in here").click()
+        settled(page)
+        longer = studio.film("clip")
+        assert longer["duration"] == 11 and [scene["start"] for scene in longer["scenes"]] == [0, 4, 6.5, 9]
+        assert layer_of(studio, "clip", "hook")["end"] == 3 and layer_of(studio, "clip", "point-1")["start"] == 4
+        assert [key["t"] for key in layer_of(studio, "clip", "back")["keys"]["opacity"]] == [0, 5, 10]
+        page.keyboard.press("Meta+z")
+        settled(page)
+        assert studio.film("clip") == before
+
+        # A layer's own menu, and its time moved by a frame.
+        page.locator(".track[data-id='point-2'] .bar").click(button="right")
+        shot(page, "layer-menu")
+        page.get_by_role("menuitem", name="Take its time out of every row").click()
+        settled(page)
+        assert studio.film("clip")["duration"] == 7.5
+        page.keyboard.press("Meta+z")
+        settled(page)
+        page.locator(".track[data-id='point-2'] .head").click()
+        page.keyboard.press("Alt+ArrowRight")
+        settled(page)
+        point = layer_of(studio, "clip", "point-2")
+        assert (point["start"], point["x"]) == (5.533, layer_of(studio, "clip", "point-1")["x"])
+        browser.close()
+
+
+def test_comments_show_on_the_timeline(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        for _ in range(4):
+            page.keyboard.press("Shift+ArrowRight")
+        page.keyboard.press("r")
+        page.mouse.move(*on_frame(page, 540, 900), steps=3)
+        page.keyboard.type("Slower here")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Escape")
+        pin = page.get_by_role("button", name="Comment: Slower here")
+        expect(pin).to_be_visible()
+        assert time_at(page, middle(pin)[0]) == pytest.approx(4, abs=0.05)
+        page.keyboard.press("Home")
+        settled(page)
+        shot(page, "comment-pin")
+        pin.click()
+        assert page.locator("#now b").inner_text() == "0:04.00"
+        expect(page.locator(".card.on")).to_contain_text("Slower here")
         browser.close()
 
 

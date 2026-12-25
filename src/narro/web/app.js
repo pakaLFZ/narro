@@ -1,8 +1,8 @@
 /* The page around the picture: the top row, the scenes, the notes, the list of videos, and the review of rendered versions. */
 import { $, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, shutSheet, toast, within, word } from "./ui.js";
-import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, undo } from "./film.js";
-import { addScreen, boxesNow, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, nudge, pause, paste, play, removePicked, seek, split, stageFor, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
-import { drawTracks, drawDockTop, dropKeyChoice, keyedOr, removeKey, rename, sortable } from "./tracks.js";
+import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, tell, undo } from "./film.js";
+import { addScreen, boxesNow, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
+import { drawTracks, drawDockTop, dropKeyChoice, focusOn, fitAll, keyedOr, removeKey, rename, sortable, zoomBy } from "./tracks.js";
 import * as comments from "./comment.js";
 import { drawDesign, drawMusic, drawStrip, nameForm, newVideo, radio, showExport } from "./design.js";
 
@@ -983,6 +983,8 @@ function drawComposer() {
 }
 
 function draw() {
+  desk.notes = state?.notes.filter((note) => note.v === 0 && note.frame !== null && note.status !== "done") ?? [];
+  tell("notes");
   drawTop();
   drawTransport();
   drawTimeline();
@@ -1092,30 +1094,48 @@ function editKeys(event) {
   };
   const push = event.shiftKey ? 10 : 1;
   const command = event.metaKey || event.ctrlKey;
+  const move = (steps) => (event.altKey && !isPoster() ? nudgeTime(steps) : nudge(steps, 0));
+  const remove = () => {
+    if (event.shiftKey && !isPoster()) takeOut();
+    else removeKey() || removePicked();
+  };
   const keys = command ? {
     z: () => (event.shiftKey ? redo() : undo()),
     d: duplicate,
     c: copy,
     x: () => { copy(); removePicked(); },
+    "=": () => zoomBy(1.5),
+    "+": () => zoomBy(1.5),
+    "-": () => zoomBy(1 / 1.5),
     a: () => pick(desk.film.layers.filter((each) => !each.locked && !each.hidden && (!isPoster() || each.start === Math.floor(desk.now))).map((each) => each.id)),
   } : {
     " ": play,
-    ArrowLeft: () => (one ? nudge(-push, 0) : step(event.shiftKey ? -second : -1)),
-    ArrowRight: () => (one ? nudge(push, 0) : step(event.shiftKey ? second : 1)),
-    ArrowUp: () => one && nudge(0, -push),
-    ArrowDown: () => one && nudge(0, push),
+    ArrowLeft: () => (one ? move(-push) : step(event.shiftKey ? -second : -1)),
+    ArrowRight: () => (one ? move(push) : step(event.shiftKey ? second : 1)),
+    ArrowUp: () => (one ? nudge(0, -push) : jump(-1)),
+    ArrowDown: () => (one ? nudge(0, push) : jump(1)),
+    ";": () => jump(-1),
+    "'": () => jump(1),
     ",": () => step(-1),
     ".": () => step(1),
     Home: () => seek(0),
     End: () => seek(desk.film.duration),
-    Backspace: () => removeKey() || removePicked(),
-    Delete: () => removeKey() || removePicked(),
-    Escape: () => { dropKeyChoice(); pick([]); },
+    Backspace: remove,
+    Delete: remove,
+    Escape: () => {
+      if (!one && desk.stretch) return mark(null);
+      dropKeyChoice();
+      pick([]);
+    },
     Enter: () => layer?.type === "text" && type(one),
     t: addText,
     s: () => !isPoster() && split(),
     k: () => layer && layer.type !== "audio" && !isPoster() && addKeys(layer, keyedOr(layer)),
     l: () => { desk.looping = !desk.looping; drawDockTop(); },
+    i: () => !isPoster() && markHere("start"),
+    o: () => !isPoster() && markHere("end"),
+    n: toggleSnap,
+    z: () => !isPoster() && (event.shiftKey ? fitAll() : focusOn()),
     "[": () => !isPoster() && trimTo("start"),
     "]": () => !isPoster() && trimTo("end"),
   };
@@ -1216,6 +1236,7 @@ onChange((what) => {
   comments.draw();
 });
 onChange((what) => what === "cinema" && cinema());
+onChange((what) => what?.note && open(what.note));
 onChange((what) => what?.record && (recording ? stopRecording() : chooseRecording(what.record)));
 new ResizeObserver(() => requestAnimationFrame(drawRail)).observe($("rail"));
 markPanes();
