@@ -158,6 +158,13 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 
 - Keeping the pointer apart from the recording is how [Screenize](https://github.com/syi0808/screenize), [Reframed](https://github.com/jkuri/reframed) and [OpenScreen](https://github.com/siddharthvaddem/openscreen) get a smooth pointer and automatic zooms. Apple's ScreenCaptureKit records without the pointer by its [showsCursor](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration) setting.
 - Scripted web demos: [playcast](https://github.com/kolodny/playcast), [tourcast](https://pypi.org/project/tourcast/), [pagecast](https://github.com/mcpware/pagecast) and [playwright-recast](https://thepatriczek.github.io/playwright-recast/docs/pipeline/cursor-overlay) play steps with a drawn cursor and zooms. narro differs in that the result stays layers the person can change.
+- While it is recorded the page's clocks run four times slower: `performance.now`, `Date`, timers, CSS movements and the beats of `requestAnimationFrame`. Chrome slows the last two itself, by one rate set before the first page opens, so a beat's real moment is always four times its own. The video has 60 frames a second at the page's true speed.
+- The mouse moves once for each frame of the video, just after the frame before, so a busy machine has three beats to spare. The pointer's path has each place at the first video frame that shows it.
+- A target is what the pointer can reach. When several are left, the refusal says where each is.
+- A demo's recording is named after the path of its steps file, so doing it over finds the layer it made and fills it. The person's place, style, start and trims stay; the old recording goes when no layer uses it.
+- A folder that is opened is served on 127.0.0.1, on a free port, only while it is recorded.
+- `narro clip` joins pictures drawn one by one. It and the demos write H.264, yuv420p, converted to bt709 and marked so.
+- Checked by `tests/test_demo.py` and `tests/test_cli.py`.
 - A hand's movement is drawn as a [minimum-jerk](https://www.jneurosci.org/content/5/7/1688) curve on a slight arc.
 
 ## Select and comment

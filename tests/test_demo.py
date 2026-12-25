@@ -3,6 +3,8 @@ import json
 import math
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -49,14 +51,17 @@ def tool(name):
     return str(Path(load()["ffmpeg_bin"]) / name)
 
 
+def pictures(video):
+    command = [tool("ffmpeg"), "-v", "error", "-i", str(video), "-vf", f"scale={WIDE}:{HIGH}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    raw = subprocess.run(command, capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(-1, HIGH, WIDE, 3)
+
+
 @pytest.fixture(scope="module")
 def played(tmp_path_factory):
     folder = tmp_path_factory.mktemp("demo")
     made = demo.play(load(), STEPS, folder, "board")
-    command = [tool("ffmpeg"), "-v", "error", "-i", str(folder / "board.mp4"), "-vf", f"scale={WIDE}:{HIGH}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
-    raw = subprocess.run(command, capture_output=True, check=True).stdout
-    frames = np.frombuffer(raw, np.uint8).reshape(-1, HIGH, WIDE, 3)
-    return made, frames, folder / "board.mp4"
+    return made, pictures(folder / "board.mp4"), folder / "board.mp4"
 
 
 def pointer(made, moment):
@@ -81,10 +86,11 @@ def pink_middle(frame):
 
 def test_the_video_is_sixty_even_frames_a_second(played):
     made, frames, video = played
-    command = [tool("ffprobe"), "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,pix_fmt,width,height,r_frame_rate:frame=pts_time", "-of", "json", str(video)]
+    command = [tool("ffprobe"), "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,pix_fmt,width,height,r_frame_rate,color_range,color_space,color_primaries,color_transfer:frame=pts_time", "-of", "json", str(video)]
     told = json.loads(subprocess.run(command, capture_output=True, check=True, text=True).stdout)
     stream = told["streams"][0]
     assert (stream["codec_name"], stream["pix_fmt"], stream["width"], stream["height"], stream["r_frame_rate"]) == ("h264", "yuv420p", 2560, 1600, "60/1")
+    assert (stream["color_range"], stream["color_space"], stream["color_primaries"], stream["color_transfer"]) == ("tv", "bt709", "bt709", "bt709")
     assert (made["width"], made["height"], made["src"]) == (2560, 1600, "media/board.mp4")
     for index, frame in enumerate(told["frames"]):
         assert abs(float(frame["pts_time"]) - index / RATE) < 0.001
@@ -148,6 +154,37 @@ def test_a_film_takes_it_as_it_is(played):
     assert [moment["say"] for moment in made["moments"]] == ["A board of tasks", "Name it"]
 
 
+def test_movements_keep_their_speed_and_a_click_after_them_its_moment(tmp_path):
+    """The page's own movement, in CSS and by script, goes at its true speed in the video, and a click after it is on the path and seen at once."""
+    steps = [
+        {
+            "open": str(Path(__file__).parent / "moving_page.html"),
+        },
+        {
+            "click": "#go",
+            "hold": 1.2,
+        },
+        {
+            "click": "#mark",
+        },
+    ]
+    made = demo.play(load(), steps, tmp_path, "moving")
+    frames = pictures(tmp_path / "moving.mp4")
+    go, mark = made["clicks"]
+    first = round((go["until"] + 0.3) * RATE)
+    last = first + 30
+    scripted = pink_middle(frames[last])[0] - pink_middle(frames[first])[0]
+    places = []
+    for index in (first, last):
+        row = frames[index, 130]
+        places.append(np.where((row[:, 2] > 180) & (row[:, 0] < 60))[0].mean())
+    assert scripted == pytest.approx(200, abs=8)
+    assert places[1] - places[0] == pytest.approx(300, abs=8)
+    assert pointer(made, mark["t"]) == pytest.approx((980, 630), abs=1.5)
+    assert mark["t"] - go["until"] > 1.2
+    assert -0.002 < first_change(frames, mark["until"], (900, 600, 1060, 660)) <= 2 / RATE
+
+
 def action(t, x, zoom=None):
     return {
         "t": t,
@@ -180,6 +217,57 @@ def test_a_target_that_is_not_one_thing_is_refused(tmp_path, step, words):
     for word in words:
         assert word in str(refused.value)
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.fixture
+def looking(tmp_path):
+    """A take of the page of canvases that is not being recorded."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(executable_path=load()["chrome"])
+        viewport = {
+            "width": WIDE,
+            "height": HIGH,
+        }
+        page = browser.new_context(viewport=viewport).new_page()
+        page.goto((Path(__file__).parent / "canvases.html").as_uri())
+        take = demo.Take(page, (WIDE, HIGH), tmp_path, {})
+        take.start = time.time()
+        yield take
+        browser.close()
+
+
+def test_a_target_is_what_the_pointer_can_reach(looking):
+    """Of four canvases one is off the page, one lets the pointer through and one is covered; a text in a button and one further down a list are still found."""
+    for target, name in (("canvas", "real"), ("Save", ""), ("Four", "")):
+        assert looking.find(target, 0).evaluate("(node) => node.id") == name
+    assert looking.find("#glass", 0, pointed=False)
+
+
+@pytest.mark.parametrize("target, words", [
+    (".twin", "\".twin\" is 2 things on the page: div#left.twin \"Left\", 100 x 50 at 100, 600; div#right.twin \"Right\", 100 x 50 at 400, 600. Name one"),
+    ("#parked", "canvas#parked, 300 x 200 at -9999, 0, is off the page"),
+    ("#glass", "canvas#glass, 1280 x 800 at 0, 0, lets the pointer through"),
+])
+def test_a_refusal_says_where_things_are(looking, target, words):
+    with pytest.raises(Refused) as refused:
+        looking.find(target, 0)
+    assert words in str(refused.value)
+
+
+def test_a_folder_is_served_while_it_is_recorded(tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text('<p>Waiting</p><script type="module">import { word } from "./word.js"; document.querySelector("p").textContent = word + " from " + location.hostname;</script>')
+    (site / "word.js").write_text('export const word = "Served";')
+    steps = tmp_path / "steps.json"
+    steps.write_text('[{"open": "site"}, {"wait": "Served from 127.0.0.1"}]')
+    before = threading.active_count()
+    assert demo.play(load(), demo.read_steps(steps), tmp_path, "served")["duration"] > 0
+    assert threading.active_count() == before
+    (site / "index.html").unlink()
+    with pytest.raises(Refused, match="Step 1: There is no index.html in the folder"):
+        demo.play(load(), demo.read_steps(steps), tmp_path, "served")
 
 
 def test_a_password_is_never_typed(tmp_path):

@@ -8,10 +8,10 @@ A video is `film.json` (layers with keyframes) and, beside it, `music.json`. The
 ## The loop
 
 1. `narro taste` prints what the person likes and avoids. Read it before making anything.
-2. `narro new NAME --title "Title"` prints the path of a starter `film.json`. Add `--shape`, `--poster` or `--template NAME`. A title chosen in the app may already have a film: `narro list`.
+2. `narro new NAME --title "Title"` prints the path of a starter `film.json`. Add `--shape`, `--fps 60`, `--poster` or `--template NAME`. A title chosen in the app may already have a film: `narro list`.
 3. Write `film.json`. Put pictures, clips, sounds and fonts in `media/` beside it.
 4. `narro check NAME` names the layer and field of any mistake, and prints the scenes, the layers and the length of a beat.
-5. `narro look NAME --at 0,1.2,3` draws those moments without a render. Open the picture. Look at the first frame, the middle of every movement and every scene. For a poster, page 1 is `0.5` and page 2 is `1.5`.
+5. `narro look NAME --at 0,1.2,3` draws those moments without a render. Open the picture. The next look replaces it, unless `--out FILE` names another. Look at the first frame, the middle of every movement and every scene. For a poster, page 1 is `0.5` and page 2 is `1.5`.
 6. Tell the person it is ready. `narro open NAME` shows it on their screen; run it only when they asked to see it.
 7. Run `narro wait NAME` in the background. It ends when they send notes, send a brief from the New form, or approve a version.
 8. `narro notes NAME`, then open each note's pictures: the frame with their drawing, and the part they point at. A note names its moment, its layer if one was chosen, its place in the frame's own pixels, and any files they attached. Each note comes as soon as it is written.
@@ -74,6 +74,7 @@ Every layer has `id` (lower-case letters, digits, hyphens), `type`, `start` and 
 | `loop` | the same form: `float` `pulse` `wiggle` `spin` (seconds a turn) `drift` (a slow zoom over the whole layer). Give `seconds`: the default 0.5 is fast |
 
 - `src` is `media/` and a file name of letters, digits, `.`, `_` and `-`. No web addresses.
+- Pictures you drew one by one become a clip with `narro clip NAME FOLDER --fps 60 --name walk`. It joins the PNG or JPEG files of a folder in the order of the last number in their names, drops any transparency, writes `media/walk.mp4` in place of one already there, and prints the path. All the pictures must have one size, even both ways.
 - `font` is an installed font's name or a file such as `media/title.woff2`. The default is Inter, with the system's Chinese fonts behind it.
 - `"voice": true` marks speech: it is brought to an even loudness and the music dips under it.
 - Caption words light up in turn, each for as long as its share of letters. Match the lines to the speech; short lines stay close to it.
@@ -125,6 +126,11 @@ A demo is a `screen` layer: a picture or a recording without a pointer, in a win
 | Only screenshots | Put them in `media/`, one `screen` layer each, and write `path`, `clicks` and `zooms` yourself |
 
 Steps are a list of objects, each with one action: `{"open": "http://localhost:3000"}` `{"click": "text=New"}` `{"type": "Hello", "into": "#name"}` `{"press": "Enter"}` `{"drag": ".card", "to": "#done"}` `{"hover": …}` `{"scroll": 400}` `{"wait": 1}`. Any of them may have `"say"` (its caption), `"hold"` (seconds to rest after) and `"zoom"` (false, or a number). Never put a password or real personal data in a demo.
+
+- `"open"` takes a web address, an `.html` file, or a folder with an `index.html`. A folder is served on 127.0.0.1 while it is recorded, for a page that needs http. A path is taken from the steps file's own folder.
+- A target is a label, a placeholder, visible text or a selector, and has to name one thing. What is off the page, has no size or lets the pointer through is left out, and so is what is covered when something else fits. A refusal gives each one's size and its left and top on the page.
+- To do a demo over, change the steps file and run the same command. The new recording takes the place of the one that file made before: the layer keeps its place, style, start, trims and whatever else was set on it, and the old recording is removed if no layer uses it. The pointer's path, the clicks and the zooms are made anew. Keep the steps file where it is: narro knows it by its path. `--into LAYER` fills another.
+- The page runs four times slower than the video while it is recorded, so a 10 second demo takes about a minute.
 
 - `path` is `[[t, x, y], …]`, `x` and `y` from 0 to 1 over the picture, `t` in seconds from the recording's beginning (not the layer's). A fourth value of 1 makes the pointer glide there as a hand does: `[[0, 0.5, 0.9], [1, 0.9, 0.06, 1]]` is enough for one move. End a glide about 0.3 s before its click.
 - `clicks` are `[{"t": 1.2, "until": 1.3, "x": 0.9, "y": 0.06}]`. Held longer than 0.25 s it is a drag: the ring stays while the path moves on.

@@ -35,6 +35,7 @@ MAX_LAYERS = 300
 MAX_KEYS = 500
 MAX_PAGES = 30
 KINDS = ["video", "poster"]
+RATES = [24, 25, 30, 50, 60]
 
 # What each type takes beside the shared fields: name -> (kind, default, low, high).
 STYLE = {
@@ -393,7 +394,7 @@ def check(film) -> dict:
         "width": PLACES["shapes"][shape]["width"],
         "height": PLACES["shapes"][shape]["height"],
         "duration": duration,
-        "fps": choice(film.get("fps", 30), "fps", {24, 25, 30, 50, 60}),
+        "fps": choice(film.get("fps", 30), "fps", RATES),
         "background": background,
         "scenes": scenes,
         "layers": layers,
