@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import film as films
 from . import library, music, render, sound, voice
-from .store import Refused, Studio, clean_text
+from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
 
 WEB = Path(__file__).parent / "web"
 MAX_BODY = 4_000_000
@@ -304,6 +304,9 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)/sound/([0-9a-f]{20})\.wav", rest)
                 if match:
                     return self.file(mixed(match[1], match[2]))
+                match = re.fullmatch(r"attached/([a-z0-9-]+)/([A-Za-z0-9._-]+)", rest)
+                if match:
+                    return self.file(studio.attachment(match[1], match[2]))
                 match = re.fullmatch(r"stage/([a-z0-9-]+)/(.*)", rest)
                 if match:
                     return self.stage(match[1], unquote(match[2]))
@@ -347,6 +350,14 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                     return self.answer_json(save_media(settings, studio, match[1], asked.get("name", ["file"])[0], self.rfile, length, room))
                 except Refused as reason:
                     self.close_connection = True
+                    return self.answer_json({"error": str(reason)}, 400)
+            match = re.fullmatch(r"api/v/([a-z0-9-]+)/attach", rest or "")
+            if match and length <= MAX_ATTACHMENT:
+                name = parse_qs(urlsplit(self.path).query).get("name", ["file"])[0]
+                sent = self.rfile.read(length)
+                try:
+                    return self.answer_json(studio.keep_attachment(match[1], name, sent))
+                except Refused as reason:
                     return self.answer_json({"error": str(reason)}, 400)
             if rest == "api/voices/clone" and length <= voice.MAX_SAMPLE:
                 asked = parse_qs(urlsplit(self.path).query)

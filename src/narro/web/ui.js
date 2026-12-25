@@ -50,6 +50,14 @@ const ICONS = {
   "folder-input": '<path d="M2 9V5a2 2 0 0 1 2-2h3.900a2 2 0 0 1 1.700.900l.800 1.200a2 2 0 0 0 1.700.900H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10M9 16l3-3-3-3"/>',
   up: '<path d="m5 12 7-7 7 7M12 19V5"/>',
   forward: '<path d="m9 18 6-6-6-6"/>',
+  pointer: '<path d="M12.586 12.586 19 19"/><path d="M3.688 3.037a.497.497 0 0 0-.651.651l6.500 15.999a.501.501 0 0 0 .947-.062l1.569-6.083a2 2 0 0 1 1.448-1.479l6.124-1.579a.5.5 0 0 0 .063-.947z"/>',
+  region: '<path d="M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.500a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.660.660l-1.067 3.443a.5.5 0 0 1-.943.033z"/><path d="M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6"/>',
+  eraser: '<path d="M21 21H8a2 2 0 0 1-1.420-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.090 8.828 8.828"/>',
+  bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .740-1.673C19.410 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+  "go-back": '<path d="m12 19-7-7 7-7M19 12H5"/>',
+  "go-on": '<path d="M5 12h14M12 5l7 7-7 7"/>',
+  shapes: '<path d="M8.300 10a.7.7 0 0 1-.626-1.079L11.400 3a.7.7 0 0 1 1.198-.043L16.300 8.900a.7.7 0 0 1-.572 1.100z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.500" cy="17.500" r="3.500"/>',
+  sort: '<path d="m3 16 4 4 4-4M7 20V4M21 8l-4-4-4 4M17 4v16"/>',
   cursor: '<path d="M4.040 4.690a.5.5 0 0 1 .650-.650l16 6.500a.5.5 0 0 1-.063.947l-6.124 1.580a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>',
   screen: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M2 9h20M6 6.500h.010M9 6.500h.010"/>',
   zoom: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.300-4.300M11 8v6M8 11h6"/>',
@@ -153,7 +161,7 @@ export function shutSheet() {
 }
 /* Rows of a menu. With `ticks`, the chosen one is ticked on the left, as in a picker; otherwise on the right. */
 export function openMenu(anchor, rows, ticks = false) {
-  openSheet(anchor, rows.map((row) => el("button", { type: "button", role: "menuitem", class: "item", onclick: () => { shutSheet(); row.pick(); } }, ticks ? el("i", { class: "tick" }, row.on ? icon("check", 14) : null) : null, el("span", {}, row.label, row.about ? el("small", {}, row.about) : null), !ticks && row.on ? icon("check", 16) : null)));
+  openSheet(anchor, rows.flatMap((row) => [row.divide ? el("i", { class: "divide" }) : null, el("button", { type: "button", role: "menuitem", class: "item", onclick: () => { shutSheet(); row.pick(); } }, ticks ? el("i", { class: "tick" }, row.on ? icon("check", 14) : null) : null, el("span", {}, row.label, row.about ? el("small", {}, row.about) : null), !ticks && row.on ? icon("check", 16) : null)]).filter(Boolean));
   $("menu").querySelector("button")?.focus();
 }
 addEventListener("pointerdown", (event) => {

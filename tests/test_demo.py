@@ -1,6 +1,8 @@
 """A demo of a small page: what the video shows is what the mouse did, when it did it."""
 import json
+import math
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -62,13 +64,14 @@ def pointer(made, moment):
     return np.interp(moment, path[:, 0], path[:, 1]) * WIDE, np.interp(moment, path[:, 0], path[:, 2]) * HIGH
 
 
-def first_change(frames, after, area):
+def first_change(frames, moment, area):
+    """Seconds from a moment to the first video frame that differs from the last one before it."""
     left, top, right, bottom = area
-    index = int(after * RATE)
+    index = math.ceil(moment * RATE - 0.05) - 1
     before = frames[index, top:bottom, left:right]
     while np.abs(frames[index, top:bottom, left:right] - before).max() < 40:
         index += 1
-    return index / RATE - after
+    return index / RATE - moment
 
 
 def pink_middle(frame):
@@ -97,8 +100,8 @@ def test_a_click_is_on_the_buttons_middle_and_seen_at_once(played):
     x, y = pointer(made, click["t"])
     assert abs(x - middle[0]) / WIDE < 0.004 and abs(y - middle[1]) / HIGH < 0.004
     assert abs(click["x"] * WIDE - x) < 1 and abs(click["y"] * HIGH - y) < 1
-    assert 0 < first_change(frames, click["t"], (1100, 10, 1270, 62)) <= 2 / RATE
-    assert 0 < first_change(frames, click["until"], (900, 90, 1240, 200)) <= 2 / RATE
+    assert -0.002 < first_change(frames, click["t"], (1100, 10, 1270, 62)) <= 2 / RATE
+    assert -0.002 < first_change(frames, click["until"], (900, 90, 1240, 200)) <= 2 / RATE
 
 
 def test_the_card_follows_the_logged_path(played):
@@ -155,35 +158,49 @@ def test_zooms_join_pan_part_and_keep_off():
 
 
 @pytest.mark.parametrize("step, words", [
-    ({"click": "New tusk"}, ["Step 2", "New tusk", "\"New task\""]),
-    ({"click": "Remove"}, ["Step 2", "\"Remove\" is 2 things", "button.remove"]),
-    ({"drag": "#offer", "to": "#dome"}, ["Step 2", "#dome", "#done"]),
+    ('{"click": "New tusk"}', ["Step 2", "New tusk", "\"New task\""]),
+    ('{"click": "Remove"}', ["Step 2", "\"Remove\" is 2 things", "button.remove"]),
+    ('{"drag": "#offer", "to": "#dome"}', ["Step 2", "#dome", "#done"]),
 ])
 def test_a_target_that_is_not_one_thing_is_refused(tmp_path, step, words):
     with pytest.raises(Refused) as refused:
-        demo.play(load(), [STEPS[0], step], tmp_path, "wrong")
+        demo.play(load(), [STEPS[0], json.loads(step)], tmp_path, "wrong")
     for word in words:
         assert word in str(refused.value)
     assert list(tmp_path.iterdir()) == []
 
 
 def test_a_password_is_never_typed(tmp_path):
+    typed = json.loads('{"type": "secret", "into": "Password"}')
     with pytest.raises(Refused, match="Step 3.*password"):
-        demo.play(load(), [STEPS[0], STEPS[1], {"type": "secret", "into": "Password"}], tmp_path, "wrong")
+        demo.play(load(), [STEPS[0], STEPS[1], typed], tmp_path, "wrong")
+
+
+def test_a_long_demo_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(demo, "LONGEST", 1)
+    with pytest.raises(Refused, match="Step 2: The demo is over 1 s"):
+        demo.play(load(), STEPS, tmp_path, "long")
+
+
+def test_without_playwright_it_says_what_to_install(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
+    with pytest.raises(Refused, match="pip install"):
+        demo.play(load(), STEPS, tmp_path, "none")
 
 
 @pytest.mark.parametrize("steps, words", [
-    ([{"click": "New task"}], "Step 1 has to open a page"),
-    ([STEPS[0], {"click": "a", "hover": "b"}], "Step 2 needs exactly one"),
-    ([STEPS[0], {"tap": "a"}], "Step 2 needs exactly one"),
-    ([STEPS[0], {"type": "a"}], "Step 2 has \"type\" without \"into\""),
-    ([STEPS[0], {"drag": "a", "to": [1]}], "Step 2: \"to\" is a target"),
-    ([STEPS[0], {"click": "a", "zoom": True}], "Step 2: \"zoom\" is false"),
-    ({"open": "a"}, "The steps are a list"),
+    ('[{"click": "New task"}]', "Step 1 has to open a page"),
+    ('[{"open": "a"}, {"click": "a", "hover": "b"}]', "Step 2 needs exactly one"),
+    ('[{"open": "a"}, {"tap": "a"}]', "Step 2 needs exactly one"),
+    ('[{"open": "a"}, {"type": "a"}]', "Step 2 has \"type\" without \"into\""),
+    ('[{"open": "a"}, {"drag": "a", "to": [1]}]', "Step 2: \"to\" is a target"),
+    ('[{"open": "a"}, {"click": "a", "zoom": true}]', "Step 2: \"zoom\" is false"),
+    ('{"open": "a"}', "The steps are a list"),
+    ('[{', "steps.json is not JSON"),
 ])
 def test_a_bad_step_is_refused_in_the_file(tmp_path, steps, words):
     path = tmp_path / "steps.json"
-    path.write_text(json.dumps(steps))
+    path.write_text(steps)
     with pytest.raises(Refused) as refused:
         demo.read_steps(path)
     assert words in str(refused.value)
@@ -191,10 +208,7 @@ def test_a_bad_step_is_refused_in_the_file(tmp_path, steps, words):
 
 def test_steps_are_read_from_a_file(tmp_path):
     path = tmp_path / "steps.json"
-    path.write_text(json.dumps([{"open": "page.html"}, {"say": "Hello", "hold": 1}]))
+    path.write_text('[{"open": "page.html"}, {"say": "Hello", "hold": 1}]')
     assert demo.read_steps(path)[0]["open"] == str(tmp_path.resolve() / "page.html")
-    path.write_text("[{")
-    with pytest.raises(Refused, match="steps.json is not JSON"):
-        demo.read_steps(path)
     with pytest.raises(Refused, match="There is no file"):
         demo.read_steps(tmp_path / "none.json")

@@ -412,27 +412,53 @@ def still(settings: dict, video: Path, facts: dict, frame: int, target: Path, dr
     seconds = max(0, (frame - 0.5) / facts["fps"])
     target.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([tool(settings, "ffmpeg"), "-v", "error", "-y", "-ss", f"{seconds:.6f}", "-i", str(video), "-frames:v", "1", str(target)], check=True)
-    if drawing:
-        picture = Image.open(target).convert("RGB")
-        pen = ImageDraw.Draw(picture)
-        width = max(3, picture.width // 320)
-        for shape in drawing:
-            points = [(x * picture.width, y * picture.height) for x, y in shape["points"]]
-            if shape["type"] == "box":
-                (ax, ay), (bx, by) = points[0], points[-1]
-                pen.rectangle([min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)], outline=shape["color"], width=width)
-            elif shape["type"] == "arrow":
-                (ax, ay), (bx, by) = points[0], points[-1]
-                pen.line([(ax, ay), (bx, by)], fill=shape["color"], width=width)
-                length = max(1, ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5)
-                ux, uy = (bx - ax) / length, (by - ay) / length
-                head = width * 5
-                left = (bx - head * ux + head * 0.6 * uy, by - head * uy - head * 0.6 * ux)
-                right = (bx - head * ux - head * 0.6 * uy, by - head * uy + head * 0.6 * ux)
-                pen.polygon([(bx, by), left, right], fill=shape["color"])
-            else:
-                pen.line(points, fill=shape["color"], width=width, joint="curve")
-        picture.save(target)
+    draw_marks(target, drawing)
+    return target
+
+
+def draw_marks(path: Path, drawing) -> None:
+    if not drawing:
+        return
+    picture = Image.open(path).convert("RGB")
+    pen = ImageDraw.Draw(picture)
+    width = max(3, picture.width // 320)
+    for shape in drawing:
+        points = [(x * picture.width, y * picture.height) for x, y in shape["points"]]
+        if shape["type"] == "box":
+            (ax, ay), (bx, by) = points[0], points[-1]
+            pen.rectangle([min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)], outline=shape["color"], width=width)
+        elif shape["type"] == "arrow":
+            (ax, ay), (bx, by) = points[0], points[-1]
+            pen.line([(ax, ay), (bx, by)], fill=shape["color"], width=width)
+            length = max(1, ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5)
+            ux, uy = (bx - ax) / length, (by - ay) / length
+            head = width * 5
+            left = (bx - head * ux + head * 0.6 * uy, by - head * uy - head * 0.6 * ux)
+            right = (bx - head * ux - head * 0.6 * uy, by - head * uy + head * 0.6 * ux)
+            pen.polygon([(bx, by), left, right], fill=shape["color"])
+        else:
+            pen.line(points, fill=shape["color"], width=width, joint="curve")
+    picture.save(path)
+
+
+def close_up(path: Path, region, point):
+    """What a comment points at, cut out of its frame with a little around it; None for the whole frame."""
+    if not region and not point:
+        return None
+    picture = Image.open(path).convert("RGB")
+    x, y, w, h = region or [point[0] - 0.19, point[1] - 0.2, 0.38, 0.4]
+    edge = 0.02 if region else 0
+    box = [max(0, x - edge) * picture.width, max(0, y - edge) * picture.height, min(1, x + w + edge) * picture.width, min(1, y + h + edge) * picture.height]
+    if box[2] - box[0] < 4 or box[3] - box[1] < 4:
+        return None
+    cut = picture.crop([round(side) for side in box])
+    if point:
+        pen = ImageDraw.Draw(cut)
+        cx, cy = point[0] * picture.width - box[0], point[1] * picture.height - box[1]
+        size = max(8, picture.width // 90)
+        pen.ellipse([cx - size, cy - size, cx + size, cy + size], outline="#ff2d55", width=max(3, size // 4))
+    target = path.with_name(f"{path.stem}-near.png")
+    cut.save(target)
     return target
 
 

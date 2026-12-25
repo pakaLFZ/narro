@@ -124,12 +124,22 @@ def print_notes(settings: dict, studio: Studio, slug: str, everything: bool) -> 
                     [seen] = engine.glimpse(settings, studio, slug, [round(min(seconds, (version["frames"] - 1) / version["fps"]), 3)], Path(temporary))
                     picture.parent.mkdir(exist_ok=True)
                     seen.replace(picture)
+                engine.draw_marks(picture, note["drawing"])
             elif not picture.exists():
                 engine.still(settings, folder / "video.mp4", version, note["frame"], picture, note["drawing"])
+            if note.get("place"):
+                print(f"  place: {note['place']}")
             print(f"  frame{' with their drawing' if note['drawing'] else ''}: {picture}")
+            near = engine.close_up(picture, note.get("region"), note.get("point"))
+            if near:
+                print(f"  what they point at: {near}")
         print(f"  {note['text']}")
+        for file in note.get("files", []):
+            print(f"  attached: {studio.attachment(slug, file['file'])}")
         for reply in note["replies"]:
             print(f"    {reply['by']}: {reply['text']}")
+            for file in reply.get("files", []):
+                print(f"    attached: {studio.attachment(slug, file['file'])}")
     if not shown:
         print("No open notes.")
 
@@ -508,7 +518,7 @@ def run(args, settings: dict) -> None:
     elif args.verb == "reply":
         with studio.talk(args.slug) as talk:
             note = studio.find_note(talk, args.note)
-            studio.add_reply(talk, "agent", {
+            studio.add_reply(talk, args.slug, "agent", {
                 "id": new_id(),
                 "note": note["id"],
                 "text": args.text,

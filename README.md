@@ -51,8 +51,8 @@ The app opens on the list of your videos and posters. Press New, give it a title
 | Where | What is there |
 |---|---|
 | The list | open, rename, duplicate, keep as a template, or move to the bin (each row's ... button) |
-| Top row, left | back to the list, show the scenes, Edit or Review, copy the video and moment for a chat with Claude |
-| Top row, middle | add text, a box, a circle, a picture, video or sound, captions, HTML or a cursor; record a window or the screen; undo, redo; show the room the apps leave free; snap |
+| Top row, left | back, forward, the list, show the scenes, Edit or Review, copy the video and moment for a chat with Claude |
+| Top row, middle | select (V); comment on a region (R), draw with the pen (P), rectangle (B) or arrow (A), erase (E); undo and redo; add a box, circle, picture, video, sound, captions, HTML, cursor or screen recording; text (T); the room the apps leave free; snap |
 | Top row, right | render a version, export, Ask Claude, light or dark, show the panel |
 | Second row | how the chosen layer looks: font, size, colours, alignment, corners; the x closes it |
 | Left panel | the scenes of a video or pages of a poster: click to go there, drag to reorder, right-click to rename, duplicate or delete |
@@ -89,8 +89,8 @@ When you review a rendered version: Space, the arrows (a frame, with Shift a sec
 
 Link the skill once: `ln -s "$PWD/skills/narro" ~/.claude/skills/narro`. Then ask for a video in plain words, or write a brief in the New form.
 
-1. Ask Claude writes a note that keeps the moment and the layer you are on. On a rendered version you can draw on the frame.
-2. Send to Claude hands over all your notes together. "Claude is here" shows when it is listening; if it is not, ask it in the chat to read them.
+1. Choose Region (R), point at the picture and type, or drag a box, or draw first. Enter sends it. Claude gets your words with the place, the layer and the moment. This works on the film you are making and on a rendered version.
+2. "Claude is here" shows when it is listening; if it is not, ask it in the chat to read your comments.
 3. Its changes appear in the editor, and Undo takes them back. It marks a note fixed; only you mark it done, and only you approve a version.
 
 Your taste is a list of what you like and what to avoid. Claude reads it before making anything and adds only what you said. You can add to it or strike things out.

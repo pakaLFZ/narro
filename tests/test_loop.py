@@ -70,21 +70,20 @@ def test_loop(desk):
         page.wait_for_timeout(700)
         assert agent.poll() is None
 
-        page.get_by_role("button", name="Box").click()
-        frame = page.locator("#ink").bounding_box()
+        # The link to the server is slow: the comment still shows at once.
+        page.route("**/op", lambda route: (time.sleep(1.5), route.continue_()))
+        page.keyboard.press("b")
+        frame = page.locator("#screen").bounding_box()
         page.mouse.move(frame["x"] + frame["width"] * 0.25, frame["y"] + frame["height"] * 0.25)
         page.mouse.down()
         page.mouse.move(frame["x"] + frame["width"] * 0.75, frame["y"] + frame["height"] * 0.75, steps=4)
         page.mouse.up()
         page.keyboard.type("Make <b>this</b> bigger")
         shot(page, "drawing")
-
-        # The link to the server is slow: the note still shows at once.
-        page.route("**/op", lambda route: (time.sleep(1.5), route.continue_()))
-        page.get_by_role("button", name="Add note").click()
+        page.keyboard.press("Enter")
         expect(page.locator(".card .say")).to_have_text("Make <b>this</b> bigger", timeout=300)
         page.unroute("**/op")
-        page.get_by_role("button", name="Send to Claude").click()
+        page.keyboard.press("v")
         assert "narro notes clip" in agent.communicate(timeout=15)[0]
 
         told = narro("notes", "clip")
@@ -105,7 +104,8 @@ def test_loop(desk):
         page.wait_for_function("document.getElementById('video').readyState >= 2 && !document.getElementById('video').seeking")
         expect(page.locator("#time b")).to_have_text("0:01.23")
 
-        page.get_by_role("button", name="Done").click()
+        page.locator(".card").hover()
+        page.get_by_role("button", name="Resolve").click()
         page.get_by_role("button", name="Approve").click()
         page.wait_for_function("!Object.keys(localStorage).some((key) => key.includes('outbox') && localStorage[key] !== '[]')")
         talk = studio.read_talk("clip")

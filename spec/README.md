@@ -17,7 +17,7 @@ Asked for by the user, 2026-12-26: "make a module on fornax that allows u to mak
 - A note belongs to a frame, a range of frames, or the whole video, of one version or of the film in the editor before any render. It keeps the layer that was chosen. Its drawing is kept as fractions of the picture.
 - open → fixed (the agent, naming the version) → done (the person only). A reply by the person opens it again. The agent cannot fix a note in the version it was written on; a note on the film in the editor needs no render.
 - The agent can pin a question to a moment.
-- Notes reach the agent together, when the person presses Send. `narro wait` blocks on the server's event stream and does not poll. The page says whether an agent is listening.
+- A comment reaches the agent as soon as it is written. `narro wait` blocks on the server's event stream and does not poll. The page says whether an agent is listening.
 
 ## Reviewer
 
@@ -130,7 +130,7 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 | Left pane | numbered sheets. folio shows slides; narro shows the scenes of a video or the pages of a poster |
 | Right pane | tabs as plain words, 12 px section names that fold, rows with the name at the left and the control at the right |
 | Menus and forms | a white sheet, one hairline, 10 px corners, one soft lift |
-| Home | folio's list of decks, as the list of videos and posters |
+| Home | folio's list of decks, as the list of videos and posters, with its sort menu |
 
 - The timeline has no counterpart in folio, and is drawn from the same colours, sizes and buttons.
 - Checked by `tests/test_look.py`: 18 controls, light and dark, against values read from folio running with its desktop scripts (`tests/folio_look.json`). The one value left out is the paper behind a thumbnail, which the picture covers.
@@ -159,6 +159,33 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 - Keeping the pointer apart from the recording is how [Screenize](https://github.com/syi0808/screenize), [Reframed](https://github.com/jkuri/reframed) and [OpenScreen](https://github.com/siddharthvaddem/openscreen) get a smooth pointer and automatic zooms. Apple's ScreenCaptureKit records without the pointer by its [showsCursor](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration) setting.
 - Scripted web demos: [playcast](https://github.com/kolodny/playcast), [tourcast](https://pypi.org/project/tourcast/), [pagecast](https://github.com/mcpware/pagecast) and [playwright-recast](https://thepatriczek.github.io/playwright-recast/docs/pipeline/cursor-overlay) play steps with a drawn cursor and zooms. narro differs in that the result stays layers the person can change.
 - A hand's movement is drawn as a [minimum-jerk](https://www.jneurosci.org/content/5/7/1688) curve on a slight arc.
+
+## Select and comment
+
+"make sure it has the most up to date folio select and comment feature built in"
+
+"no select and comment tool? no tool at all?"
+
+The source is folio at its commit of 2026-12-26 (`spec/comments/region-comments.md`, `packages/web/src/comments`). The tools stand in the top row, in folio's order, in Edit and in Review alike.
+
+| Tool | Key | What it does |
+|---|---|---|
+| Select | V | choose, move and size layers; in Review, a click plays and pauses |
+| Region | R | the input follows the pointer, ready to type in; a drag takes a box, a click takes the layer under it, or the point on blank space |
+| Pen, Rectangle, Arrow | P B A | draw on the picture; the marks join the comment |
+| Eraser | E | touch a mark to remove it |
+
+- Enter sends at once. A press elsewhere sends what was written, or drops an empty one. Files are attached with the clip, by pasting or by dropping.
+- Lines on the picture show the inverse of what lies under them, so they read on any film. Only the open comment and the one being written are drawn.
+- Every comment says where it is, in words: the box or point in the frame's own pixels, the part of the frame, the layers under it, and on blank space the nearest ones. `narro notes` prints that, the frame, the part pointed at as a picture, and the attached files.
+- A closed comment with a new answer shows a bell. Resolve is at its corner.
+- narro's own: a comment belongs to a moment as well as a place, where folio's belongs to a slide.
+- Superseded: notes used to wait for a Send button and go together; now each goes when it is written, as in folio.
+- Checked by `tests/test_edit.py` and `tests/test_loop.py`.
+
+"the buttons should align left then in full screen. also I need back button"
+
+- In full screen, where the traffic lights are away, the row begins at the edge. Back and Forward begin the row, as in folio.
 
 ## Full screen
 

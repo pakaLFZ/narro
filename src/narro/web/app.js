@@ -1,48 +1,34 @@
 /* The page around the picture: the top row, the scenes, the notes, the list of videos, and the review of rendered versions. */
 import { $, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, shutSheet, toast, within, word } from "./ui.js";
 import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, undo } from "./film.js";
-import { addHtml, addScreen, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, nudge, pause, paste, play, removePicked, seek, split, stageFor, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
+import { addScreen, boxesNow, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, nudge, pause, paste, play, removePicked, seek, split, stageFor, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
 import { drawTracks, drawDockTop, dropKeyChoice, keyedOr, removeKey, rename, sortable } from "./tracks.js";
+import * as comments from "./comment.js";
 import { drawDesign, drawMusic, drawStrip, nameForm, newVideo, radio, showExport } from "./design.js";
 
-const COLORS = {
-  "#ff5a7a": "Pink",
-  "#f5d90a": "Yellow",
-  "#4ba3ff": "Blue",
-};
-const TOOLS = {
-  pen: "Draw",
-  box: "Box",
-  arrow: "Arrow",
-};
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
 const RETRY_MS = 2000;
 const STRIP_PICTURES = 24;
 const video = $("video");
-const ink = $("ink");
 
 let slug = null;
 let server = null;
 let state = null;
 let current = null;
 let selected = null;
-let draft = emptyDraft();
-let tool = null;
-let color = Object.keys(COLORS)[0];
 let looping = false;
 let listening = false;
 let rendering = null;
-let replyText = "";
+/* What is being typed in the panel: an answer to the open comment, and a new one on the whole video. */
+const answer = { text: "", files: [] };
+const fresh = { text: "", files: [] };
+let range = null;
 let wanted = null;
 let live = null;
 let mode = "review";
 let tab = "design";
 let videos = [];
 let exporting = false;
-
-function emptyDraft() {
-  return { frame: null, end: null, whole: false, text: "", drawing: [], v: null };
-}
 
 /* Actions are kept in the browser and shown at once; they travel to the server in order, behind the screen. */
 const outboxKey = () => `narro.outbox.${slug}`;
@@ -51,9 +37,9 @@ let sending = false;
 function applyTo(view, op) {
   const note = view.notes.find((each) => each.id === op.note);
   if (op.kind === "note" && !view.notes.some((each) => each.id === op.id)) {
-    view.notes.push({ id: op.id, by: "person", v: op.v, frame: op.frame, end: op.end, text: op.text, drawing: op.drawing, layer: op.layer, status: "open", fixed_in: null, replies: [], sent: false });
+    view.notes.push({ id: op.id, by: "person", v: op.v, frame: op.frame, end: op.end, text: op.text, drawing: op.drawing, layer: op.layer, region: op.region, point: op.point, files: op.pictures, status: "open", fixed_in: null, replies: [], sent: false });
   } else if (op.kind === "reply" && note && !note.replies.some((each) => each.id === op.id)) {
-    note.replies.push({ id: op.id, by: "person", text: op.text });
+    note.replies.push({ id: op.id, by: "person", text: op.text, files: op.pictures });
     note.status = "open";
     note.sent = false;
   } else if (op.kind === "status" && note) {
@@ -112,11 +98,12 @@ async function load() {
     if (!answer.ok) return toast("This video is not in the studio.");
     const fresh = await answer.json();
     if (asked !== slug || turn !== loads) return;
+    const first = !server;
     const newestBefore = server?.versions.at(-1)?.v;
     server = fresh;
     overlay();
     adopt(fresh);
-    if (newestBefore === undefined) setMode(fresh.film ? "edit" : "review", false);
+    if (first) setMode(fresh.film ? "edit" : "review", false);
     const newest = state.versions.at(-1);
     if (newest && (!current || (newest.v !== newestBefore && current.v === newestBefore && !busy() && mode === "review"))) showVersion(newest.v);
     else if (newest && newestBefore && newest.v !== newestBefore && !exporting) toast(`Version ${newest.v} is ready.`, { label: "Watch", pick: () => { setMode("review"); showVersion(newest.v); draw(); } });
@@ -129,7 +116,7 @@ async function load() {
 /* Version 0 is the film as it is being worked on, so a note can be about it before any render. */
 const versionOf = (number) => (number === 0 && desk.film ? { v: 0, fps: desk.film.fps, frames: Math.round(desk.film.duration * desk.film.fps), summary: "" } : state.versions.find((each) => each.v === number) ?? state.versions.at(-1) ?? { v: number, fps: 30, frames: 1 });
 const editing = () => mode === "edit" && Boolean(desk.film);
-const busy = () => Boolean(draft.text.trim() || draft.drawing.length || replyText.trim());
+const busy = () => comments.writing() || Boolean(answer.text.trim() || answer.files.length || fresh.text.trim());
 
 /* Frames. A seek lands in the middle of a frame, so the frame shown is the frame named. */
 const frameNow = () => (current ? Math.min(current.frames - 1, Math.floor((wanted ?? video.currentTime) * current.fps + 1e-3)) : 0);
@@ -202,61 +189,45 @@ function togglePlay() {
   else video.pause();
 }
 
-/* The note being written belongs to the frame on screen when it was begun. */
-function begin() {
-  if (draft.whole || draft.frame !== null) return;
-  if (editing()) {
-    pause();
-    Object.assign(draft, { frame: Math.round(desk.now * desk.film.fps), v: 0, layer: desk.picked[0] ?? null });
-    return drawComposer();
-  }
-  video.pause();
-  draft.frame = frameNow();
-  draft.v = current.v;
-  drawComposer();
-  drawTime();
-}
-
+/* I and O mark a stretch of a rendered version, which the next comment is about and the loop stays in. */
 function markRange(edge) {
-  if (editing()) {
-    const now = Math.round(desk.now * desk.film.fps);
-    draft.end = now > draft.frame ? now : null;
-    return drawComposer();
-  }
   const frame = frameNow();
-  if (edge === "start" || draft.frame === null || draft.whole) {
-    const end = edge === "start" && draft.v === current.v && draft.end > frame ? draft.end : null;
-    Object.assign(draft, { whole: false, frame, end, v: current.v });
-  } else {
-    draft.end = frame > draft.frame ? frame : null;
-  }
-  drawComposer();
+  if (edge === "start" || !range || range.v !== current.v) range = { v: current.v, frame, end: null };
+  else range.end = frame > range.frame ? frame : null;
   drawTime();
 }
 
-function saveNote() {
-  const text = draft.text.trim();
-  if (!text) return $("write").focus();
-  const op = { kind: "note", id: id(), v: draft.v ?? (editing() ? 0 : current.v), layer: draft.layer ?? null, frame: draft.whole ? null : draft.frame, end: draft.end, text, drawing: draft.whole ? [] : draft.drawing };
-  draft = emptyDraft();
-  tool = null;
-  selected = op.id;
+/* A comment goes at once, as in folio: kept here first, then sent to Claude. */
+function sendNote(op) {
+  if (range && op.v === range.v && range.end && op.frame !== null) Object.assign(op, { frame: range.frame, end: range.end });
+  range = null;
   act(op);
-  $("notes").querySelector(".on")?.scrollIntoView({ block: "nearest" });
+  act({ kind: "send" });
+  toast(listening ? "Sent. Claude is reading it." : "Kept. Claude is not listening now, so ask in the chat to read it.");
 }
-
-function clearDraft() {
-  draft = { ...emptyDraft(), text: draft.text };
-  tool = null;
-  draw();
+const momentNow = () => (mode === "review" ? { v: current?.v ?? null, frame: frameNow(), end: null } : { v: 0, frame: Math.min(Math.round(desk.now * (desk.film?.fps ?? 30)), Math.max(0, Math.round((desk.film?.duration ?? 1) * (desk.film?.fps ?? 30)) - 1)), end: null });
+function frameBox() {
+  const holder = $(mode === "review" ? "screen" : "board").getBoundingClientRect();
+  const facts = mode === "review" ? current : desk.film;
+  return { left: holder.left, top: holder.top, width: holder.width, height: holder.height, w: facts?.width ?? 0, h: facts?.height ?? 0 };
+}
+function openNow() {
+  const note = state?.notes.find((each) => each.id === selected);
+  const now = momentNow();
+  return note && note.v === now.v && note.frame !== null && now.frame >= note.frame && now.frame <= (note.end ?? note.frame) ? note : null;
 }
 
 function open(note) {
+  if (selected === note.id) {
+    selected = null;
+    return draw();
+  }
   selected = note.id;
+  Object.assign(answer, { text: "", files: [] });
+  sawReplies(note);
   if (note.v === 0 && note.frame !== null && desk.film) {
     setMode("edit");
     seek(note.frame / desk.film.fps);
-    if (note.layer) pick([note.layer]);
   } else if (note.frame !== null && note.v) {
     setMode("review");
     video.pause();
@@ -266,91 +237,7 @@ function open(note) {
   $("notes").querySelector(".on")?.scrollIntoView({ block: "nearest" });
 }
 
-/* Drawing on the frame */
-function paint() {
-  const width = Math.round(ink.clientWidth * devicePixelRatio);
-  const height = Math.round(ink.clientHeight * devicePixelRatio);
-  if (ink.width !== width || ink.height !== height) Object.assign(ink, { width, height });
-  const pen = ink.getContext("2d");
-  pen.clearRect(0, 0, width, height);
-  if (!current) return;
-  let shapes = [];
-  const frame = frameNow();
-  if (draft.drawing.length) {
-    if (draft.v === current.v && frame >= draft.frame && frame <= (draft.end ?? draft.frame)) shapes = draft.drawing;
-  } else {
-    const note = state?.notes.find((each) => each.id === selected);
-    if (note && note.v === current.v && note.frame !== null && frame >= note.frame && frame <= (note.end ?? note.frame)) shapes = note.drawing;
-  }
-  pen.lineWidth = Math.max(3 * devicePixelRatio, width / 320);
-  pen.lineCap = pen.lineJoin = "round";
-  for (const shape of shapes) {
-    const points = shape.points.map(([x, y]) => [x * width, y * height]);
-    const [ax, ay] = points[0];
-    const [bx, by] = points.at(-1);
-    pen.strokeStyle = pen.fillStyle = shape.color;
-    pen.beginPath();
-    if (shape.type === "box") {
-      pen.strokeRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
-    } else if (shape.type === "arrow") {
-      const angle = Math.atan2(by - ay, bx - ax);
-      const head = pen.lineWidth * 5;
-      pen.moveTo(ax, ay);
-      pen.lineTo(bx, by);
-      pen.stroke();
-      pen.beginPath();
-      pen.moveTo(bx, by);
-      pen.lineTo(bx - head * Math.cos(angle - 0.5), by - head * Math.sin(angle - 0.5));
-      pen.lineTo(bx - head * Math.cos(angle + 0.5), by - head * Math.sin(angle + 0.5));
-      pen.fill();
-    } else {
-      pen.moveTo(ax, ay);
-      for (const [x, y] of points.slice(1)) pen.lineTo(x, y);
-      pen.stroke();
-    }
-  }
-}
-
-let stroke = null;
-const place = (event) => {
-  const box = ink.getBoundingClientRect();
-  return [within((event.clientX - box.left) / box.width, 0, 1), within((event.clientY - box.top) / box.height, 0, 1)];
-};
-ink.addEventListener("pointerdown", (event) => {
-  if (!tool || !current || event.button) return;
-  event.preventDefault();
-  if (draft.whole || (draft.frame !== null && !draft.drawing.length)) Object.assign(draft, { whole: false, frame: null, end: null });
-  begin();
-  if (draft.v !== current.v || frameNow() < draft.frame || frameNow() > (draft.end ?? draft.frame)) showVersion(draft.v, draft.frame);
-  ink.setPointerCapture(event.pointerId);
-  stroke = { type: tool, color, points: [place(event), place(event)] };
-  draft.drawing.push(stroke);
-  paint();
-});
-ink.addEventListener("pointermove", (event) => {
-  if (!stroke) return;
-  if (stroke.type !== "pen") stroke.points[1] = place(event);
-  else if (stroke.points.length < 4000) stroke.points.push(place(event));
-  paint();
-});
-const endStroke = () => {
-  if (!stroke) return;
-  const [first] = stroke.points;
-  if (!stroke.points.some(([x, y]) => Math.hypot(x - first[0], y - first[1]) > 0.004)) draft.drawing.pop();
-  stroke = null;
-  drawTransport();
-  paint();
-  $("write")?.focus({ preventScroll: true });
-};
-ink.addEventListener("pointerup", endStroke);
-ink.addEventListener("pointercancel", endStroke);
-ink.addEventListener("click", () => !tool && current && togglePlay());
-
-function choose(name) {
-  tool = tool === name ? null : name;
-  if (tool) video.pause();
-  drawTransport();
-}
+$("screen").addEventListener("click", () => comments.tool === "cursor" && current && !document.body.classList.contains("cinema") && togglePlay());
 
 /* The screen */
 const stored = (name, fallback) => read(`narro.${name}`, fallback);
@@ -534,11 +421,34 @@ function insertPage(page, layers) {
 
 /* ---- home: folders, then videos and posters, as folio lists its decks */
 let query = "";
-let sort = stored("sort", "edited");
+const SORTS = { edited: "Last edited", opened: "Last opened", created: "Date created", name: "Name" };
+const kept = stored("order", null);
+let sort = SORTS[kept?.by] ? kept : { by: "edited", reverse: false };
+function setSort(next) {
+  sort = next;
+  keep("narro.order", next);
+  drawHome();
+}
+const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+const stamp = (each) => ({ edited: each.changed, opened: read("narro.opened", {})[each.slug], created: each.created })[sort.by] ?? "";
+/* Folders and videos rank alike: by name, or by date with what has none at the end; a folder is as new as the newest in it. */
+function ranked(items, nameOf, stampOf) {
+  if (sort.by === "name") return items.toSorted((a, b) => collator.compare(nameOf(a), nameOf(b)) * (sort.reverse ? -1 : 1));
+  const byDate = (a, b) => (!a || !b ? (a ? -1 : b ? 1 : 0) : sort.reverse ? a.localeCompare(b) : b.localeCompare(a));
+  return items.toSorted((a, b) => byDate(stampOf(a), stampOf(b)) || collator.compare(nameOf(a), nameOf(b)));
+}
+function sortMenu(anchor) {
+  const orders = sort.by === "name" ? ["A to Z", "Z to A"] : ["Newest first", "Oldest first"];
+  openMenu(anchor, [
+    ...Object.entries(SORTS).map(([by, label]) => ({ label, on: by === sort.by, pick: () => by !== sort.by && setSort({ by, reverse: false }) })),
+    ...orders.map((label, index) => ({ label, on: sort.reverse === Boolean(index), divide: !index, pick: () => setSort({ ...sort, reverse: Boolean(index) }) })),
+  ]);
+}
 const folderNow = () => new URLSearchParams(location.search).get("folder");
 function goFolder(name) {
   query = "";
-  history.pushState(null, "", api(name ? `?folder=${encodeURIComponent(name)}` : ""));
+  onward(name ? `?folder=${encodeURIComponent(name)}` : "");
+  drawTop();
   drawHome();
 }
 const changedAt = (when) => (when ? new Date(when).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : "");
@@ -600,12 +510,11 @@ function drawHome() {
   const rows = () => {
     const asked = query.trim().toLowerCase();
     const shown = videos.filter((each) => each.title.toLowerCase().includes(asked) && (folder ? each.folder === folder : asked || !each.folder));
-    if (sort === "name") shown.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }));
-    const names = folder ? [] : library.folders.filter((name) => name.toLowerCase().includes(asked));
+    const names = folder ? [] : ranked(library.folders.filter((name) => name.toLowerCase().includes(asked)), (name) => name, (name) => videos.filter((each) => each.folder === name).map(stamp).reduce((newest, each) => (each > newest ? each : newest), ""));
     const none = asked ? `Nothing matches ${query.trim()}.` : folder ? "This folder is empty." : "No videos yet. New makes one.";
-    list.replaceChildren(el("div", { class: "heads" }, el("span", {}, "Name"), el("span"), el("span", {}, "Date modified"), el("span", {}, "Length")), ...names.map(folderRow), ...shown.map(videoRow), names.length || shown.length ? "" : el("div", { class: "none" }, none));
+    list.replaceChildren(el("div", { class: "heads" }, el("span", {}, "Name"), el("span"), el("span", {}, "Date modified"), el("span", {}, "Length")), ...names.map(folderRow), ...ranked(shown, (each) => each.title, stamp).map(videoRow), names.length || shown.length ? "" : el("div", { class: "none" }, none));
   };
-  const sorts = el("div", { class: "choices", role: "group", "aria-label": "Sort" }, ...Object.entries({ edited: "Edited", name: "Name" }).map(([value, label]) => el("button", { type: "button", "aria-pressed": value === sort, onclick: () => { sort = value; keep("narro.sort", value); drawHome(); } }, label)));
+  const sorts = iconButton("sort", `Sort: ${SORTS[sort.by]}`, (event) => sortMenu(event.currentTarget), { "data-tip": "Sort" });
   rows();
   const typed = document.activeElement?.closest?.("#home") && document.activeElement.type === "search";
   $("home").replaceChildren(el("div", { class: "home" },
@@ -682,6 +591,7 @@ function setMode(next, drawn = true) {
     pause();
     drawPictures();
   }
+  comments.over($(mode === "edit" ? "board" : "screen"));
   setTab(mode === "edit" ? tab : "notes", false);
   if (drawn) draw();
 }
@@ -706,8 +616,6 @@ document.addEventListener("tab", (event) => {
 function askClaude() {
   setPane("panel", true);
   setTab("notes");
-  drawComposer();
-  $("write").focus();
 }
 
 const MODES = {
@@ -765,6 +673,16 @@ function setTheme(next) {
 }
 darkNow.addEventListener("change", () => setTheme(theme()));
 const themeButton = () => iconButton(THEMES[theme()].icon, "Theme", (event) => openMenu(event.currentTarget, Object.entries(THEMES).map(([name, each]) => ({ label: each.label, on: name === theme(), pick: () => setTheme(name) }))));
+
+/* ---- back and forward, as folio's row begins. Each page knows its place in the history, so a button with nowhere to go rests. */
+const wayAt = () => history.state?.at ?? 0;
+const wayEnd = () => Math.max(wayAt(), Number(sessionStorage.getItem("narro.way") ?? 0));
+function onward(path) {
+  const at = wayAt() + 1;
+  history.pushState({ at }, "", api(path));
+  sessionStorage.setItem("narro.way", at);
+}
+const wayButtons = () => [iconButton("go-back", "Back", () => history.back(), { disabled: wayAt() === 0 }), iconButton("go-on", "Forward", () => history.forward(), { disabled: wayAt() >= wayEnd() })];
 
 /* The words an agent needs to find this place: the video, the moment and the scene. */
 async function copyPlace() {
@@ -861,10 +779,13 @@ for (const name of ["scene", "stage"]) $(name).addEventListener("click", (event)
 
 /* What the row has no room for in a narrow window. */
 function folded() {
-  const rows = [{ label: "Copy video and moment", pick: copyPlace }];
+  const rows = [{ label: "All videos", pick: () => go("") }, { label: "Copy video and moment", pick: copyPlace }];
+  if (rendering === null) rows.push({ label: "Export", pick: exportNow });
+  rows.push({ label: waiting() ? `Comments, ${waiting()} answered` : "Comments", pick: askClaude });
+  rows.push({ label: `Theme: ${THEMES[theme()].label}`, pick: () => setTheme({ light: "dark", dark: "system", system: "light" }[theme()]) });
   if (isPoster()) rows.push({ label: "Show full screen", pick: () => cinema() });
   if (desk.film && !isPoster() && stale() && rendering === null) rows.push({ label: "Render a version", pick: startRender });
-  if (mode === "edit") rows.push({ label: "Add HTML", pick: addHtml }, { label: "Room the apps leave free", on: document.body.dataset.guides === "on", pick: toggleGuides }, { label: "Snap", on: desk.snapping, pick: toggleSnap });
+  if (mode === "edit") rows.push({ label: "Redo", pick: redo }, { label: "Room the apps leave free", on: document.body.dataset.guides === "on", pick: toggleGuides }, { label: "Snap", on: desk.snapping, pick: toggleSnap });
   return rows;
 }
 
@@ -872,7 +793,9 @@ function drawTop() {
   document.body.classList.toggle("at-home", !slug);
   $("home").hidden = Boolean(slug);
   if (!slug) {
-    for (const name of ["left-tools", "tools", "right-tools"]) $(name).replaceChildren();
+    $("left-tools").replaceChildren(...wayButtons());
+    for (const name of ["tools", "right-tools"]) $(name).replaceChildren();
+    if (comments.tool !== "cursor") comments.setTool("cursor");
     $("strip").hidden = true;
     document.body.classList.remove("strip");
     return;
@@ -883,14 +806,18 @@ function drawTop() {
   const panel = paneOpen("panel");
   const review = mode === "review";
   const both = desk.film && versions.length;
-  $("left-tools").replaceChildren(
-    iconButton("home", "All videos", () => go("")),
+  $("left-tools").replaceChildren(...wayButtons(),
+    narrow.matches ? "" : iconButton("home", "All videos", () => go("")),
     iconButton("left", rail ? "Hide the scenes" : "Show the scenes", () => setPane("rail", !rail), { "aria-expanded": rail, "data-pane": "" }),
     iconButton(MODES[mode].icon, `Mode: ${MODES[mode].label}`, (event) => openMenu(event.currentTarget, Object.entries(MODES).map(([name, each]) => ({ label: each.label, about: each.about, on: name === mode, pick: () => setMode(name) }))), { disabled: !both }),
     narrow.matches ? "" : iconButton("copy", "Copy video and moment", copyPlace));
   if (review) {
-    $("tools").replaceChildren(...(current ? [
-      word(`Version ${current.v}`, (event) => openMenu(event.currentTarget, versions.toReversed().map((each) => ({ label: `Version ${each.v}`, about: each.summary, on: each.v === current.v, pick: () => { showVersion(each.v); draw(); } }))), { menu: true }),
+    const hair = () => el("i", { class: "hair" });
+    const [select, ...marks] = comments.toolButtons(["cursor", "region", "pen", "box", "arrow"]);
+    const [eraser] = comments.toolButtons(["eraser"]);
+    $("tools").replaceChildren(...(current ? [select, hair(), ...marks, hair(),
+      iconButton("undo", "Undo the last mark", comments.undoMark, { disabled: !comments.draft?.marks.length && !comments.draft?.region, "data-tool-button": "" }), eraser, hair(),
+      word(narrow.matches ? `v${current.v}` : `Version ${current.v}`, (event) => openMenu(event.currentTarget, versions.toReversed().map((each) => ({ label: `Version ${each.v}`, about: each.summary, on: each.v === current.v, pick: () => { showVersion(each.v); draw(); } }))), { menu: true }),
       word(approved ? "Approved" : "Approve", () => act({ kind: "approve", v: approved ? null : current.v }), { icon: approved ? "check" : undefined }),
     ] : []));
   } else {
@@ -901,10 +828,11 @@ function drawTop() {
     recording ? el("button", { type: "button", class: "chip live", onclick: stopRecording }, recording.stopping ? "Finishing…" : `Stop recording ${clock(Math.floor((Date.now() - recording.since) / 1000), 1).slice(0, -3)}`) : "",
     desk.film && !isPoster() && !narrow.matches ? iconButton("film", "Render a version", startRender, { disabled: !stale() || rendering !== null }) : "",
     isPoster() && !narrow.matches ? iconButton("expand", "Show full screen (F)", () => cinema()) : "",
-    iconButton("download", "Export", exportNow, { disabled: rendering !== null || !(desk.film || current), id: "export" }),
-    iconButton("inbox", "Ask Claude", askClaude, { class: `icon ${waiting() ? "dot" : ""}` }),
-    themeButton(),
-    narrow.matches ? iconButton("more", "More", (event) => openMenu(event.currentTarget, folded()), { id: "more" }) : "",
+    ...(narrow.matches ? [iconButton("more", "More", (event) => openMenu(event.currentTarget, folded()), { id: "export", class: `icon ${waiting() ? "dot" : ""}` })] : [
+      iconButton("download", "Export", exportNow, { disabled: rendering !== null || !(desk.film || current), id: "export" }),
+      iconButton("inbox", "Comments", askClaude, { class: `icon ${waiting() ? "dot" : ""}` }),
+      themeButton(),
+    ]),
     iconButton("right", panel ? "Hide the panel" : "Show the panel", () => setPane("panel", !panel), { "aria-expanded": panel, "data-pane": "" }));
 }
 
@@ -921,11 +849,7 @@ function drawTransport() {
     state?.versions.length > 1 ? iconButton("swap", current.v === state.versions.at(-1).v ? "See the version before (C)" : "See the newest version (C)", compare) : "",
     el("div", { class: "time", id: "time" }),
     el("div", { class: "space" }),
-    draft.drawing.length ? iconButton("undo", "Undo the last stroke", () => { draft.drawing.pop(); drawTransport(); paint(); }) : "",
-    ...(tool ? Object.entries(COLORS).map(([value, name]) => el("button", { type: "button", class: "dot-colour", style: `--pen:${value}`, "aria-label": name, "aria-pressed": value === color, onclick: () => { color = value; drawTransport(); } }, el("i"))) : []),
-    ...Object.entries(TOOLS).map(([name, label]) => iconButton(name, label, () => choose(name), { "aria-pressed": tool === name, ...off })),
   );
-  ink.classList.toggle("drawing", Boolean(tool));
   drawTime();
 }
 
@@ -939,15 +863,15 @@ function drawTime() {
   bar.setAttribute("aria-valuemax", current.frames - 1);
   bar.setAttribute("aria-valuenow", frame);
   bar.setAttribute("aria-valuetext", clock(frame, current.fps));
-  const ranged = draft.end !== null && draft.v === current.v;
+  const ranged = Boolean(range?.end) && range.v === current.v;
   $("range").hidden = !ranged;
   if (ranged) {
-    $("range").style.left = `${(draft.frame / current.frames) * 100}%`;
-    $("range").style.width = `${((draft.end - draft.frame) / current.frames) * 100}%`;
+    $("range").style.left = `${(range.frame / current.frames) * 100}%`;
+    $("range").style.width = `${((range.end - range.frame) / current.frames) * 100}%`;
   }
   const seconds = frame / current.fps;
   current.scenes.forEach((scene, index) => $("scenes").children[index]?.classList.toggle("now", seconds >= scene.start && seconds < scene.start + scene.duration));
-  paint();
+  comments.draw();
 }
 
 function drawTimeline() {
@@ -962,56 +886,48 @@ function drawTimeline() {
   }));
 }
 
+/* A reply Claude wrote since the card was last open rings a bell on it. */
+const seenKey = () => `narro.seen.${slug}`;
+const fromAgent = (note) => note.replies.filter((reply) => reply.by === "agent").length + (note.by === "agent" ? 1 : 0);
+function sawReplies(note) {
+  keep(seenKey(), { ...read(seenKey(), {}), [note.id]: fromAgent(note) });
+}
+const unread = (note) => note.id !== selected && note.status !== "done" && fromAgent(note) > (read(seenKey(), {})[note.id] ?? 0);
+
 function card(note) {
   const version = versionOf(note.v);
-  const where = note.frame === null ? "Whole video" : clock(note.frame, version.fps) + (note.end ? ` – ${clock(note.end, version.fps)}` : "");
-  const status = note.status === "fixed" ? (note.fixed_in && note.v ? `Fixed in version ${note.fixed_in}` : "Fixed") : note.status === "done" ? "Done" : note.sent ? "" : "Not sent";
+  const where = note.frame === null ? "Whole video" : isPoster() && !note.v ? `Page ${Math.floor(note.frame / version.fps) + 1}` : clock(note.frame, version.fps) + (note.end ? ` – ${clock(note.end, version.fps)}` : "");
+  const status = note.status === "fixed" ? (note.fixed_in && note.v ? `Fixed in version ${note.fixed_in}` : "Fixed") : note.status === "done" ? "Done" : "";
   const stop = (action) => (event) => { event.stopPropagation(); action(); };
   const on = note.id === selected;
   const before = current?.v === note.v;
   const acts = [];
-  if (on) {
-    if (note.status === "fixed" && note.frame !== null && note.v) {
-      acts.push(word(before ? "See the fix" : "See before", stop(() => {
-        const target = before ? state.versions.find((each) => each.v === note.fixed_in) : version;
-        showVersion(target.v, Math.round((note.frame / version.fps) * target.fps));
-        draw();
-      })));
-    }
-    if (note.status !== "done") acts.push(word("Done", stop(() => act({ kind: "status", note: note.id, status: "done" }))));
-    else acts.push(word("Reopen", stop(() => act({ kind: "status", note: note.id, status: "open" }))));
-    if (note.by === "person" && !note.replies.length) acts.push(word("Delete", stop(() => act({ kind: "delete", note: note.id })), { kind: "quiet" }));
+  if (on && note.status === "fixed" && note.frame !== null && note.v) {
+    acts.push(word(before ? "See the fix" : "See before", stop(() => {
+      const target = before ? state.versions.find((each) => each.v === note.fixed_in) : version;
+      showVersion(target.v, Math.round((note.frame / version.fps) * target.fps));
+      draw();
+    })));
   }
-  const bubble = (by, text) => el("div", { class: `say ${by === "agent" ? "theirs" : "mine"}` }, text);
-  return el("article", { class: `card ${note.status} ${on ? "on" : ""}`, tabindex: 0, onclick: () => !getSelection().toString() && open(note), onkeydown: (event) => event.key === "Enter" && event.target === event.currentTarget && open(note) },
+  if (on && note.status === "done") acts.push(word("Reopen", stop(() => act({ kind: "status", note: note.id, status: "open" }))));
+  if (on && note.by === "person" && !note.replies.length) acts.push(word("Delete", stop(() => act({ kind: "delete", note: note.id })), { kind: "quiet" }));
+  const bubble = (by, text, files) => [text ? el("div", { class: `say ${by === "agent" ? "theirs" : "mine"}` }, text) : null, files?.length ? el("div", { class: by === "agent" ? "theirs-files" : "mine-files" }, comments.pictures(files)) : null];
+  return el("article", { class: `card ${note.status} ${on ? "on" : ""}`, tabindex: 0, onclick: (event) => !getSelection().toString() && !event.target.closest(".input-bar, .files") && open(note), onkeydown: (event) => event.key === "Enter" && event.target === event.currentTarget && open(note) },
+    unread(note) ? el("span", { class: "corner bell", "aria-label": "New reply" }, icon("bell", 14)) : null,
+    note.status === "done" ? null : iconButton("check", "Resolve", stop(() => { if (on) selected = null; act({ kind: "status", note: note.id, status: "done" }); }), { class: "icon corner resolve", "data-tip": undefined }),
     el("div", { class: "about" }, el("span", {}, where), note.layer ? el("span", {}, note.layer) : null, el("span", { class: "space" }), el("span", {}, status)),
-    bubble(note.by, note.text),
-    ...note.replies.map((reply) => bubble(reply.by, reply.text)),
-    on ? replyBox(note) : null,
-    acts.length ? el("div", { class: "acts" }, ...acts) : null);
+    ...bubble(note.by, note.text, note.files),
+    ...note.replies.flatMap((reply) => bubble(reply.by, reply.text, reply.files)),
+    acts.length ? el("div", { class: "acts" }, ...acts) : null,
+    on && note.status !== "done" ? comments.inputBar(answer, { name: "reply", label: "Reply", placeholder: "Message Claude", verb: "Send", done: () => sendReply(note) }) : null);
 }
-
-/* One field with its verb inside it: Enter does it, Shift+Enter starts a line. */
-function inputBar(field, verb, done) {
-  field.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") field.blur();
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-    event.preventDefault();
-    done();
-  });
-  return el("div", { class: "input-bar" }, field, word(verb, done));
-}
-
-function replyBox(note) {
-  const save = () => {
-    const text = replyText.trim();
-    if (!text) return;
-    replyText = "";
-    act({ kind: "reply", id: id(), note: note.id, text });
-  };
-  const field = el("textarea", { id: "reply", rows: 1, placeholder: "Message Claude", "aria-label": "Reply", oninput: (event) => (replyText = event.target.value) });
-  field.value = replyText;
-  return el("div", { onclick: (event) => event.stopPropagation() }, inputBar(field, "Reply", save));
+function sendReply(note) {
+  const text = answer.text.trim();
+  if (!text && !answer.files.length) return;
+  const files = [...answer.files];
+  Object.assign(answer, { text: "", files: [] });
+  act({ kind: "reply", id: id(), note: note.id, text, files: files.map((file) => file.file), pictures: files });
+  act({ kind: "send" });
 }
 
 function drawNotes() {
@@ -1022,7 +938,8 @@ function drawNotes() {
   const time = (note) => (note.frame === null ? -1 : note.frame / versionOf(note.v).fps);
   const notes = [...(state?.notes ?? [])].sort((a, b) => rank[a.status] - rank[b.status] || time(a) - time(b));
   list.replaceChildren(
-    editing() ? (notes.length ? "" : el("div", { class: "empty" }, "Ask for anything here. A note keeps the moment and the layer you are on.")) : current ? el("div", { class: "version" }, el("b", {}, `Version ${current.v}. `), current.summary) : el("div", { class: "empty" }, state ? "Not rendered yet." : ""),
+    editing() || !current ? "" : el("div", { class: "version" }, el("b", {}, `Version ${current.v}. `), current.summary),
+    notes.length ? "" : el("div", { class: "empty" }, "Choose Region (R), point at the picture and type. Claude gets the place, the moment and your words."),
     ...notes.map(card));
   list.scrollTop = top;
   if (typing) {
@@ -1031,31 +948,20 @@ function drawNotes() {
   }
 }
 
+/* A new comment on the whole video; while one is open, its own bar is the only one. */
 function drawComposer() {
   const holder = $("composer");
-  if (!current && !editing()) return holder.replaceChildren();
-  let field = $("write");
-  if (!field) {
-    field = el("textarea", { id: "write", rows: 1, placeholder: "What should change?", "aria-label": "What should change?", onfocus: begin, oninput: (event) => { draft.text = event.target.value; begin(); } });
-    holder.replaceChildren(el("div", { id: "where" }), inputBar(field, "Add note", saveNote), el("div", { id: "sender" }));
-  }
-  if (field.value !== draft.text) field.value = draft.text;
-  const { fps } = versionOf(draft.v ?? (editing() ? 0 : current.v));
-  const pinned = draft.frame !== null && !draft.whole;
-  const where = draft.whole ? "Whole video" : pinned ? clock(draft.frame, fps) + (draft.end ? ` – ${clock(draft.end, fps)}` : "") : null;
-  $("where").hidden = !where;
-  $("where").replaceChildren(...(where ? [
-    el("span", { class: "chip" }, isPoster() && !draft.whole ? `Page ${Math.floor(desk.now) + 1}` : where),
-    draft.layer ? el("span", { class: "chip" }, draft.layer) : "",
-    pinned && !isPoster() ? word("Until here", () => markRange("end"), { kind: "quiet" }) : "",
-    draft.whole ? "" : word("Whole video", () => { draft.whole = true; drawComposer(); field.focus(); }, { kind: "quiet" }),
-    iconButton("x", draft.whole ? "Pin to a moment instead" : "Unpin from this moment", clearDraft, { "data-tip": undefined }),
-  ] : []));
-  const unsent = state.notes.some((note) => !note.sent);
-  $("sender").replaceChildren(unsent ? word("Send to Claude", () => {
-    act({ kind: "send" });
-    toast(listening ? "Sent. Claude is reading your notes." : "Saved. Claude is not listening now, so ask in the chat to read them.");
-  }, { kind: "solid" }) : "");
+  const shown = (current || editing()) && !state?.notes.some((note) => note.id === selected);
+  if (!shown) return holder.replaceChildren();
+  if (holder.firstChild) return;
+  holder.replaceChildren(comments.inputBar(fresh, { name: "write", label: "New comment on the whole video", placeholder: "New comment on the whole video", verb: "Send", done: () => {
+    const text = fresh.text.trim();
+    if (!text && !fresh.files.length) return;
+    const files = [...fresh.files];
+    Object.assign(fresh, { text: "", files: [] });
+    holder.replaceChildren();
+    sendNote({ kind: "note", id: id(), v: editing() ? 0 : current.v, frame: null, end: null, text, region: null, point: null, layer: null, drawing: [], place: "", files: files.map((file) => file.file), pictures: files });
+  } }));
 }
 
 function draw() {
@@ -1113,26 +1019,25 @@ video.addEventListener("ended", () => looping && video.play());
 function tick() {
   if (video.paused) return;
   const note = state.notes.find((each) => each.id === selected && each.v === current.v && each.end);
-  const range = draft.end && draft.v === current.v ? draft : note;
-  if (looping && range && (frameNow() >= range.end || frameNow() < range.frame)) seekFrame(range.frame);
+  const stretch = range?.end && range.v === current.v ? range : note;
+  if (looping && stretch && (frameNow() >= stretch.end || frameNow() < stretch.frame)) seekFrame(stretch.frame);
   drawTime();
   requestAnimationFrame(tick);
 }
-new ResizeObserver(paint).observe(ink);
+new ResizeObserver(() => requestAnimationFrame(comments.draw)).observe($("screen"));
+new ResizeObserver(() => requestAnimationFrame(comments.draw)).observe($("board"));
 new ResizeObserver(() => requestAnimationFrame(drawPictures)).observe($("strip-pictures"));
 
 addEventListener("keydown", (event) => {
   document.documentElement.dataset.input = "keyboard";
   if (event.key === "Escape" && inCinema()) return cinema(false);
-  if (event.key === "Escape") {
-    $("menu").hidden = true;
-    if (tool) choose(tool);
-  }
+  if (event.key === "Escape" && !$("menu").hidden) return shutSheet();
   if ($("dialog").open || event.target.closest?.("textarea, input")) return;
   if (event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey && !event.altKey) {
     event.preventDefault();
     return cinema();
   }
+  if (slug && comments.toolKey(event)) return event.preventDefault();
   if (editing()) return editKeys(event);
   if (event.metaKey || event.ctrlKey || event.altKey || !current) return;
   if (event.key === " " && event.target.closest?.("button")) return;
@@ -1238,19 +1143,20 @@ function listen() {
 }
 
 function go(next) {
-  history.pushState(null, "", api(next ? `v/${next}` : ""));
+  onward(next ? `v/${next}` : "");
   enter();
 }
 
 async function enter() {
+  const now = location.pathname.match(/\/v\/([a-z0-9-]+)$/)?.[1];
+  if (now) keep("narro.opened", { ...read("narro.opened", {}), [now]: new Date().toISOString() });
   slug = location.pathname.match(/\/v\/([a-z0-9-]+)$/)?.[1] ?? null;
   video.pause();
   video.removeAttribute("src");
   $("hold").hidden = true;
   server = state = current = selected = rendering = wanted = null;
-  draft = emptyDraft();
-  tool = null;
-  replyText = "";
+  range = null;
+  for (const each of [answer, fresh]) Object.assign(each, { text: "", files: [] });
   pause();
   hush();
   enterFilm(slug);
@@ -1258,6 +1164,7 @@ async function enter() {
   if (!slug) {
     document.title = "narro";
     drawTop();
+    drawHome();
     return loadVideos();
   }
   draw();
@@ -1278,16 +1185,33 @@ onChange((what) => {
     railSoon();
   }
   if (what === "picked" && editing()) {
-    if (draft.v === 0 && !draft.text) draft.layer = desk.picked[0] ?? null;
     if (tab === "music" && desk.picked.length) setTab("design");
   }
 });
-onChange((what) => what === "time" && markScene());
+onChange((what) => {
+  if (what !== "time") return;
+  markScene();
+  comments.draw();
+});
 onChange((what) => what === "cinema" && cinema());
 onChange((what) => what?.record && (recording ? stopRecording() : chooseRecording(what.record)));
 new ResizeObserver(() => requestAnimationFrame(drawRail)).observe($("rail"));
 for (const name of ["rail", "panel"]) document.body.classList.toggle(`no-${name}`, !paneOpen(name));
-if (window.__TAURI_INTERNALS__) document.documentElement.dataset.app = "mac";
+if (shell) document.documentElement.dataset.app = "mac";
+/* In full screen the traffic lights are away, so the row begins at the edge. */
+const placeLights = () => shell && shell.invoke("plugin:window|is_fullscreen", { label: "main" }).then((full) => document.documentElement.toggleAttribute("data-full", full)).catch(() => {});
+addEventListener("resize", placeLights);
+placeLights();
+comments.setup({
+  slug: () => slug,
+  frame: frameBox,
+  moment: momentNow,
+  boxes: () => (mode === "review" ? [] : boxesNow()),
+  open: openNow,
+  stop: () => (mode === "review" ? video.pause() : pause()),
+  send: sendNote,
+  drawn: drawTop,
+});
 document.documentElement.dataset.theme = theme() === "dark" || (theme() === "system" && darkNow.matches) ? "dark" : "light";
 document.body.dataset.guides = "off";
 document.body.dataset.mode = mode;

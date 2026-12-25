@@ -1,5 +1,6 @@
 /* The picture being worked on: played with its sound, and changed by hand on the frame. */
-import { $, api, el, iconButton, toast, within } from "./ui.js";
+import { $, api, el, iconButton, openMenu, toast, within } from "./ui.js";
+import { setTool, toolButtons, undoMark, writing } from "./comment.js";
 import { canRedo, canUndo, change, desk, freeId, gesture, isPoster, layerOf, onChange, pick, pickedLayers, redo, settle, short, tell, toFrame, undo, upload, valued } from "./film.js";
 
 const PULL = 7;
@@ -179,6 +180,22 @@ const turned = (x, y, degrees) => {
   const angle = (degrees * Math.PI) / 180;
   return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)];
 };
+
+/* The layers seen now, from the top, as boxes from 0 to 1 of the frame, for a comment to say where it is. */
+export function boxesNow() {
+  if (!desk.film || !stage) return [];
+  const { width, height } = desk.film;
+  const found = [];
+  for (const layer of desk.film.layers) {
+    const box = seenAt(layer) && boxOf(layer);
+    if (!box) continue;
+    const spots = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([across, down]) => corner(box, across, down));
+    const left = Math.min(...spots.map(([x]) => x));
+    const top = Math.min(...spots.map(([, y]) => y));
+    found.push({ id: layer.id, box: [left / width, top / height, (Math.max(...spots.map(([x]) => x)) - left) / width, (Math.max(...spots.map(([, y]) => y)) - top) / height] });
+  }
+  return found;
+}
 
 /* A layer's box on the frame now: middle, size and turn. */
 export function boxOf(layer) {
@@ -789,26 +806,35 @@ export function addKeys(layer, names) {
   change([{ do: "layer", id: layer.id, set }]);
 }
 
+/* folio's order: choose and comment, take back, then make. */
 export function drawTools() {
-  const guidesOn = document.body.dataset.guides === "on";
   const hair = () => el("i", { class: "hair" });
-  $("tools").replaceChildren(
-    iconButton("text", "Text (T)", addText),
-    iconButton("box", "Box", () => addShape("rect")),
-    iconButton("circle", "Circle", () => addShape("ellipse")),
-    iconButton("image", isPoster() ? "Picture" : "Picture, video or sound", choose),
-    isPoster() ? "" : iconButton("captions", "Captions", addCaptions),
-    innerWidth < 900 ? "" : iconButton("code", "HTML", addHtml),
-    iconButton("cursor", "Cursor", addCursor),
-    isPoster() ? "" : iconButton("screen", "Record a window or the screen", (event) => tell({ record: event.currentTarget })),
-    hair(),
-    iconButton("undo", "Undo (⌘Z)", undo, { disabled: !canUndo() }),
-    iconButton("redo", "Redo (⇧⌘Z)", redo, { disabled: !canRedo() }),
-    ...(innerWidth < 900 ? [] : [
-      hair(),
+  const guidesOn = document.body.dataset.guides === "on";
+  const wide = innerWidth >= 900;
+  const [select, ...marks] = toolButtons(["cursor", "region", "pen", "box", "arrow"]);
+  const [eraser] = toolButtons(["eraser"]);
+  $("tools").replaceChildren(select, hair(), ...marks, hair(),
+    iconButton("undo", "Undo (⌘Z)", () => undoMark() || undo(), { disabled: !canUndo() && !writing(), "data-tool-button": "" }),
+    wide ? iconButton("redo", "Redo (⇧⌘Z)", redo, { disabled: !canRedo() }) : "",
+    eraser, hair(),
+    iconButton("shapes", "Add a shape, picture, captions, cursor or recording", (event) => openAdds(event.currentTarget)),
+    iconButton("text", "Text (T)", () => { setTool("cursor"); addText(); }),
+    ...(wide ? [hair(),
       iconButton("frame", "Room the apps leave free", toggleGuides, { "aria-pressed": guidesOn }),
-      iconButton("magnet", "Snap", toggleSnap, { "aria-pressed": desk.snapping }),
-    ]));
+      iconButton("magnet", "Snap", toggleSnap, { "aria-pressed": desk.snapping })] : []));
+}
+function openAdds(anchor) {
+  const poster = isPoster();
+  const rows = [
+    { label: "Box", pick: () => addShape("rect") },
+    { label: "Circle", pick: () => addShape("ellipse") },
+    { label: poster ? "Picture" : "Picture, video or sound", pick: choose },
+    ...(poster ? [] : [{ label: "Captions", pick: addCaptions }]),
+    { label: "HTML", pick: addHtml },
+    { label: "Cursor", pick: addCursor },
+    ...(poster ? [] : [{ label: "Record a window or the screen", pick: () => tell({ record: anchor }) }]),
+  ];
+  openMenu(anchor, rows.map((row) => ({ ...row, pick: () => { setTool("cursor"); row.pick(); } })));
 }
 export function toggleGuides() {
   document.body.dataset.guides = document.body.dataset.guides === "on" ? "off" : "on";

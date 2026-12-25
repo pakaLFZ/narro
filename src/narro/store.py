@@ -22,6 +22,8 @@ COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 SHAPES = {"pen", "box", "arrow"}
 STATUSES = {"open", "fixed", "done"}
 MAX_TEXT = 5000
+MAX_ATTACHMENT = 25_000_000
+ATTACHED = re.compile(r"^[0-9a-f]{8}-[A-Za-z0-9_-]+(\.[a-z0-9.]+)?$")
 MAX_POINTS = 4000
 MAX_SHAPES = 50
 
@@ -91,6 +93,20 @@ def clean_drawing(shapes) -> list:
             "points": kept,
         })
     return cleaned
+
+
+def clean_place(values, count: int, name: str):
+    """A box or a point on the frame, each number from 0 to 1; None when there is none."""
+    if values is None:
+        return None
+    if not isinstance(values, list) or len(values) != count:
+        raise Refused(f"A comment's {name} is {count} numbers from 0 to 1.")
+    kept = []
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not -1 <= value <= 2:
+            raise Refused(f"A comment's {name} is {count} numbers from 0 to 1.")
+        kept.append(round(float(value), 5))
+    return kept
 
 
 class Studio:
@@ -370,7 +386,8 @@ class Studio:
                 "slug": slug,
                 "title": video["title"],
                 "folder": video.get("folder"),
-                "changed": versions[-1]["created"] if versions else video["created"],
+                "changed": self.changed(slug, versions, video),
+                "created": video["created"],
                 "ready": bool(versions),
                 "kind": film["kind"] if film else "page",
                 "film": film,
@@ -381,6 +398,15 @@ class Studio:
             })
         found.sort(key=lambda video: video["changed"], reverse=True)
         return found
+
+    def changed(self, slug: str, versions: list, video: dict) -> str:
+        """When anything of the video last changed: a render, the film, or its music."""
+        latest = versions[-1]["created"] if versions else video["created"]
+        for name in ("film.json", "music.json"):
+            path = self.folder(slug) / "script" / name
+            if path.exists():
+                latest = max(latest, datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="microseconds"))
+        return latest
 
     def film_or_none(self, slug: str):
         """The film for the list's picture of it; None while it has a mistake."""
@@ -398,6 +424,41 @@ class Studio:
             raise Refused(f"{len(matches)} notes start with {note_id}. `narro notes` prints each note's id.")
         return matches[0]
 
+    def keep_attachment(self, slug: str, name: str, body: bytes) -> dict:
+        """A file attached to a comment, under a name nothing else has."""
+        if not body or len(body) > MAX_ATTACHMENT:
+            raise Refused("A file may be at most 25 MB.")
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(name).stem).strip("-_")[:60] or "file"
+        suffix = re.sub(r"[^a-z0-9.]", "", Path(name).suffix.lower())[:12]
+        folder = self.folder(slug) / "attached"
+        folder.mkdir(exist_ok=True)
+        path = folder / f"{uuid.uuid4().hex[:8]}-{stem}{suffix}"
+        path.write_bytes(body)
+        return {
+            "file": path.name,
+            "name": name[:120],
+            "bytes": len(body),
+            "image": suffix in {".png", ".jpg", ".jpeg", ".gif", ".webp"},
+        }
+
+    def attachment(self, slug: str, name: str) -> Path:
+        path = self.folder(slug) / "attached" / name
+        if not ATTACHED.match(name) or not path.exists():
+            raise Refused("That file is not attached here.")
+        return path
+
+    def attached(self, slug: str, names) -> list:
+        kept = []
+        for name in names or []:
+            path = self.attachment(slug, str(name))
+            kept.append({
+                "file": path.name,
+                "name": path.name[9:],
+                "bytes": path.stat().st_size,
+                "image": path.suffix in {".png", ".jpg", ".jpeg", ".gif", ".webp"},
+            })
+        return kept
+
     def add_note(self, talk: dict, slug: str, by: str, op: dict) -> None:
         note_id = clean_id(op.get("id"))
         for note in talk["notes"]:
@@ -408,13 +469,18 @@ class Studio:
         end = clean_frame(op.get("end"), version["frames"])
         if start is None or end is None or end <= start:
             end = None
+        files = self.attached(slug, op.get("files"))
         talk["notes"].append({
             "id": note_id,
             "by": by,
             "v": version["v"],
             "frame": start,
             "end": end,
-            "text": clean_text(op.get("text")),
+            "text": clean_text(op.get("text")) if op.get("text") or not files else "",
+            "files": files,
+            "region": clean_place(op.get("region"), 4, "region"),
+            "point": clean_place(op.get("point"), 2, "point"),
+            "place": str(op.get("place") or "")[:1200],
             "drawing": clean_drawing(op.get("drawing", [])) if start is not None else [],
             "layer": str(op["layer"])[:40] if op.get("layer") else None,
             "status": "open",
@@ -424,16 +490,18 @@ class Studio:
             "created": now(),
         })
 
-    def add_reply(self, talk: dict, by: str, op: dict) -> None:
+    def add_reply(self, talk: dict, slug: str, by: str, op: dict) -> None:
         reply_id = clean_id(op.get("id"))
         note = self.find_note(talk, clean_id(op.get("note")))
         for reply in note["replies"]:
             if reply["id"] == reply_id:
                 return
+        files = self.attached(slug, op.get("files"))
         note["replies"].append({
             "id": reply_id,
             "by": by,
-            "text": clean_text(op.get("text")),
+            "text": clean_text(op.get("text")) if op.get("text") or not files else "",
+            "files": files,
             "created": now(),
         })
         if by == "person":
@@ -448,7 +516,7 @@ class Studio:
             if kind == "note":
                 self.add_note(talk, slug, "person", op)
             elif kind == "reply":
-                self.add_reply(talk, "person", op)
+                self.add_reply(talk, slug, "person", op)
             elif kind == "status":
                 if op.get("status") not in {"open", "done"}:
                     raise Refused("A person sets a note to open or done.")

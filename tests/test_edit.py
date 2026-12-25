@@ -4,6 +4,7 @@ import os
 import re
 import time
 
+import pytest
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
@@ -45,6 +46,17 @@ def box_of(locator):
             return box
         locator.page.wait_for_timeout(50)
     raise AssertionError(f"{locator} is not on the page")
+
+
+def told_near(words, pattern, x, y):
+    """The place a comment names is where the pointer was, to one pixel of the screen (about four of the film's)."""
+    found = re.search(pattern + r" x (\d+), y (\d+)", words)
+    return bool(found) and abs(int(found[1]) - x) <= 4 and abs(int(found[2]) - y) <= 4
+
+
+def make(page, name):
+    page.get_by_role("button", name=re.compile("^Add a shape")).click()
+    page.get_by_role("menuitem", name=name, exact=True).click()
 
 
 def middle(locator):
@@ -123,7 +135,7 @@ def test_a_short_by_hand(desk, tmp_path):
 
         # Recording motion: a move at another moment becomes keyframes.
         page.keyboard.press("Escape")
-        page.get_by_role("button", name="Box", exact=True).click()
+        make(page, "Box")
         settled(page)
         assert layer_of(studio, slug, "box")["type"] == "shape"
         page.get_by_label(re.compile("^Record motion")).click()
@@ -213,14 +225,18 @@ def test_a_short_by_hand(desk, tmp_path):
         # A note on the film itself, before any render.
         agent = wait(slug)
         page.wait_for_timeout(500)
-        page.mouse.click(*on_frame(page, layer_of(studio, slug, "hook")["x"], layer_of(studio, slug, "hook")["y"]))
-        page.get_by_role("button", name="Ask Claude").click()
+        page.keyboard.press("Escape")
+        page.keyboard.press("r")
+        spot = on_frame(page, layer_of(studio, slug, "box")["x"], layer_of(studio, slug, "box")["y"])
+        page.mouse.move(*spot, steps=3)
         page.keyboard.type("Make this one bounce")
-        page.get_by_role("button", name="Add note").click()
-        page.get_by_role("button", name="Send to Claude").click()
+        page.keyboard.press("Enter")
         assert slug in agent.communicate(timeout=15)[0]
         told = narro("notes", slug)
-        assert "Make this one bounce" in told and "layer: " in told and "the film in the editor" in told
+        assert "Make this one bounce" in told and "layer: box" in told and "the film in the editor" in told
+        assert told_near(told, "pointed at", 504, 768) and "box (x 334 to 694, y 588 to 948)" in told
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Claude", exact=True).click()
         note = re.search(r"\[(\w+)\]", told)[1]
         narro("reply", slug, note, "It bounces now.", "--fixed")
         expect(page.locator(".card")).to_contain_text("It bounces now.")
@@ -256,7 +272,7 @@ def test_a_poster_by_hand(desk):
         page.wait_for_url("**/v/studio-night")
         page.wait_for_function("document.getElementById('film').contentDocument?.querySelector('[data-layer]')")
         settled(page)
-        page.get_by_role("button", name="Circle").click()
+        make(page, "Circle")
         settled(page)
         page.get_by_role("button", name="Page 1").click(button="right")
         page.get_by_role("menuitem", name="Duplicate").click()
@@ -455,7 +471,7 @@ def test_a_demo_by_hand(desk, tmp_path):
 
         # A cursor takes hold of any layer where its motion begins and lets go where it ends.
         page.keyboard.press("Escape")
-        page.get_by_role("button", name="Circle").click()
+        make(page, "Circle")
         page.get_by_label(re.compile("^Record motion")).click()
         page.keyboard.press("Escape")
         page.keyboard.press("Shift+ArrowLeft")
@@ -473,6 +489,139 @@ def test_a_demo_by_hand(desk, tmp_path):
         moved = [key for key in cursor["keys"]["x"] if held["t"] <= key["t"] <= held["until"]]
         assert [round(b["v"] - a["v"], 2) for a, b in zip(moved, moved[1:])] == [round(b["v"] - a["v"], 2) for a, b in zip(circle["keys"]["x"], circle["keys"]["x"][1:])]
         assert cursor["start"] + held["t"] == circle["start"] + circle["keys"]["x"][0]["t"]
+        browser.close()
+
+
+def test_the_row_starts_at_the_edge_in_full_screen(desk):
+    """The Mac window says whether it is full screen; a stand-in for it answers here."""
+    settings, studio, url, narro, wait = desk
+    with sync_playwright() as driver:
+        browser = open_browser(driver, settings)
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.add_init_script("window.isFull = false; window.__TAURI_INTERNALS__ = { invoke: async (name) => name.endsWith('is_fullscreen') ? window.isFull : null };")
+        page.goto(url)
+        back = page.get_by_role("button", name="Back", exact=True)
+        expect(back).to_be_visible()
+        page.wait_for_timeout(200)
+        beside_lights = box_of(back)["x"]
+        assert beside_lights > 70
+        page.evaluate("window.isFull = true")
+        page.set_viewport_size({"width": 1500, "height": 900})
+        page.wait_for_timeout(200)
+        assert box_of(back)["x"] == pytest.approx(8, abs=1)
+        page.evaluate("window.isFull = false")
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(200)
+        assert box_of(back)["x"] == beside_lights
+        browser.close()
+
+
+def test_comments_as_in_folio(desk, tmp_path):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    picture = tmp_path / "like this.png"
+    Image.new("RGB", (60, 40), "#34c759").save(picture)
+
+    def notes():
+        return studio.read_talk("clip")["notes"]
+
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        bar = page.locator("#comment-bar")
+        field = bar.get_by_role("textbox")
+
+        # With Region chosen the input is at the pointer and holds the caret; typing begins a comment on what is there.
+        blank = on_frame(page, 900, 1600)
+        page.mouse.move(*blank)
+        page.keyboard.press("r")
+        expect(bar).to_be_visible()
+        box = box_of(bar)
+        assert abs(box["x"] - blank[0] - 16) < 2 or box["x"] + box["width"] < blank[0]
+        page.keyboard.type("Add a price here")
+
+        # The agent saving the film meanwhile does not take the words away.
+        path = studio.folder("clip") / "script" / "film.json"
+        film = json.loads(path.read_text())
+        path.write_text(json.dumps(film | {"background": "#222222"}))
+        page.wait_for_timeout(900)
+        expect(field).to_have_value("Add a price here")
+        shot(page, "comment")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(400)
+        [note] = notes()
+        assert note["sent"] and note["region"] is None and abs(note["point"][0] - 900 / 1080) < 0.01
+        assert told_near(note["place"], "point", 900, 1600) and "on blank space; nearest: " in note["place"] and "lower right" in note["place"]
+
+        # A drag takes a box; leaving an empty input drops it, leaving a written one sends it.
+        start, end = on_frame(page, 200, 1300), on_frame(page, 600, 1500)
+        drag(page, start, end)
+        expect(bar).to_be_visible()
+        assert box_of(bar)["x"] - end[0] == pytest.approx(6, abs=1.5)
+        page.keyboard.press("v")
+        assert page.locator(".sketch .area").count() == 1
+        field.fill("")
+        page.mouse.click(*middle(page.locator("#tabs")))
+        page.wait_for_timeout(300)
+        assert page.locator(".sketch .area").count() == 0 and len(notes()) == 1
+        page.keyboard.press("Escape")
+        page.keyboard.press("r")
+        drag(page, start, end)
+        page.keyboard.type("Make room")
+        bar.locator("input[type=file]").set_input_files(str(picture))
+        expect(bar.locator(".files")).to_contain_text("like this.png")
+        page.get_by_role("button", name="Claude", exact=True).click()
+        page.wait_for_timeout(500)
+        note = notes()[1]
+        assert note["text"] == "Make room" and note["region"] == pytest.approx([200 / 1080, 1300 / 1920, 400 / 1080, 200 / 1920], abs=0.004)
+        assert studio.attachment("clip", note["files"][0]["file"]).read_bytes() == picture.read_bytes()
+
+        # A click takes the layer under it. Pen marks join the comment, and the eraser takes them out.
+        hook = layer_of(studio, "clip", "hook")
+        page.mouse.click(*on_frame(page, hook["x"], hook["y"]))
+        page.get_by_role("button", name="Pen (P)").click()
+        drag(page, on_frame(page, 200, 1000), on_frame(page, 700, 1100))
+        drag(page, on_frame(page, 200, 1300), on_frame(page, 700, 1400))
+        assert page.locator(".sketch .inks polyline").count() == 2
+        page.get_by_role("button", name=re.compile("^Eraser")).click()
+        drag(page, on_frame(page, 450, 1250), on_frame(page, 450, 1450))
+        assert page.locator(".sketch .inks polyline").count() == 1
+        field.fill("Bigger")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(400)
+        note = notes()[2]
+        assert note["layer"] == "hook" and len(note["drawing"]) == 1 and "over hook" in note["place"]
+
+        # What the agent reads: the place, the frame, the part pointed at, and the file.
+        told = narro("notes", "clip")
+        assert told.count("what they point at: ") == 3 and "attached: " in told
+        box = re.search(r"place: box x (\d+) to (\d+), y (\d+) to (\d+)", told[told.index("Make room") - 900:told.index("Make room")])
+        assert [int(side) for side in box.groups()] == pytest.approx([200, 600, 1300, 1500], abs=4)
+
+        # Only the open comment is drawn on the picture. An answer rings the bell on a closed card.
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Claude", exact=True).click()
+        assert page.locator(".sketch .area").count() == 0
+        card = page.locator(".card", has_text="Make room")
+        narro("reply", "clip", notes()[1]["id"], "There is room now.")
+        expect(card.locator(".bell")).to_have_count(1)
+        card.click()
+        assert page.locator(".sketch .area").count() == 1
+        expect(card.locator(".bell")).to_have_count(0)
+        page.get_by_label("Reply").fill("Thank you")
+        page.keyboard.press("Enter")
+        expect(card).to_contain_text("Thank you")
+        shot(page, "comments")
+        card.hover()
+        card.get_by_role("button", name="Resolve").click()
+        page.wait_for_timeout(300)
+        assert notes()[1]["status"] == "done" and notes()[1]["replies"][-1]["text"] == "Thank you"
+
+        # Back and Forward go where they went.
+        page.get_by_role("button", name="All videos").click()
+        page.get_by_role("button", name="Back", exact=True).click()
+        page.wait_for_url("**/v/clip")
+        page.get_by_role("button", name="Forward", exact=True).click()
+        expect(page.locator("#home")).to_be_visible()
         browser.close()
 
 

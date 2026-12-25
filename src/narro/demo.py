@@ -25,6 +25,7 @@ APPEAR_SECONDS = 20
 OPEN_SECONDS = 30
 REST_SECONDS = 0.3
 PRESS_SECONDS = 0.09
+DRAG_SECONDS = 0.9
 END_SECONDS = 0.6
 PATH_ERROR = 0.001
 RESTING_PLACE = (0.54, 0.72)
@@ -44,10 +45,15 @@ VERBS = {
 }
 ON_ANY = {"say", "zoom", "hold"}
 
-WATCH = """for (const name of ["mousemove", "dragover"]) {
+WATCH = """for (const name of ["mousemove", "mousedown", "mouseup", "dragover", "drop"]) {
   addEventListener(name, () => {
-    window.narroMoved = new Promise((tell) => requestAnimationFrame((beat) => tell((performance.timeOrigin + beat) / 1000)));
+    window.narroBeat = new Promise((tell) => requestAnimationFrame((beat) => tell((performance.timeOrigin + beat) / 1000)));
   }, { capture: true, passive: true });
+}"""
+BEAT_DRAWN = """() => {
+  const beat = window.narroBeat ?? (performance.timeOrigin + document.timeline.currentTime) / 1000;
+  delete window.narroBeat;
+  return beat;
 }"""
 NAMES = """() => {
   const names = new Set();
@@ -82,7 +88,10 @@ def check_step(step, number: int) -> None:
     where = f"Step {number}"
     if not isinstance(step, dict):
         raise Refused(f"{where} is not an object such as {{\"click\": \"Save\"}}.")
-    verbs = [verb for verb in VERBS if verb in step]
+    verbs = []
+    for verb in VERBS:
+        if verb in step:
+            verbs.append(verb)
     if len(verbs) > 1 or not (verbs or "say" in step):
         raise Refused(f"{where} needs exactly one of {', '.join(VERBS)}, or \"say\" alone; it has {', '.join(step) or 'nothing'}.")
     verb = verbs[0] if verbs else "say"
@@ -178,7 +187,10 @@ class Take:
             "stamp": stamps["timestamp"],
             "monotonic": stamps["monotonicTimestamp"],
         })
-        self.cdp.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+        received = {
+            "sessionId": event["sessionId"],
+        }
+        self.cdp.send("Page.screencastFrameAck", received)
 
     def begin(self, scale: float) -> None:
         self.x, self.y = RESTING_PLACE[0] * self.wide, RESTING_PLACE[1] * self.high
@@ -233,12 +245,21 @@ class Take:
             yield ease(done)
             self.rest(beat - time.time())
 
+    def note(self) -> float:
+        """Notes where the mouse is at the beat at which the page drew what it last did."""
+        from playwright.sync_api import Error
+        try:
+            beat = self.page.evaluate(BEAT_DRAWN)
+        except Error:
+            beat = time.time()
+        self.places[beat] = (self.x, self.y)
+        return beat
+
     def move(self, x: float, y: float) -> None:
-        """Moves the mouse and notes the beat at which the page drew it there."""
         self.x = min(self.wide - 1, max(0, x))
         self.y = min(self.high - 1, max(0, y))
         self.page.mouse.move(self.x, self.y)
-        self.places[self.page.evaluate("window.narroMoved") or time.time()] = (self.x, self.y)
+        self.note()
 
     def travel(self, x: float, y: float, seconds=None) -> None:
         """The mouse goes there as a hand does, on a slight arc, and rests a moment."""
@@ -256,21 +277,19 @@ class Take:
             self.page.mouse.wheel(0, pixels * share - gone)
             gone = pixels * share
 
-    def press(self) -> dict:
-        self.hold_still()
-        click = {
-            "t": time.time(),
+    def press(self) -> float:
+        self.page.mouse.down()
+        beat = self.note()
+        self.clicks.append({
+            "t": beat,
             "x": self.x / self.wide,
             "y": self.y / self.high,
-        }
-        self.page.mouse.down()
-        self.clicks.append(click)
-        return click
+        })
+        return beat
 
     def let_go(self) -> None:
-        self.hold_still()
-        self.clicks[-1]["until"] = time.time()
         self.page.mouse.up()
+        self.clicks[-1]["until"] = self.note()
 
     def find(self, target: str, seconds: float = FIND_SECONDS):
         """The one visible element a target names: a field's label, its placeholder, visible text, a selector, then a part of a text."""
@@ -278,15 +297,15 @@ class Take:
         page = self.page
         until = time.time() + seconds
         while True:
-            for ways in (
-                lambda: page.get_by_label(target, exact=True),
-                lambda: page.get_by_placeholder(target, exact=True),
-                lambda: page.get_by_text(target, exact=True),
-                lambda: page.locator(target),
-                lambda: page.get_by_text(target),
+            for named in (
+                page.get_by_label(target, exact=True),
+                page.get_by_placeholder(target, exact=True),
+                page.get_by_text(target, exact=True),
+                page.locator(target),
+                page.get_by_text(target),
             ):
+                shown = named.filter(visible=True)
                 try:
-                    shown = ways().filter(visible=True)
                     count = shown.count()
                 except Error:
                     continue
@@ -323,7 +342,7 @@ class Take:
         top, bottom = max(0, box["y"]), min(self.high, box["y"] + box["height"])
         return (left + right) / 2, (top + bottom) / 2
 
-    def reach(self, target: str, seconds=None) -> dict:
+    def reach(self, target: str) -> dict:
         """The mouse goes to the target's middle, after scrolling it into view; the target's box in shares of the page."""
         node = self.find(target)
         box = self.box(node)
@@ -335,61 +354,56 @@ class Take:
             x, y = self.middle(box)
             if math.hypot(x - self.x, y - self.y) < 0.5:
                 break
-            self.travel(x, y, seconds)
+            self.travel(x, y)
+        else:
+            raise Refused(f"\"{target}\" does not hold still.")
         cover = node.evaluate(COVER, [self.x, self.y])
         if cover:
             raise Refused(f"\"{target}\" is covered by {cover}.")
-        self.secret = node.evaluate("(node, secret) => node.matches(secret)", SECRET)
         return {
             "low": (max(0, box["x"] / self.wide), max(0, box["y"] / self.high)),
             "high": (min(1, (box["x"] + box["width"]) / self.wide), min(1, (box["y"] + box["height"]) / self.high)),
         }
 
-    def acted(self, step: dict, since: float, *boxes) -> None:
-        self.actions.append({
-            "t": since,
-            "until": time.time(),
-            "low": (min(box["low"][0] for box in boxes), min(box["low"][1] for box in boxes)),
-            "high": (max(box["high"][0] for box in boxes), max(box["high"][1] for box in boxes)),
-            "zoom": step.get("zoom"),
-        })
-
-    def click(self, step: dict) -> None:
-        box = self.reach(step["click"])
-        click = self.press()
+    def click(self, target: str) -> dict:
+        """Presses the target; the action so far, for its zoom."""
+        action = self.reach(target)
+        action["t"] = self.press()
         self.rest(PRESS_SECONDS)
         self.let_go()
-        self.acted(step, click["t"], box)
+        return action
 
-    def type(self, step: dict) -> None:
-        box = self.reach(step["into"])
-        if self.secret:
-            raise Refused(f"\"{step['into']}\" is for a password, a code or a card; a demo never types those.")
-        click = self.press()
-        self.rest(PRESS_SECONDS)
-        self.let_go()
+    def keep_secrets(self) -> None:
+        if self.page.evaluate("(secret) => document.activeElement?.matches(secret)", SECRET):
+            raise Refused("the field is for a password, a code or a card; a demo never types those.")
+
+    def type(self, text: str, into: str) -> dict:
+        action = self.click(into)
         self.rest(0.2)
-        for letter in step["type"]:
+        self.keep_secrets()
+        for letter in text:
             self.page.keyboard.type(letter)
             self.rest(self.dice.uniform(0.045, 0.1) + (0.05 if letter == " " else 0))
-        self.acted(step, click["t"], box)
+        return action
 
-    def drag(self, step: dict) -> None:
-        box = self.reach(step["drag"])
-        click = self.press()
+    def drag(self, target: str, to) -> dict:
+        action = self.reach(target)
+        from_x, from_y = self.x, self.y
+        action["t"] = self.press()
         self.rest(0.15)
-        if isinstance(step["to"], list):
-            across, down = step["to"]
-            self.travel(self.x + across, self.y + down, 0.9)
+        if isinstance(to, list):
+            x, y = from_x + to[0], from_y + to[1]
         else:
-            self.travel(*self.middle(self.box(self.find(step["to"]))), 0.9)
+            x, y = self.middle(self.box(self.find(to)))
+        if not (0 <= x < self.wide and 0 <= y < self.high):
+            raise Refused("the drag ends outside the visible part of the page; scroll first.")
+        self.travel(x, y, DRAG_SECONDS)
         self.let_go()
-        across, down = self.x / self.wide - click["x"], self.y / self.high - click["y"]
-        dropped = {
-            "low": (max(0, box["low"][0] + across), max(0, box["low"][1] + down)),
-            "high": (min(1, box["high"][0] + across), min(1, box["high"][1] + down)),
-        }
-        self.acted(step, click["t"], box, dropped)
+        across, down = (x - from_x) / self.wide, (y - from_y) / self.high
+        low, high = action["low"], action["high"]
+        action["low"] = max(0, min(low[0], low[0] + across)), max(0, min(low[1], low[1] + down))
+        action["high"] = min(1, max(high[0], high[0] + across)), min(1, max(high[1], high[1] + down))
+        return action
 
     def act(self, step: dict) -> None:
         if "say" in step:
@@ -397,16 +411,19 @@ class Take:
                 "t": time.time(),
                 "say": step["say"].strip(),
             })
+        action = None
         if "open" in step:
             self.page.goto(address_of(step["open"]), wait_until="load", timeout=OPEN_SECONDS * 1000)
         elif "click" in step:
-            self.click(step)
+            action = self.click(step["click"])
         elif "type" in step:
-            self.type(step)
+            action = self.type(step["type"], step["into"])
         elif "press" in step:
+            if len(step["press"]) == 1:
+                self.keep_secrets()
             self.page.keyboard.press(step["press"])
         elif "drag" in step:
-            self.drag(step)
+            action = self.drag(step["drag"], step["to"])
         elif "hover" in step:
             self.reach(step["hover"])
         elif "scroll" in step:
@@ -417,6 +434,10 @@ class Take:
             self.find(step["wait"], APPEAR_SECONDS)
         elif "wait" in step:
             self.rest(step["wait"])
+        if action:
+            action["until"] = time.time()
+            action["zoom"] = step.get("zoom")
+            self.actions.append(action)
         self.rest(step.get("hold", 0 if "wait" in step else REST_SECONDS))
 
 
@@ -468,7 +489,10 @@ def simplify(points: list) -> list:
         if worst > first:
             kept.add(worst)
             spans += [(first, worst), (worst, last)]
-    return [points[index] for index in sorted(kept)]
+    few = []
+    for index in sorted(kept):
+        few.append(points[index])
+    return few
 
 
 def join(actions: list) -> list:
