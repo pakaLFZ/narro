@@ -141,14 +141,14 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 
 - The button left of the right panel's, or H, hides the rows in Edit and the scenes, pictures and marks in Review. The line of buttons with play and the time stays at the foot, as [Descript](https://help.descript.com/hc/en-us/articles/36492789575565-The-new-timeline-experience) keeps its own, so playing never needs the rows back. Hidden or shown is remembered, for wide and for narrow windows apart, like the other panes.
 - Its top edge is dragged, and a double click puts the height back. The least is 148 px; the greatest leaves 160 px for the picture. A small window holds it lower without forgetting the height chosen in a large one. The other panes' edges have no keys, so this one has none.
-- The rows scroll under the ruler and the scenes and over nothing: the music stays at the foot, the scroll bar is always drawn, and the playhead is one line.
+- The rows scroll between the ruler and scenes above and the music below, which stay in place. The scroll bar is always drawn, and the playhead is one line over all of it.
 - Zoom keeps the moment under the pointer in its place, else the playhead, else the middle. The closest look is 1200 px a second, 40 px a frame at 30 frames. Fit is a state: the film stays fitted when the window or its length changes.
 - While playing, the rows turn a page when the playhead reaches the edge. Someone who scrolled away is left there. A bar held at the edge of the rows scrolls them on.
 - Taking time out goes through every row, and so do the scenes and the sound effects, as one step to undo. A locked row stays. A sound or a video that runs across is cut in two there; anything else gets shorter. A music style fits itself to the scenes again; a track of your own is not cut.
 - Speed is a field of the layer, 0.5 to 8, kept at the same pitch. The editor, the mix and the render play it alike.
 - Checked by `tests/test_edit.py` in Chrome and in WebKit, with real drags and wheels, at 1440 x 900 and 720 x 480, light and dark: the button and what stays, the height, the scroll bar and the playhead by pixel, zoom around the pointer, following, the marked stretch, time taken out and put in, comments, and a clip at twice its speed measured in the rendered file.
 
-What people's editors have in this panel, from their own pages. Premiere's site refuses automated reading, so its cells rest on what a search of helpx.adobe.com quoted. Resolve's are from its manuals for versions 12.5 and 18.5.
+What people's editors have in this panel, from their own pages. Premiere's site refuses automated reading, so its cells rest on what a search of helpx.adobe.com quoted, as do Final Cut Pro's pages on removing and on soloing clips and Descript's on its Split button. Resolve's are from its manuals for versions 12.5 and 18.5.
 
 | Feature | Which editors have it | narro before | Essential for a short video | Status |
 |---|---|---|---|---|

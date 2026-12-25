@@ -66,6 +66,16 @@ def middle(locator):
     return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
 
+def score_with_hits(studio, slug):
+    """The score once an effect is in it: the page sends it after the style, whose answer takes as long as the music does."""
+    for _ in range(100):
+        score = json.loads((studio.folder(slug) / "script" / "music.json").read_text())
+        if score.get("hits"):
+            return score
+        time.sleep(0.05)
+    raise AssertionError(f"no effect arrived: {score}")
+
+
 def layer_of(studio, slug, name):
     for layer in studio.film(slug)["layers"]:
         if layer["id"] == name:
@@ -194,7 +204,7 @@ def test_a_short_by_hand(desk, tmp_path):
         page.get_by_role("button", name=re.compile("^Calm")).click()
         page.get_by_role("button", name="Whoosh").click()
         settled(page)
-        score = json.loads((studio.folder(slug) / "script" / "music.json").read_text())
+        score = score_with_hits(studio, slug)
         assert score["style"] == "calm" and score["hits"][0]["sound"] == "whoosh"
         page.wait_for_function("document.querySelector('.wave').width > 300")
         shot(page, "music")
@@ -1104,7 +1114,7 @@ def test_time_is_taken_out_and_put_in(desk, tmp_path):
         page.get_by_role("button", name="Whoosh").click()
         settled(page)
         music = studio.folder("clip") / "script" / "music.json"
-        assert json.loads(music.read_text())["hits"][0]["at"] == 9
+        assert score_with_hits(studio, "clip")["hits"][0]["at"] == 9
         before = studio.film("clip")
 
         # The scene from 3 to 5.5 s goes, from every row.
