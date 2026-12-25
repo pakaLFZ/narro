@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Two movements</title>
+<style>
+  body { margin: 0; background: #fff; }
+  button { position: absolute; top: 600px; width: 160px; height: 60px; border: 0; background: #ccc; }
+  #go { left: 200px; }
+  #mark { left: 900px; }
+  #mark.done { background: #222; }
+  div { position: absolute; left: 0; width: 60px; height: 60px; }
+  #styled { top: 100px; background: #0000ff; transition: transform 1s linear; }
+  #styled.gone { transform: translateX(600px); }
+  #scripted { top: 300px; background: #e5007a; }
+</style>
+<div id="styled"></div>
+<div id="scripted"></div>
+<button id="go">Go</button>
+<button id="mark">Mark</button>
+<script>
+  const scripted = document.getElementById("scripted");
+  document.getElementById("mark").addEventListener("click", (event) => event.target.classList.add("done"));
+  document.getElementById("go").addEventListener("click", () => {
+    document.getElementById("styled").classList.add("gone");
+    let begun = null;
+    const draw = (beat) => {
+      begun ??= beat;
+      scripted.style.transform = `translateX(${Math.min(1000, (beat - begun) * 0.4)}px)`;
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+  });
+</script>
+</html>

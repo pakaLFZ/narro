@@ -14,7 +14,8 @@ from pathlib import Path
 
 from . import bank
 from .config import ConfigError, load
-from .store import Refused, Studio, new_id, now
+from .film import RATES
+from .store import SLUG, Refused, Studio, new_id, now
 
 START_SECONDS = 10
 
@@ -190,6 +191,7 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("slug")
     verb.add_argument("--title", required=True)
     verb.add_argument("--shape", default="vertical", help="vertical (RedNote, Instagram, X), portrait, feed, square or wide; for a poster also a4 and a3")
+    verb.add_argument("--fps", type=int, choices=RATES, help="frames a second; left out, 30 or the template's own")
     verb.add_argument("--template", help="start from a kept template, with its own shape")
     verb.add_argument("--poster", action="store_true", help="a poster, or several pages of one, instead of a video")
     bank.add_verb(verbs)
@@ -210,13 +212,18 @@ def parser() -> argparse.ArgumentParser:
     keep.add_argument("label")
     keep.add_argument("--says", default="", help="what it is for")
     does.add_parser("drop").add_argument("name")
-    verb = verbs.add_parser("demo", help="play steps on a web page in a hidden browser and put the recording in the film, with a pointer and zooms")
+    verb = verbs.add_parser("demo", help="play steps on a web page in a hidden browser and put the recording in the film, with a pointer and zooms; done over, it replaces what the same file of steps made before")
     verb.add_argument("slug")
     verb.add_argument("steps", help="a JSON file of steps")
-    verb.add_argument("--into", help="the screen layer to fill; left out, a new one")
-    verb.add_argument("--at", type=float, default=0, help="the second of the film it starts at")
+    verb.add_argument("--into", help="the screen layer to fill; left out, the one these steps made before, or a new one")
+    verb.add_argument("--at", type=float, default=0, help="the second of the film a new layer starts at")
     verb.add_argument("--size", default="1280x800", help="the page's size, such as 1280x800 or 390x844")
     verb.add_argument("--captions", action="store_true", help="put what the steps say in a captions layer")
+    verb = verbs.add_parser("clip", help="join numbered pictures into a clip in the video's media folder")
+    verb.add_argument("slug")
+    verb.add_argument("folder", type=Path, help="a folder of PNG or JPEG pictures of one size, numbered in their names")
+    verb.add_argument("--fps", type=int, choices=RATES, required=True)
+    verb.add_argument("--name", required=True, help="the clip becomes media/NAME.mp4, in place of one already there")
     verb = verbs.add_parser("move", help="put a video in a folder of the list, or take it out")
     verb.add_argument("slug")
     verb.add_argument("folder", nargs="?", help="left out, the video goes back to the list itself")
@@ -260,6 +267,7 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("slug")
     verb.add_argument("--at", required=True, help="seconds, separated by commas")
     verb.add_argument("--version", type=int, help="a rendered version; left out, the film as it is now, without a render")
+    verb.add_argument("--out", type=Path, help="the picture to write; left out, one in the video's stills folder, in place of the last")
     verb = verbs.add_parser("notes", help="the person's open notes, each with its frame as a picture")
     verb.add_argument("slug")
     verb.add_argument("--all", action="store_true")
@@ -330,6 +338,23 @@ def find_video(settings: dict, studio: Studio, asked: str) -> Path:
     return studio.version_folder(slug, version["v"]) / "video.mp4"
 
 
+def earlier_take(settings: dict, studio: Studio, slug: str, name: str, into) -> tuple:
+    """The screen layer to fill and the seconds of the take it holds, when the same file of steps made it."""
+    from .render import media_facts
+    film = studio.film(slug)
+    if film is None:
+        raise Refused("This video is a page of its own, so it takes no layers.")
+    held = {}
+    for layer in film["layers"]:
+        if layer["type"] == "screen" and layer["src"].startswith(f"media/{name}"):
+            held[layer["id"]] = studio.folder(slug) / "script" / layer["src"]
+    if not into and len(held) > 1:
+        raise Refused(f"These steps are in {len(held)} layers of {slug}: {', '.join(held)}. Say which to fill with --into.")
+    into = into or next(iter(held), None)
+    was = held.get(into)
+    return into, media_facts(settings, was)["duration"] if was and was.exists() else None
+
+
 def study_room(studio: Studio, *asked) -> Path:
     from .library import room
     names = []
@@ -356,9 +381,17 @@ def run(args, settings: dict) -> None:
     if args.verb == "new":
         if args.template:
             from .library import start_from
-            print(start_from(studio, args.slug, args.title, args.template))
+            film = start_from(studio, args.slug, args.title, args.template)
         else:
-            print(studio.start(args.slug, args.title, args.shape, "poster" if args.poster else "video"))
+            film = studio.start(args.slug, args.title, args.shape, "poster" if args.poster else "video")
+        if args.fps:
+            studio.edit(args.slug, [{
+                "do": "film",
+                "set": {
+                    "fps": args.fps,
+                },
+            }])
+        print(film)
         tell(settings, {"type": "videos"})
         tell_kept_taste(studio)
     elif args.verb == "study":
@@ -395,9 +428,24 @@ def run(args, settings: dict) -> None:
             raise Refused("--size is a width and a height, such as 1280x800.")
         media = studio.folder(args.slug) / "script" / "media"
         media.mkdir(exist_ok=True)
-        made = demo.play(settings, demo.read_steps(args.steps), media, f"demo-{new_id()[:6]}", (int(width), int(height)))
-        layer = studio.fill_screen(args.slug, made, args.into, args.at, args.captions)
+        steps = demo.read_steps(args.steps)
+        name = demo.name_of(args.steps)
+        into, was = earlier_take(settings, studio, args.slug, name, args.into)
+        made = demo.play(settings, steps, media, f"{name}{new_id()[:6]}", (int(width), int(height)))
+        try:
+            layer = studio.fill_screen(args.slug, made, into, args.at, args.captions, was)
+        finally:
+            used = engine.named_media(studio.film(args.slug))
+            for take in media.glob(f"{name}*.mp4"):
+                if f"media/{take.name}" not in used:
+                    take.unlink()
         print(f"{layer['id']}: {layer['start']:g} to {layer['end']:g} s, {len(layer['clicks'])} clicks, {len(layer['zooms'])} zooms")
+    elif args.verb == "clip":
+        if not SLUG.match(args.name):
+            raise Refused("A clip's name is lower-case letters, digits and hyphens, without .mp4.")
+        media = studio.folder(args.slug) / "script" / "media"
+        media.mkdir(exist_ok=True)
+        print(engine.join_pictures(settings, args.folder.expanduser(), args.fps, media / f"{args.name}.mp4"))
     elif args.verb == "move":
         from .library import move
         move(studio, args.slug, args.folder)
@@ -504,6 +552,9 @@ def run(args, settings: dict) -> None:
     elif args.verb == "look":
         moments = [float(moment) for moment in args.at.split(",")]
         target = studio.folder(args.slug) / "stills" / f"look-{'v' + format(args.version, '03d') if args.version else 'now'}.png"
+        target.parent.mkdir(exist_ok=True)
+        if args.out:
+            target = args.out.expanduser()
         with tempfile.TemporaryDirectory(dir=studio.root) as temporary:
             pictures = []
             if args.version:
@@ -514,7 +565,6 @@ def run(args, settings: dict) -> None:
                     pictures.append((seconds, path))
             else:
                 pictures = list(zip(moments, engine.glimpse(settings, studio, args.slug, moments, Path(temporary))))
-            target.parent.mkdir(exist_ok=True)
             print(engine.sheet(pictures, target))
     elif args.verb == "notes":
         print_notes(settings, studio, args.slug, args.all)

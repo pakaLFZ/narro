@@ -4,6 +4,7 @@ The real mouse in the page moves along the very path the pointer is drawn on aft
 """
 import base64
 import difflib
+import hashlib
 import json
 import math
 import random
@@ -11,18 +12,24 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .record import HOLD_SECONDS, JOIN_SECONDS, LARGEST_ZOOM, LEAD_SECONDS, ROOM, SMALLEST_ZOOM
+from .render import BT709
 from .store import SLUG, Refused
 
 RATE = 60
 SLOW = 4
 BEAT = 1 / 60
+FRAME = SLOW / RATE
 STAMP_SLACK = 0.0004
 LONGEST = 180
 FIND_SECONDS = 3
+MOST_NAMED = 8
 APPEAR_SECONDS = 20
 OPEN_SECONDS = 30
 REST_SECONDS = 0.3
@@ -52,29 +59,25 @@ SLOW_CLOCK = """(() => {
   const slow = %d;
   const now = performance.now.bind(performance);
   const day = Date.now.bind(Date);
-  const frame = requestAnimationFrame.bind(window);
   const later = setTimeout.bind(window);
   const again = setInterval.bind(window);
   const stamp = Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp").get;
-  const begun = now();
   const began = day();
-  const slowed = (moment) => begun + (moment - begun) / slow;
-  window.narroClock = { now, frame };
-  Performance.prototype.now = () => slowed(now());
+  window.narroClock = { now, slow, frame: requestAnimationFrame.bind(window) };
+  Performance.prototype.now = () => now() / slow;
   Date.now = () => Math.round(began + (day() - began) / slow);
   window.Date = new Proxy(Date, {
     construct: (Real, given) => (given.length ? new Real(...given) : new Real(Real.now())),
     apply: (Real) => new Real(Real.now()).toString(),
   });
-  window.requestAnimationFrame = (draw) => frame(() => draw(slowed(now())));
   window.setTimeout = (work, wait = 0, ...given) => later(work, wait * slow, ...given);
   window.setInterval = (work, wait = 0, ...given) => again(work, wait * slow, ...given);
-  Object.defineProperty(Event.prototype, "timeStamp", { get() { return slowed(stamp.call(this)); }, configurable: true });
+  Object.defineProperty(Event.prototype, "timeStamp", { get() { return stamp.call(this) / slow; }, configurable: true });
   addEventListener("play", (event) => { event.target.playbackRate = 1 / slow; }, true);
 })();""" % SLOW
 WATCH = """for (const name of ["mousemove", "mousedown", "mouseup", "dragover", "drop"]) {
   addEventListener(name, () => {
-    window.narroBeat = new Promise((tell) => narroClock.frame(() => tell((performance.timeOrigin + narroClock.now()) / 1000)));
+    window.narroBeat = new Promise((tell) => narroClock.frame((beat) => tell((performance.timeOrigin + beat * narroClock.slow) / 1000)));
   }, { capture: true, passive: true });
 }"""
 BEAT_DRAWN = """() => {
@@ -92,15 +95,45 @@ NAMES = """() => {
   }
   return [...names].slice(0, 1000);
 }"""
-DESCRIBE = """(node) => {
-  const words = (node.innerText || node.getAttribute("aria-label") || node.placeholder || "").trim().split("\\n")[0].slice(0, 40);
-  return node.tagName.toLowerCase() + (node.id ? "#" + node.id : "") + [...node.classList].map((name) => "." + name).join("") + (words ? ` "${words}"` : "");
-}"""
 COVER = """(node, [x, y]) => {
   const top = node.getRootNode().elementFromPoint(x, y);
   if (!top || node.contains(top) || top.contains(node) || top.closest("label")?.control === node) return null;
   return top.tagName.toLowerCase() + (top.id ? "#" + top.id : "") + [...top.classList].map((name) => "." + name).join("");
 }"""
+SIGHTS = """([nodes, pointed]) => {
+  const cover = %s;
+  const outside = (box, room) => box.right <= room.left || box.bottom <= room.top || box.left >= room.right || box.top >= room.bottom;
+  const scrolled = (pane, left, top) => ({ left: left - pane.scrollLeft, top: top - pane.scrollTop, right: left - pane.scrollLeft + pane.scrollWidth, bottom: top - pane.scrollTop + pane.scrollHeight });
+  const page = document.scrollingElement;
+  const unreachable = (node) => {
+    let box = node.getBoundingClientRect();
+    if (box.width <= 1 || box.height <= 1) return "has no size";
+    const presses = node.closest("a, button, label, summary, [role=button]") ?? node;
+    if (pointed && getComputedStyle(presses).pointerEvents === "none") return "lets the pointer through";
+    for (let at = node, pane; at; at = pane) {
+      const { position } = getComputedStyle(at);
+      if (position === "fixed") return outside(box, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }) ? "is off the page" : null;
+      pane = (position === "absolute" && at.offsetParent) || at.parentElement || at.getRootNode().host;
+      if (!pane || pane === document.body || pane === page || getComputedStyle(pane).overflow === "visible") continue;
+      const edge = pane.getBoundingClientRect();
+      const scrolls = /auto|scroll/.test(getComputedStyle(pane).overflow);
+      if (outside(box, scrolls ? scrolled(pane, edge.left, edge.top) : edge)) return "is out of sight";
+      box = edge;
+    }
+    return outside(box, scrolled(page, 0, 0)) ? "is off the page" : null;
+  };
+  return nodes.map((node) => {
+    const box = node.getBoundingClientRect();
+    const middle = [box.left + box.width / 2, box.top + box.height / 2];
+    const words = (node.innerText || node.getAttribute("aria-label") || node.placeholder || "").trim().split("\\n")[0].slice(0, 40);
+    const name = node.tagName.toLowerCase() + (node.id ? "#" + node.id : "") + [...node.classList].map((name) => "." + name).join("") + (words ? ` "${words}"` : "");
+    return {
+      says: `${name}, ${Math.round(box.width)} x ${Math.round(box.height)} at ${Math.round(box.left + scrollX)}, ${Math.round(box.top + scrollY)}`,
+      unreachable: unreachable(node),
+      cover: cover(node, middle),
+    };
+  });
+}""" % COVER
 
 
 def is_number(value) -> bool:
@@ -174,14 +207,27 @@ def read_steps(path) -> list:
     return steps
 
 
-def address_of(place: str) -> str:
+class Quiet(SimpleHTTPRequestHandler):
+    def log_message(self, *words) -> None:
+        pass
+
+
+def address_of(place: str, served: dict) -> str:
+    """Where the browser finds a page. A folder is served on this machine alone, by a server kept in served."""
     if "://" in place:
         if place.split("://")[0].lower() not in {"http", "https", "file"}:
             raise Refused(f"{place} is not a page: open an http or https address, or an .html file.")
         return place
     file = Path(place).expanduser().resolve()
+    if file.is_dir():
+        if not (file / "index.html").is_file():
+            raise Refused(f"There is no index.html in the folder {place}, so there is no page to open.")
+        if file not in served:
+            served[file] = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=file))
+            threading.Thread(target=served[file].serve_forever, daemon=True).start()
+        return f"http://127.0.0.1:{served[file].server_port}/"
     if not file.is_file() or file.suffix.lower() not in {".html", ".htm"}:
-        raise Refused(f"There is no .html file at {place}. A web address starts with http:// or https://.")
+        raise Refused(f"There is no .html file at {place}, and no folder with an index.html. A web address starts with http:// or https://.")
     return file.as_uri()
 
 
@@ -193,12 +239,13 @@ def ease(p: float) -> float:
 class Take:
     """One recording: the page, its frames and what the mouse did, all in the clock of time.time(). The page's own time and the mouse go SLOW times slower than in the video, so that Chrome has the time to draw every frame of it."""
 
-    def __init__(self, page, size, room: Path):
+    def __init__(self, page, size, room: Path, served: dict):
         self.page = page
         self.wide, self.high = size
         self.room = room
         self.cdp = page.context.new_cdp_session(page)
         self.cdp.send("Animation.enable")
+        self.served = served
         self.frames = []
         self.places = {}
         self.clicks = []
@@ -221,14 +268,13 @@ class Take:
         self.cdp.send("Page.screencastFrameAck", received)
 
     def slow_down(self) -> None:
-        """Movements made in CSS have a clock of their own."""
+        """Movements made in CSS, and the beats a page draws on, have a clock of their own. It runs from each page's beginning, so the rate is set before the first page opens."""
         rate = {
             "playbackRate": 1 / SLOW,
         }
         self.cdp.send("Animation.setPlaybackRate", rate)
 
     def begin(self, scale: float) -> None:
-        self.slow_down()
         self.x, self.y = RESTING_PLACE[0] * self.wide, RESTING_PLACE[1] * self.high
         self.page.mouse.move(self.x, self.y)
         self.page.context.browser.start_tracing(page=self.page, categories=["-*", FRAME_TRACE])
@@ -246,8 +292,10 @@ class Take:
                 raise Refused("The browser sent no picture of the page.")
             self.page.wait_for_timeout(20)
         self.page.wait_for_timeout(200)
-        self.move(self.x, self.y)
-        self.start = max(self.places)
+        self.page.mouse.move(self.x, self.y)
+        self.start = self.page.evaluate(BEAT_DRAWN)
+        self.seen = self.x, self.y
+        self.places[self.start] = self.seen
 
     def finish(self) -> dict:
         """The frames' trace, once the last frames are in."""
@@ -257,10 +305,6 @@ class Take:
         self.cdp.remove_listener("Page.screencastFrame", self.keep)
         self.cdp.send("Page.stopScreencast")
         return json.loads(self.page.context.browser.stop_tracing())
-
-    def next_beat(self) -> float:
-        """The next moment at which the page draws, if there is still time to reach it."""
-        return self.start + math.ceil((time.time() + 0.002 - self.start) / BEAT) * BEAT
 
     def rest(self, seconds: float) -> None:
         """Seconds of the video."""
@@ -272,27 +316,27 @@ class Take:
         if seconds > 0:
             self.page.wait_for_timeout(seconds * 1000)
 
-    def hold_still(self) -> None:
-        self.places[time.time()] = (self.x, self.y)
-
     def shares(self, seconds: float):
-        """How much of a movement is done, at each beat of the screen."""
-        first = self.next_beat() - BEAT
+        """How much of a movement is done, at each frame of the video. The page gets it just after the frame before, so that it has beats to spare to draw it."""
+        first = frame = math.floor((time.time() - self.start) / FRAME)
         done = 0
         while done < 1:
-            beat = self.next_beat()
-            done = min(1, (beat - first) / (seconds * SLOW))
+            frame = max(frame + 1, math.floor((time.time() - self.start) / FRAME))
+            self.pause(self.start + frame * FRAME + BEAT / 2 - time.time())
+            done = min(1, (frame - first) / (seconds * RATE))
             yield ease(done)
-            self.pause(beat - time.time())
 
     def note(self) -> float:
-        """Notes where the mouse is at the beat at which the page drew what it last did."""
+        """The beat at which the page drew what the mouse last did. The pointer is there from the first video frame that shows it, and until then where it was."""
         from playwright.sync_api import Error
         try:
             beat = self.page.evaluate(BEAT_DRAWN)
         except Error:
             beat = time.time()
-        self.places[beat] = (self.x, self.y)
+        frame = math.ceil((beat - self.start - BEAT / 2) / FRAME)
+        self.places.setdefault(self.start + (frame - 1) * FRAME, self.seen)
+        self.seen = self.x, self.y
+        self.places[self.start + frame * FRAME] = self.seen
         return beat
 
     def move(self, x: float, y: float) -> None:
@@ -305,7 +349,6 @@ class Take:
         """The mouse goes there as a hand does, on a slight arc, and rests a moment."""
         from_x, from_y = self.x, self.y
         distance = math.hypot(x - from_x, y - from_y)
-        self.hold_still()
         for share in self.shares(seconds or 0.35 + 0.55 * min(1, distance / 900)):
             bow = 0.16 * share * (1 - share)
             self.move(from_x + (x - from_x) * share + (y - from_y) * bow, from_y + (y - from_y) * share - (x - from_x) * bow)
@@ -331,12 +374,13 @@ class Take:
         self.page.mouse.up()
         self.clicks[-1]["until"] = self.note()
 
-    def find(self, target: str, seconds: float = FIND_SECONDS):
-        """The one visible element a target names: a field's label, its placeholder, visible text, a selector, then a part of a text."""
+    def find(self, target: str, seconds: float = FIND_SECONDS, pointed: bool = True):
+        """The one element a target names, of those that can be reached: a field's label, its placeholder, visible text, a selector, then a part of a text. One that is covered counts only when it is alone."""
         from playwright.sync_api import Error
         page = self.page
         until = time.time() + seconds * SLOW
         while True:
+            missed = []
             for named in (
                 page.get_by_label(target, exact=True),
                 page.get_by_placeholder(target, exact=True),
@@ -344,19 +388,32 @@ class Take:
                 page.locator(target),
                 page.get_by_text(target),
             ):
-                shown = named.filter(visible=True)
                 try:
-                    count = shown.count()
+                    nodes = named.filter(visible=True).element_handles()
+                    sights = page.evaluate(SIGHTS, [nodes, pointed])
                 except Error:
                     continue
-                if count == 1:
-                    return shown.element_handle()
-                if count > 1:
-                    found = []
-                    for node in shown.element_handles()[:4]:
-                        found.append(node.evaluate(DESCRIBE))
-                    raise Refused(f"\"{target}\" is {count} things on the page: {', '.join(found)}. Name one with a selector.")
+                reached = []
+                clear = []
+                for node, sight in zip(nodes, sights):
+                    if sight["unreachable"]:
+                        missed.append(f"{sight['says']}, {sight['unreachable']}")
+                        continue
+                    reached.append((node, sight["says"]))
+                    if not sight["cover"]:
+                        clear.append((node, sight["says"]))
+                found = clear or reached
+                if len(found) == 1:
+                    return found[0][0]
+                if found:
+                    places = []
+                    for _, says in found[:MOST_NAMED]:
+                        places.append(says)
+                    more = f"; and {len(found) - MOST_NAMED} more" if len(found) > MOST_NAMED else ""
+                    raise Refused(f"\"{target}\" is {len(found)} things on the page: {'; '.join(places)}{more}. Name one with a selector.")
             if time.time() > until:
+                if missed:
+                    raise Refused(f"\"{target}\" is on the page but cannot be reached: {'; '.join(missed[:MOST_NAMED])}.")
                 names = {}
                 for name in page.evaluate(NAMES):
                     names[name.lower()] = name
@@ -434,7 +491,7 @@ class Take:
         if isinstance(to, list):
             x, y = from_x + to[0], from_y + to[1]
         else:
-            x, y = self.middle(self.box(self.find(to)))
+            x, y = self.middle(self.box(self.find(to, pointed=False)))
         if not (0 <= x < self.wide and 0 <= y < self.high):
             raise Refused("the drag ends outside the visible part of the page; scroll first.")
         self.travel(x, y, DRAG_SECONDS)
@@ -453,8 +510,7 @@ class Take:
             })
         action = None
         if "open" in step:
-            self.page.goto(address_of(step["open"]), wait_until="load", timeout=OPEN_SECONDS * 1000)
-            self.slow_down()
+            self.page.goto(address_of(step["open"], self.served), wait_until="load", timeout=OPEN_SECONDS * 1000)
         elif "click" in step:
             action = self.click(step["click"])
         elif "type" in step:
@@ -472,7 +528,7 @@ class Take:
                 self.reach(step["over"])
             self.wheel(step["scroll"])
         elif isinstance(step.get("wait"), str):
-            self.find(step["wait"], APPEAR_SECONDS)
+            self.find(step["wait"], APPEAR_SECONDS, pointed=False)
         elif "wait" in step:
             self.rest(step["wait"])
         if action:
@@ -594,12 +650,12 @@ def rounded(values: dict) -> dict:
 def write_video(settings: dict, frames: list, times: list, start: float, count: int, target: Path) -> None:
     """Each video frame is the last picture the page had drawn by then."""
     command = [str(Path(settings["ffmpeg_bin"]) / "ffmpeg"), "-v", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(RATE), "-i", "-"]
-    command += ["-vf", "scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p"]
-    command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart", str(target)]
+    command += ["-vf", f"scale=in_range=pc:in_color_matrix=bt601:{BT709}"]
+    command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-movflags", "+faststart", str(target)]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE) as maker:
         shown = 0
         for index in range(count):
-            moment = start + index * SLOW / RATE + BEAT / 2
+            moment = start + index * FRAME + BEAT / 2
             while shown + 1 < len(frames) and times[shown + 1] <= moment:
                 shown += 1
             try:
@@ -609,6 +665,11 @@ def write_video(settings: dict, frames: list, times: list, start: float, count: 
         _, problem = maker.communicate()
     if maker.returncode:
         raise Refused(f"The video was not made: {problem.decode()[-800:]}")
+
+
+def name_of(steps: Path) -> str:
+    """What the recordings of one file of steps begin with, so that doing it over finds the layer it made before."""
+    return f"demo-{hashlib.sha256(str(Path(steps).resolve()).encode()).hexdigest()[:8]}-"
 
 
 def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800), scale=2) -> dict:
@@ -623,6 +684,7 @@ def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800),
     except ImportError:
         raise Refused("Demos of web pages need Playwright. Install it with: pip install \"narro[demo]\"")
     room = Path(tempfile.mkdtemp(prefix="narro-demo-"))
+    served = {}
     try:
         with sync_playwright() as driver:
             browser = driver.chromium.launch(executable_path=settings["chrome"], args=[f"--force-device-scale-factor={scale}", "--disable-smooth-scrolling", *GPU])
@@ -633,11 +695,12 @@ def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800),
                 }
                 page = browser.new_context(viewport=viewport, device_scale_factor=scale, accept_downloads=False).new_page()
                 page.add_init_script(SLOW_CLOCK + WATCH)
-                take = Take(page, size, room)
+                take = Take(page, size, room, served)
+                take.slow_down()
                 for index, step in enumerate(steps):
                     try:
                         if index == 0:
-                            page.goto(address_of(step["open"]), wait_until="load", timeout=OPEN_SECONDS * 1000)
+                            page.goto(address_of(step["open"], served), wait_until="load", timeout=OPEN_SECONDS * 1000)
                             take.begin(scale)
                             step = dict(step)
                             step.pop("open")
@@ -657,6 +720,9 @@ def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800),
         folder.mkdir(parents=True, exist_ok=True)
         shutil.move(made, folder / f"{name}.mp4")
     finally:
+        for server in served.values():
+            server.shutdown()
+            server.server_close()
         shutil.rmtree(room, ignore_errors=True)
 
     path = []

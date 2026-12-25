@@ -167,8 +167,8 @@ class Studio:
                 raise Refused("This video is a page of its own, so it is changed in its script, not here.")
             write_json(self.folder(slug) / "script" / "film.json", films.change(film, edits))
 
-    def fill_screen(self, slug: str, made: dict, into=None, at: float = 0, captions: bool = False) -> dict:
-        """A recording, with its pointer, clicks and zooms, as a screen layer: one that is there, which keeps its place and frame, or a new one."""
+    def fill_screen(self, slug: str, made: dict, into=None, at: float = 0, captions: bool = False, was=None) -> dict:
+        """A recording, with its pointer, clicks and zooms, as a screen layer: one that is there, which keeps its place and frame, or a new one. When the layer held an earlier take of the same demo, was seconds long, what was cut off that take stays cut off."""
         from . import film as films
         film = self.film(slug)
         if film is None:
@@ -181,15 +181,18 @@ class Studio:
         if into and (old is None or old["type"] != "screen"):
             raise Refused(f"There is no screen layer {into} in {slug}. `narro check {slug}` lists the layers.")
         start = old["start"] if old else at
+        skipped, length = 0, made["duration"]
+        if was is not None and old["from"] < length and old["end"] - old["start"] + length - was > 0.1:
+            skipped, length = old["from"], old["end"] - old["start"] + length - was
         fresh = {
             "src": made["src"],
             "ratio": round(ratio, 4),
-            "from": 0,
+            "from": skipped,
             "path": made["path"],
             "clicks": made["clicks"],
             "zooms": made["zooms"],
             "start": start,
-            "end": round(start + made["duration"], 3),
+            "end": round(start + length, 3),
         }
         edits = []
         if old:
@@ -217,10 +220,13 @@ class Studio:
         said = []
         moments = made.get("moments", []) if captions else []
         for index, moment in enumerate(moments):
-            until = moments[index + 1]["t"] if index + 1 < len(moments) else made["duration"]
+            begin = round(max(0, moment["t"] - skipped), 3)
+            until = moments[index + 1]["t"] - skipped if index + 1 < len(moments) else length
+            if until <= 0 or begin >= length:
+                continue
             said.append({
-                "start": moment["t"],
-                "end": round(max(until, moment["t"] + 0.3), 3),
+                "start": begin,
+                "end": round(max(until, begin + 0.3), 3),
                 "text": moment["say"],
             })
         if said:

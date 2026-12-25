@@ -115,7 +115,8 @@ New offers four demo templates. In any film:
 | A demo from a screenshot | drop the picture in, choose "In a window" in the second row, then drag the blue point to where the pointer should be at each moment |
 | Clicks and zooms | add them at the playhead in the Design panel; "From the clicks" makes the zooms for you |
 | A cursor that drags a layer | record the layer's motion, then "Add the cursor" under Motion |
-| A demo of a web page without touching anything | ask Claude: it plays the steps in a hidden browser |
+| A demo of a web page, or of a folder with an exported one, without touching anything | ask Claude: it plays the steps in a hidden browser. When it does them over, your layer keeps its place, look and trims |
+| A clip from pictures drawn one by one | `narro clip NAME FOLDER --fps 60 --name walk` |
 
 ## Posters
 
