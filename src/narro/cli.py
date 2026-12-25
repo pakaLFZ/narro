@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from . import bank
 from .config import ConfigError, load
 from .store import Refused, Studio, new_id, now
 
@@ -191,6 +192,7 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("--shape", default="vertical", help="vertical (RedNote, Instagram, X), portrait, feed, square or wide; for a poster also a4 and a3")
     verb.add_argument("--template", help="start from a kept template, with its own shape")
     verb.add_argument("--poster", action="store_true", help="a poster, or several pages of one, instead of a video")
+    bank.add_verb(verbs)
     verb = verbs.add_parser("study", help="measure a video: cuts, shots, pace, colours, sound and beat, with pictures of every shot")
     verb.add_argument("video", help="a file, a video's name, or name@3 for version 3")
     verb = verbs.add_parser("frames", help="every frame between two moments, on one picture")
@@ -349,6 +351,8 @@ def tell_kept_taste(studio: Studio) -> None:
 def run(args, settings: dict) -> None:
     from . import render as engine
     studio = Studio(settings["studio"])
+    if args.verb == "bank":
+        return bank.run(args, studio.root)
     if args.verb == "new":
         if args.template:
             from .library import start_from
