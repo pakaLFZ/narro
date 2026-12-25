@@ -140,7 +140,7 @@ def watch(studio: Studio, hub: Hub) -> None:
 
 def save_media(settings: dict, studio: Studio, slug: str, name: str, stream, length: int, room: str = "media") -> dict:
     """A file dropped on the editor, kept beside the film under a name nothing else has."""
-    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(name).stem).strip("-")[:60] or "file"
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(name).stem).strip("-_")[:60] or "file"
     suffix = Path(name).suffix.lower()
     if suffix not in MEDIA_KINDS:
         raise Refused(f"narro takes pictures, videos, sounds and fonts, not {suffix or 'files without an ending'}.")
@@ -239,6 +239,8 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
         if path.exists():
             return path
         score = sound.resolve(sound.read_score(script), film["duration"], films.scenes_of(film))
+        if name != sound.digest(script, film, score, film["duration"]):
+            raise Refused("The film has changed since that mix.")
         return sound.mixed(settings, studio.folder(slug) / ".cache", script, film, score, film["duration"])
 
     class Handler(BaseHTTPRequestHandler):
@@ -284,6 +286,7 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                     return self.answer_json({
                         "templates": library.templates(studio),
                         "taste": library.taste(studio),
+                        "folders": library.folders(studio),
                     })
                 match = re.fullmatch(r"template/([a-z0-9-]+)/(media/[A-Za-z0-9][A-Za-z0-9._-]*)", unquote(rest))
                 if match:
@@ -312,6 +315,11 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 return self.answer(404, b"Not found", "text/plain")
             except Refused as reason:
                 return self.answer_json({"error": str(reason)}, 404)
+            except (BrokenPipeError, ConnectionResetError):
+                raise
+            except Exception as reason:
+                traceback.print_exc()
+                return self.answer_json({"error": f"narro failed: {reason}"}, 500)
 
         def stage(self, slug: str, name: str) -> None:
             """The page the editor draws the film on. The render draws with the same stage.js."""
@@ -349,7 +357,7 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                     return self.answer_json(self.begin(body))
                 if rest == "api/library":
                     return self.answer_json(self.keep(body))
-                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|voice|rename|duplicate|discard|template)", rest)
+                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|voice|rename|duplicate|discard|template|move)", rest)
                 if match:
                     return self.answer_json(self.work(match[1], match[2], body))
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)/op", rest)
@@ -368,6 +376,11 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 return self.answer_json({"ok": True})
             except (Refused, json.JSONDecodeError) as reason:
                 return self.answer_json({"error": str(reason)}, 400)
+            except (BrokenPipeError, ConnectionResetError):
+                raise
+            except Exception as reason:
+                traceback.print_exc()
+                return self.answer_json({"error": f"narro failed: {reason}"}, 500)
 
         def begin(self, body: dict) -> dict:
             title = clean_text(body.get("title"))[:120]
@@ -377,6 +390,8 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 library.start_from(studio, slug, title, str(body["template"]))
             else:
                 studio.start(slug, title, shape, body.get("kind", "video"), bool(body.get("empty")))
+            if body.get("folder"):
+                library.move(studio, slug, str(body["folder"]))
             brief = str(body.get("brief") or "").strip()
             if brief:
                 note = {
@@ -401,6 +416,12 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 library.add_taste(studio, str(body.get("says") or ""), bool(body.get("avoid")), by="person")
             elif body.get("do") == "drop":
                 library.drop_taste(studio, str(body.get("id")))
+            elif body.get("do") == "add folder":
+                library.add_folder(studio, str(body.get("name") or ""))
+            elif body.get("do") == "rename folder":
+                library.change_folder(studio, str(body.get("name")), str(body.get("to") or ""))
+            elif body.get("do") == "drop folder":
+                library.change_folder(studio, str(body.get("name")))
             elif body.get("do") == "drop template":
                 library.drop_template(studio, str(body.get("name")))
             else:
@@ -409,6 +430,11 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
             return {"ok": True}
 
         def work(self, slug: str, verb: str, body: dict) -> dict:
+            if verb == "move":
+                library.move(studio, slug, body.get("folder"))
+                hub.tell({"type": "library"})
+                hub.tell({"type": "videos"})
+                return {"ok": True}
             if verb == "template":
                 name = library.save_template(studio, slug, str(body.get("label") or ""))
                 hub.tell({"type": "library"})

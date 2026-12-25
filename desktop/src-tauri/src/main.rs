@@ -50,8 +50,8 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let elsewhere = app.clone();
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("narro")
-        .inner_size(1320.0, 860.0)
-        .min_inner_size(900.0, 560.0)
+        .inner_size(720.0, 480.0)
+        .min_inner_size(720.0, 480.0)
         .center()
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)

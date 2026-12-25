@@ -204,6 +204,7 @@
   function showPieces(kept, kind, p, leaving) {
     const count = kept.pieces.length;
     kept.pieces.forEach((piece, index) => {
+      Object.assign(piece.style, { visibility: "", opacity: "", transform: "" });
       if (kind === "type") {
         piece.style.visibility = p * count > index || p >= 1 ? "" : "hidden";
         return;

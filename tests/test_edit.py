@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import time
 
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
@@ -317,6 +318,101 @@ def test_templates_and_taste(desk):
         assert studio.film("third") == studio.film("first")
         assert json.loads((studio.folder("third") / "script" / "music.json").read_text())["style"] == "drive"
         assert problems == []
+        browser.close()
+
+
+def open_film(driver, settings, url, slug):
+    browser = open_browser(driver, settings)
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.set_default_timeout(6000)
+    page.goto(f"{url}v/{slug}")
+    page.wait_for_function("document.getElementById('film').contentDocument?.querySelector('[data-layer]')")
+    settled(page)
+    return browser, page
+
+
+def test_nothing_done_by_hand_is_lost(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    narro("new", "other", "--title", "Other")
+    path = studio.folder("clip") / "script" / "film.json"
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+
+        # Pressing a handle without moving it leaves undo and the agent's changes working.
+        hook = layer_of(studio, "clip", "hook")
+        page.mouse.click(*on_frame(page, hook["x"], hook["y"]))
+        page.mouse.click(*middle(page.locator("#hand [data-side='1 1']")))
+        page.keyboard.press("ArrowRight")
+        settled(page)
+        assert layer_of(studio, "clip", "hook")["x"] == hook["x"] + 1
+        page.keyboard.press("Meta+z")
+        settled(page)
+        assert layer_of(studio, "clip", "hook") == hook
+
+        # Copies made at once each get a name of their own.
+        page.keyboard.press("Meta+a")
+        page.keyboard.press("Meta+d")
+        page.keyboard.press("Meta+d")
+        settled(page)
+        assert len(studio.film("clip")["layers"]) == 12
+        for _ in range(2):
+            page.keyboard.press("Meta+z")
+        settled(page)
+        assert len(studio.film("clip")["layers"]) == 4
+
+        # An edit made while the agent's file has a mistake waits, and goes in once it is mended.
+        page.keyboard.press("Escape")
+        page.mouse.click(*on_frame(page, hook["x"], hook["y"]))
+        right = path.read_text()
+        path.write_text(json.dumps(json.loads(right) | {"scenes": None}))
+        expect(page.locator("#toast")).to_contain_text("saved with a mistake")
+        page.keyboard.press("Shift+ArrowRight")
+        page.wait_for_timeout(300)
+        path.write_text(right)
+        page.wait_for_timeout(1200)
+        settled(page)
+        assert layer_of(studio, "clip", "hook")["x"] == hook["x"] + 10
+
+        # Edits still on their way when another video is opened arrive all the same.
+        page.route("**/film", lambda route: (time.sleep(0.4), route.continue_()))
+        page.keyboard.press("Shift+ArrowRight")
+        page.wait_for_timeout(50)
+        page.keyboard.press("Shift+ArrowRight")
+        page.get_by_role("button", name="All videos").click()
+        page.get_by_role("link", name="Other").click()
+        page.wait_for_timeout(1500)
+        assert layer_of(studio, "clip", "hook")["x"] == hook["x"] + 30
+        browser.close()
+
+
+def test_folders(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser = open_browser(driver, settings)
+        page = browser.new_page(viewport={"width": 720, "height": 480})
+        page.set_default_timeout(6000)
+        page.goto(url)
+        page.get_by_role("button", name="New folder").click()
+        page.get_by_label("Name", exact=True).fill("Launch")
+        page.get_by_role("button", name="Create").click()
+        folder = page.get_by_role("link", name="Open folder Launch")
+        expect(folder).to_contain_text("0 videos")
+        page.get_by_role("link", name="Clip").hover()
+        page.get_by_role("button", name="Move Clip to a folder").click()
+        page.locator("#menu").get_by_role("button", name="Launch").click()
+        expect(folder).to_contain_text("1 video")
+        expect(page.get_by_role("link", name="Clip")).to_have_count(0)
+        folder.click()
+        expect(page.get_by_role("link", name="Clip")).to_be_visible()
+        shot(page, "folder")
+        page.get_by_role("button", name="Up", exact=True).click()
+        folder.hover()
+        page.get_by_role("button", name="Options for Launch").click()
+        page.get_by_role("menuitem", name="Remove the folder").click()
+        expect(folder).to_have_count(0)
+        expect(page.get_by_role("link", name="Clip")).to_be_visible()
         browser.close()
 
 

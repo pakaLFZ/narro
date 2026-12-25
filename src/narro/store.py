@@ -304,6 +304,7 @@ class Studio:
             found.append({
                 "slug": slug,
                 "title": video["title"],
+                "folder": video.get("folder"),
                 "changed": versions[-1]["created"] if versions else video["created"],
                 "ready": bool(versions),
                 "kind": film["kind"] if film else "page",

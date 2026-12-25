@@ -255,6 +255,8 @@ def check(film) -> dict:
     if not isinstance(film.get("layers"), list) or len(film["layers"]) > MAX_LAYERS:
         refuse("layers", f"is a list of at most {MAX_LAYERS}, the first on top.")
     scenes = []
+    if not isinstance(film.get("scenes", []), list):
+        refuse("scenes", "is a list such as [{\"name\": \"Hook\", \"start\": 0}].")
     for scene in film.get("scenes", []):
         if not isinstance(scene, dict) or not str(scene.get("name", "")).strip():
             refuse("a scene", "has a name and a start: {\"name\": \"Hook\", \"start\": 0}.")

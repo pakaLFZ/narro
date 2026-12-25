@@ -427,8 +427,8 @@ export function drawMusic() {
 }
 
 /* ---- forms, as folio's New deck */
-const radio = (value, now, label, about, choose) => el("button", { type: "button", class: "radio", "aria-pressed": value === now, onclick: () => choose(value) }, el("i"), el("span", {}, label), about ? el("small", {}, about) : null);
-export function newVideo(anchor, templates, go) {
+export const radio = (value, now, label, about, choose) => el("button", { type: "button", class: "radio", "aria-pressed": value === now, onclick: () => choose(value) }, el("i"), el("span", {}, label), about ? el("small", {}, about) : null);
+export function newVideo(anchor, templates, folder, go) {
   const dialog = $("dialog");
   let kind = "video";
   let shape = "vertical";
@@ -451,7 +451,7 @@ export function newVideo(anchor, templates, go) {
   const make = async (event) => {
     event.preventDefault();
     try {
-      const made = await post("api/videos", { title: name.value, kind, shape, template, brief: brief.value });
+      const made = await post("api/videos", { title: name.value, kind, shape, template, folder, brief: brief.value });
       dialog.close();
       go(made.slug);
       if (brief.value.trim()) toast("Claude has your brief. You can start on it too.");
@@ -463,6 +463,25 @@ export function newVideo(anchor, templates, go) {
   dialog.replaceChildren(el("form", { onsubmit: make }, el("label", { class: "asked" }, "Title", name), el("div", { class: "asked" }, "Kind", kinds), el("div", { class: "asked" }, "Start from", shapes), el("label", { class: "asked" }, "Ask Claude to start it", brief), el("div", { class: "row end" }, word("Cancel", () => dialog.close()), el("button", { type: "submit", class: "word solid" }, "Create"))));
   hang(dialog, anchor);
   name.focus();
+}
+/* One name to give, as folio's New folder. `make` answers with nothing, or throws what to say. */
+export function nameForm(anchor, label, hint, value, verb, make) {
+  const dialog = $("dialog");
+  const field = el("input", { class: "field", value, placeholder: hint, "aria-label": label, maxlength: 60, required: true });
+  const refused = el("div", { class: "refused", role: "alert", hidden: true });
+  const done = async (event) => {
+    event.preventDefault();
+    try {
+      await make(field.value.trim());
+      dialog.close();
+    } catch (reason) {
+      refused.hidden = false;
+      refused.textContent = reason.message;
+    }
+  };
+  dialog.replaceChildren(el("form", { onsubmit: done }, el("label", { class: "asked" }, label, field), refused, el("div", { class: "row end" }, word("Cancel", () => dialog.close()), el("button", { type: "submit", class: "word solid" }, verb))));
+  hang(dialog, anchor);
+  field.select();
 }
 /* A form hangs under the button that opened it. */
 function hang(dialog, anchor) {

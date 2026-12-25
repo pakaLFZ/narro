@@ -78,6 +78,69 @@ def drop_template(studio: Studio, name: str) -> None:
     folder.rename(trash / f"template-{name}-{uuid.uuid4().hex[:6]}")
 
 
+def folders(studio: Studio) -> list:
+    """Every folder, the empty ones too, by name."""
+    path = room(studio) / "folders.json"
+    names = set(json.loads(path.read_text()) if path.exists() else [])
+    for video in studio.root.glob("*/video.json"):
+        folder = json.loads(video.read_text()).get("folder")
+        if folder and not video.parent.name.startswith("."):
+            names.add(folder)
+    return sorted(names, key=str.casefold)
+
+
+def folder_name(studio: Studio, name: str) -> str:
+    """The name as typed; one that differs only in case is the folder already there."""
+    name = " ".join(clean_text(name).split())[:60]
+    for each in folders(studio):
+        if each.casefold() == name.casefold():
+            return each
+    return name
+
+
+def keep_folders(studio: Studio, names) -> None:
+    write_json(room(studio) / "folders.json", sorted(names, key=str.casefold))
+
+
+def add_folder(studio: Studio, name: str) -> str:
+    made = folder_name(studio, name)
+    if made in folders(studio):
+        raise Refused(f"There is a folder {made} already.")
+    keep_folders(studio, [*folders(studio), made])
+    return made
+
+
+def move(studio: Studio, slug: str, folder) -> None:
+    """Into a folder, made if it is new, or out of any with None. Nothing else about the video changes."""
+    path = studio.folder(slug) / "video.json"
+    facts = json.loads(path.read_text())
+    facts.pop("folder", None)
+    if folder:
+        facts["folder"] = folder_name(studio, folder)
+        keep_folders(studio, {*folders(studio), facts["folder"]})
+    write_json(path, facts)
+
+
+def change_folder(studio: Studio, name: str, new_name=None) -> None:
+    """Renames a folder, or with no new name takes it away and puts what it held back in the list."""
+    if name not in folders(studio):
+        raise Refused(f"There is no folder {name}.")
+    if new_name:
+        new_name = " ".join(clean_text(new_name).split())[:60]
+        if new_name.casefold() != name.casefold() and folder_name(studio, new_name) in folders(studio):
+            raise Refused(f"There is a folder {new_name} already.")
+    left = [each for each in folders(studio) if each != name]
+    for path in studio.root.glob("*/video.json"):
+        facts = json.loads(path.read_text())
+        if facts.get("folder") != name:
+            continue
+        facts.pop("folder")
+        if new_name:
+            facts["folder"] = new_name
+        write_json(path, facts)
+    keep_folders(studio, [*left, new_name] if new_name else left)
+
+
 def taste(studio: Studio) -> list:
     path = room(studio) / "taste.json"
     return json.loads(path.read_text()) if path.exists() else []

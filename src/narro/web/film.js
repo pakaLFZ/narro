@@ -41,8 +41,8 @@ export function pick(ids) {
   tell("picked");
 }
 
-export function freeId(stem) {
-  const taken = new Set(desk.film.layers.map((layer) => layer.id));
+export function freeId(stem, issued = []) {
+  const taken = new Set([...desk.film.layers.map((layer) => layer.id), ...issued]);
   let id = stem;
   for (let count = 2; taken.has(id); count += 1) id = `${stem}-${count}`;
   return id;
@@ -129,8 +129,9 @@ export function gesture() {
 }
 
 function step(from, to, way) {
+  if (moving) return;
   const each = from.pop();
-  if (!each || moving) return;
+  if (!each) return;
   to.push(each);
   const edits = each[way];
   if (each.music) {
@@ -145,36 +146,39 @@ function step(from, to, way) {
 export const undo = () => step(done, undone, "back");
 export const redo = () => step(undone, done, "go");
 
+/* Each edit remembers its video, so opening another one does not drop those still waiting. `held` is a film.json with a mistake in it: edits wait until it is mended. */
 let queue = [];
 let sending = false;
+let held = false;
 let late = null;
-export const pending = () => queue.length > 0 || sending;
+const waiting = () => queue.some((each) => each.slug === desk.slug);
+export const pending = () => !held && (waiting() || sending);
 
 function send(edits) {
-  queue.push({ path: "film", body: { edits } });
+  queue.push({ slug: desk.slug, path: "film", body: { edits } });
   flush();
 }
 
 export function setMusic(score, quiet = false) {
   if (!quiet) keepStep({ music: { go: score, back: desk.music } });
   desk.music = score;
-  queue.push({ path: "music", body: { score } });
+  queue.push({ slug: desk.slug, path: "music", body: { score } });
   flush();
   tell("music");
 }
 
+const stateOf = (slug) => fetch(api(`api/v/${slug}`)).then((answer) => (answer.ok ? answer.json() : null)).catch(() => null);
+
 async function flush() {
-  if (sending || !queue.length) return;
+  if (sending || held || !queue.length) return;
   sending = true;
-  const { slug } = desk;
   let state = null;
-  while (queue.length && slug === desk.slug) {
-    const { path, body } = queue[0];
+  while (queue.length && !held) {
+    const { slug, path, body } = queue[0];
     // Edits made while the last ones travelled go together.
-    const together = [];
-    if (path === "film") for (const each of queue) if (each.path === "film") together.push(each); else break;
-    const count = Math.max(1, together.length);
-    const sent = path === "film" ? { edits: together.flatMap((each) => each.body.edits) } : body;
+    let count = 1;
+    while (path === "film" && queue[count]?.path === "film" && queue[count].slug === slug) count += 1;
+    const sent = path === "film" ? { edits: queue.slice(0, count).flatMap((each) => each.body.edits) } : body;
     try {
       state = await post(`api/v/${slug}/${path}`, sent);
       queue.splice(0, count);
@@ -184,13 +188,17 @@ async function flush() {
         continue;
       }
       toast(reason.message);
-      queue = [];
-      done.length = undone.length = 0;
-      state = await fetch(api(`api/v/${slug}`)).then((answer) => answer.json()).catch(() => null);
+      const there = await stateOf(slug);
+      if (there?.wrong && !there.film) {
+        held = slug === desk.slug;
+        if (held) break;
+      }
+      queue = queue.filter((each) => each.slug !== slug);
+      if (slug === desk.slug) done.length = undone.length = 0;
+      state = there;
     }
   }
   sending = false;
-  if (slug !== desk.slug) return flush();
   if (state) adopt(state, true);
 }
 
@@ -201,7 +209,15 @@ function adoptLate() {
 /* What the server holds becomes what is shown, unless something here is still on its way there. */
 export function adopt(state, mine = false) {
   if (state.slug !== desk.slug) return;
-  if (queue.length || sending || moving || desk.typing) {
+  if (held && state.film) {
+    held = false;
+    desk.film = state.film;
+    for (const each of queue) if (each.slug === desk.slug && each.path === "film") apply(each.body.edits);
+    Object.assign(desk, { wrong: null, revision: state.revision });
+    tell("film");
+    return flush();
+  }
+  if (waiting() || sending || moving || desk.typing) {
     late = { ...state, mine };
     return;
   }
@@ -233,7 +249,7 @@ export const settle = adoptLate;
 
 export function enterFilm(slug) {
   Object.assign(desk, { slug, film: null, music: null, score: null, sound: null, wrong: null, revision: null, picked: [], now: 0, playing: false, typing: false });
-  queue = [];
+  held = false;
   late = moving = null;
   done.length = undone.length = 0;
 }

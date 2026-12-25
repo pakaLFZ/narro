@@ -48,6 +48,10 @@ async function hear() {
   heard.name = name;
   const bytes = await fetch(api(`api/v/${desk.slug}/sound/${name}.wav`)).then((answer) => (answer.ok ? answer.arrayBuffer() : null)).catch(() => null);
   if (heard.name !== name) return;
+  if (!bytes) {
+    heard.name = null;
+    return;
+  }
   heard.buffer = bytes?.byteLength ? await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(bytes).catch(() => null) : null;
   heard.peaks = [];
   if (heard.buffer) {
@@ -61,6 +65,10 @@ async function hear() {
   }
   if (desk.playing) sing();
   tell("sound");
+}
+
+export function hush() {
+  Object.assign(heard, { name: null, buffer: null, peaks: [] });
 }
 
 function sing() {
@@ -354,7 +362,7 @@ function sizeLayer(across, down, layer) {
     const [mx, my] = turned((across * width * box.scale) / 2, (down * height * box.scale) / 2, box.turn);
     Object.assign(set, valued(stage, first, "x", own.x + ax + mx - box.x), valued(stage, first, "y", own.y + ay + my - box.y));
     work.set([{ do: "layer", id: layer.id, set }]);
-  }, end: () => work.done() };
+  }, end: () => work.done(), still: () => work.cancel() };
 }
 
 function turnLayer(layer) {
@@ -370,7 +378,7 @@ function turnLayer(layer) {
     if (next.shiftKey || Math.abs(angle - near) < 3) angle = near;
     angle = own + ((((angle - own) % 360) + 540) % 360) - 180;
     work.set([{ do: "layer", id: layer.id, set: valued(stage, first, "rotation", angle) }]);
-  }, end: () => work.done() };
+  }, end: () => work.done(), still: () => work.cancel() };
 }
 
 hand.addEventListener("pointerdown", (event) => {
@@ -569,8 +577,8 @@ export function paste(layers = copied) {
   const ids = [];
   const shift = isPoster() ? Math.floor(desk.now) - layers[0].start : toFrame(desk.now) - Math.min(...layers.map((layer) => layer.start));
   for (const layer of layers.toReversed()) {
-    const id = freeId(layer.id.replace(/-\d+$/, ""));
-    const fresh = { ...structuredClone(layer), id: ids.includes(id) ? `${id}-${ids.length + 1}` : id, start: short(layer.start + shift), end: short(layer.end + shift) };
+    const id = freeId(layer.id.replace(/-\d+$/, ""), ids);
+    const fresh = { ...structuredClone(layer), id, start: short(layer.start + shift), end: short(layer.end + shift) };
     ids.push(fresh.id);
     edits.push({ do: "add", at: 0, layer: fresh });
   }
@@ -581,7 +589,7 @@ export function duplicate() {
   const edits = [];
   const ids = [];
   for (const layer of pickedLayers()) {
-    const id = freeId(layer.id.replace(/-\d+$/, ""));
+    const id = freeId(layer.id.replace(/-\d+$/, ""), ids);
     const fresh = { ...structuredClone(layer), id };
     const step = Math.round(desk.film.width / 36);
     for (const name of ["x", "y"]) if (fresh[name] !== undefined) fresh[name] += step;
@@ -616,7 +624,7 @@ export function split() {
   const layers = (desk.picked.length ? pickedLayers() : desk.film.layers).filter((layer) => within(layer) && !layer.locked);
   if (!layers.length) return toast("Move the playhead inside a layer to split it.");
   for (const layer of layers) {
-    const second = { ...structuredClone(layer), id: freeId(layer.id.replace(/-\d+$/, "")) };
+    const second = { ...structuredClone(layer), id: freeId(layer.id.replace(/-\d+$/, ""), ids) };
     Object.assign(second, retimed(layer, at, layer.end));
     delete second.in;
     ids.push(second.id);
@@ -670,16 +678,20 @@ export function drawTools() {
     hair(),
     iconButton("undo", "Undo (⌘Z)", undo, { disabled: !canUndo() }),
     iconButton("redo", "Redo (⇧⌘Z)", redo, { disabled: !canRedo() }),
-    hair(),
-    iconButton("frame", "Room the apps leave free", () => {
-      document.body.dataset.guides = guidesOn ? "off" : "on";
-      drawTools();
-      drawHand();
-    }, { "aria-pressed": guidesOn }),
-    iconButton("magnet", "Snap", () => {
-      desk.snapping = !desk.snapping;
-      drawTools();
-    }, { "aria-pressed": desk.snapping }));
+    ...(innerWidth < 900 ? [] : [
+      hair(),
+      iconButton("frame", "Room the apps leave free", toggleGuides, { "aria-pressed": guidesOn }),
+      iconButton("magnet", "Snap", toggleSnap, { "aria-pressed": desk.snapping }),
+    ]));
+}
+export function toggleGuides() {
+  document.body.dataset.guides = document.body.dataset.guides === "on" ? "off" : "on";
+  drawTools();
+  drawHand();
+}
+export function toggleSnap() {
+  desk.snapping = !desk.snapping;
+  drawTools();
 }
 
 onChange((what) => {

@@ -198,6 +198,9 @@ def parser() -> argparse.ArgumentParser:
     keep.add_argument("label")
     keep.add_argument("--says", default="", help="what it is for")
     does.add_parser("drop").add_argument("name")
+    verb = verbs.add_parser("move", help="put a video in a folder of the list, or take it out")
+    verb.add_argument("slug")
+    verb.add_argument("folder", nargs="?", help="left out, the video goes back to the list itself")
     verb = verbs.add_parser("taste", help="what the person likes and avoids; read it before making anything")
     does = verb.add_subparsers(dest="does")
     keep = does.add_parser("add")
@@ -359,6 +362,11 @@ def run(args, settings: dict) -> None:
             for each in library.templates(studio):
                 print(f"{each['name']}: {each['label']}, {each['film']['kind']}, {each['film']['shape']}, {each['film']['duration']:g} {'pages' if each['film']['kind'] == 'poster' else 's'}{'. ' + each['says'] if each['says'] else ''}")
         tell(settings, {"type": "library"})
+    elif args.verb == "move":
+        from .library import move
+        move(studio, args.slug, args.folder)
+        tell(settings, {"type": "library"})
+        tell(settings, {"type": "videos"})
     elif args.verb == "taste":
         from . import library
         if args.does == "add":

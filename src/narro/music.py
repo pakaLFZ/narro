@@ -275,6 +275,8 @@ def check(score: dict) -> dict:
 
 def check_hits(hits: list) -> list:
     checked = []
+    if not isinstance(hits, list):
+        raise Refused("music.json: \"hits\" is a list such as [{\"at\": 3, \"sound\": \"pop\"}].")
     for hit in hits:
         if not isinstance(hit, dict) or hit.get("sound") not in HITS:
             raise Refused(f"music.json: a hit is {{\"at\": seconds, \"sound\": one of {', '.join(HITS)}}}.")

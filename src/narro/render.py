@@ -104,7 +104,7 @@ def used_media(film: dict, script: Path) -> list:
         font = layer.get("style", {}).get("font", "")
         if font.startswith("media/"):
             names.add(font)
-        for text in (layer.get("html", ""), layer.get("css", "")):
+        for text in (layer.get("html", ""), layer.get("css", ""), layer.get("motion", "")):
             names.update(re.findall(r"media/[A-Za-z0-9][A-Za-z0-9._-]*", text))
     for name in names:
         if not (script / name).exists():
@@ -178,6 +178,19 @@ def join(settings: dict, picture: Path, sound: bytes, target: Path) -> None:
     subprocess.run([*command, "-c:v", "copy", "-movflags", "+faststart", str(target)], input=sound, check=True)
 
 
+def clear_abandoned(target: Path) -> None:
+    """Removes a version folder whose render was killed, so the next render is not refused for ever."""
+    mark = target / "render.pid"
+    if not mark.exists():
+        return
+    try:
+        os.kill(int(mark.read_text()), 0)
+    except (ProcessLookupError, ValueError):
+        shutil.rmtree(target)
+    except PermissionError:
+        pass
+
+
 def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool = False, progress=lambda percent: None) -> dict:
     from . import sound as sounds
     folder = studio.folder(slug)
@@ -195,8 +208,10 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
     versions = studio.versions(slug)
     number = versions[-1]["v"] + 1 if versions else 1
     target = studio.version_folder(slug, number)
+    clear_abandoned(target)
     try:
         target.mkdir(parents=True)
+        (target / "render.pid").write_text(str(os.getpid()))
     except FileExistsError:
         raise Refused(f"{target} exists without a finished version: another render is running, or one was killed. Delete that folder if none is running.")
     try:
@@ -211,8 +226,13 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
                     shutil.copy2(script / name, kept / name)
         else:
             shutil.copytree(script, kept, ignore=shutil.ignore_patterns(".hyperframes", "renders"))
-        digest = picture_digest(kept, film)
         score = sounds.read_score(kept)
+        if film and isinstance(score, dict) and str(score.get("file", "")).startswith("media/"):
+            track = kept / score["file"]
+            track.parent.mkdir(exist_ok=True)
+            if (script / score["file"]).exists() and not track.exists():
+                shutil.copy2(script / score["file"], track)
+        digest = picture_digest(kept, film)
         earlier = None
         for version in versions:
             if version.get("picture") == digest and (draft or not version["draft"]):
@@ -257,6 +277,7 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
             "wave": sounds.heard(mixed),
             "reused": earlier["v"] if earlier else None,
         } | facts
+        (target / "render.pid").unlink()
         write_json(target / "version.json", version)
         return version
     except BaseException:
