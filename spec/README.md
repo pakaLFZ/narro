@@ -210,6 +210,18 @@ Left out as work for long films: linked picture and sound, sync locks, several c
 - Checked by `tests/test_demo.py` and `tests/test_cli.py`.
 - A hand's movement is drawn as a [minimum-jerk](https://www.jneurosci.org/content/5/7/1688) curve on a slight arc.
 
+## The bank of other people's demos
+
+"make a refereence bank, which, ideally u can watch the x videos to learn how the videos are made, what elements they have, and find tool demo x post that has high reads for us to learn. I want a searchable database for this on mac. no need for gui for now"
+
+"u shall ask the subagent to track x posts now"
+
+- `narro bank` is one SQLite file, `bank.sqlite`, in the studio. It keeps links, counts and notes, never the videos.
+- A post is watched by an agent in a browser, signed out, and written down in our own words: the hook, each shot with its seconds, the cuts, the elements from a fixed list, the ending, and what is worth copying.
+- `find` takes words, a field, elements and a least number of views. `patterns` counts what the watched videos have in common. `show` prints everything on one post.
+- Counts are readings with a day, never overwritten, so growth can be seen. `due` lists the posts to read again; an agent opens them and keeps the numbers with `read`. Nothing reads X by itself.
+- First filled on 2026-12-26 with 30 posts, all watched. Checked by `tests/test_bank.py`.
+
 ## Select and comment
 
 "make sure it has the most up to date folio select and comment feature built in"

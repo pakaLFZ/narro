@@ -106,6 +106,16 @@ Your taste is a list of what you like and what to avoid. Claude reads it before 
 
 Claude can also measure a video you like, compare two videos, and turn a structure into a template: `narro study`, `narro compare`, `narro template`.
 
+## Learn from other demos
+
+```bash
+narro bank find terminal zoom --views 100k
+narro bank patterns --field science
+narro bank show "AlphaFold 3"
+```
+
+The bank keeps links to demo posts, how often they were seen on each day they were read, and notes on how their videos are made. It does not keep the videos.
+
 ## Your own voice
 
 1. Clone your voice at [elevenlabs.io](https://elevenlabs.io), or connect first and clone from a recording in narro.

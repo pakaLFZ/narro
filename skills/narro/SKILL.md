@@ -209,6 +209,12 @@ To make a template from a reference:
 
 A template keeps the film, its music and its media, so take the person's private pictures out first.
 
+## The bank of demos
+
+Before planning a demo, see what worked for others: `narro bank find terminal zoom --views 100k`, `narro bank patterns --field science`, `narro bank show TOOL`. A pattern is something many did, not proof that it brought the views. Take structure and pace from it, never pictures, words or music.
+
+`narro bank add FILE` takes posts (`url`, `tool`, `handle`, `field`, `shows`, `style`, `posted`), readings (`url`, `read_at`, `views`, `likes`) and notes (`url`, `seconds`, `hook`, `shots`, `elements`, `ending`, `lessons`), as a JSON list or one object a line. `narro bank due` lists posts whose counts are old: open each one, then `narro bank read URL --views 2.3m`. Write only what you saw.
+
 ## Taste
 
 - `narro taste add "Titles are left-aligned and heavy" --said "their exact words" --from NAME`, with `--avoid` for something to stay away from. `narro taste drop ID` removes one.
