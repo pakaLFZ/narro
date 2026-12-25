@@ -1,0 +1,11 @@
+{
+ "style": "calm",
+ "seed": 2,
+ "level": 0,
+ "hits": [
+  {
+   "at": 2.5,
+   "sound": "whoosh"
+  }
+ ]
+}

@@ -1,0 +1,367 @@
+{
+ "kind": "video",
+ "shape": "vertical",
+ "width": 1080,
+ "height": 1920,
+ "duration": 9,
+ "fps": 30,
+ "background": "#f4f1ea",
+ "scenes": [
+  {
+   "name": "Hook",
+   "start": 0
+  },
+  {
+   "name": "Pieces",
+   "start": 0.5
+  },
+  {
+   "name": "Line",
+   "start": 6.4
+  }
+ ],
+ "layers": [
+  {
+   "id": "cursor",
+   "name": "Cursor",
+   "type": "cursor",
+   "start": 0,
+   "end": 6.8,
+   "style": {
+    "size": 130
+   },
+   "keys": {
+    "x": [
+     {
+      "t": 0.5,
+      "v": -150
+     },
+     {
+      "t": 1.7,
+      "v": 400
+     },
+     {
+      "t": 2.6,
+      "v": 1370
+     },
+     {
+      "t": 3.8,
+      "v": 760
+     },
+     {
+      "t": 4.7,
+      "v": 1370
+     },
+     {
+      "t": 5.9,
+      "v": 580
+     },
+     {
+      "t": 6.6,
+      "v": 1240
+     }
+    ],
+    "y": [
+     {
+      "t": 0.5,
+      "v": 1570
+     },
+     {
+      "t": 1.7,
+      "v": 690
+     },
+     {
+      "t": 2.6,
+      "v": 1570
+     },
+     {
+      "t": 3.8,
+      "v": 690
+     },
+     {
+      "t": 4.7,
+      "v": 1570
+     },
+     {
+      "t": 5.9,
+      "v": 1050
+     },
+     {
+      "t": 6.6,
+      "v": 1700
+     }
+    ]
+   },
+   "clicks": [
+    {
+     "t": 0.5,
+     "until": 1.7
+    },
+    {
+     "t": 2.6,
+     "until": 3.8
+    },
+    {
+     "t": 4.7,
+     "until": 5.9
+    }
+   ]
+  },
+  {
+   "id": "hook",
+   "name": "Put it together",
+   "type": "text",
+   "start": 0,
+   "end": 6.3,
+   "x": 504,
+   "y": 360,
+   "style": {
+    "size": 112,
+    "weight": 800,
+    "width": 768,
+    "align": "center",
+    "line": 1.02,
+    "spacing": -0.04,
+    "color": "#1c1c1e"
+   },
+   "out": {
+    "kind": "fade",
+    "seconds": 0.25
+   },
+   "text": "Put it together"
+  },
+  {
+   "id": "line",
+   "name": "All in one place",
+   "type": "text",
+   "start": 6.4,
+   "end": 9,
+   "x": 504,
+   "y": 360,
+   "style": {
+    "size": 112,
+    "weight": 800,
+    "width": 768,
+    "align": "center",
+    "line": 1.02,
+    "spacing": -0.04,
+    "color": "#1c1c1e"
+   },
+   "in": {
+    "kind": "words",
+    "seconds": 0.6
+   },
+   "text": "All in one place"
+  },
+  {
+   "id": "card-3",
+   "name": "Third piece",
+   "type": "shape",
+   "start": 0,
+   "end": 9,
+   "x": 510,
+   "y": 980,
+   "style": {
+    "width": 320,
+    "height": 320,
+    "radius": 44,
+    "fill": "#7d5cff",
+    "shadow": 40
+   },
+   "keys": {
+    "x": [
+     {
+      "t": 0,
+      "v": 1300,
+      "ease": "hold"
+     },
+     {
+      "t": 4.7,
+      "v": 1300
+     },
+     {
+      "t": 5.9,
+      "v": 510
+     }
+    ],
+    "y": [
+     {
+      "t": 0,
+      "v": 1500,
+      "ease": "hold"
+     },
+     {
+      "t": 4.7,
+      "v": 1500
+     },
+     {
+      "t": 5.9,
+      "v": 980
+     }
+    ],
+    "rotation": [
+     {
+      "t": 4.7,
+      "v": 14,
+      "ease": "out"
+     },
+     {
+      "t": 5.9,
+      "v": 0
+     }
+    ],
+    "scale": [
+     {
+      "t": 5.9,
+      "v": 1.08,
+      "ease": "back"
+     },
+     {
+      "t": 6.2,
+      "v": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "card-2",
+   "name": "Second piece",
+   "type": "shape",
+   "start": 0,
+   "end": 9,
+   "x": 690,
+   "y": 620,
+   "style": {
+    "width": 320,
+    "height": 320,
+    "radius": 44,
+    "fill": "#ff6b6b",
+    "shadow": 40
+   },
+   "keys": {
+    "x": [
+     {
+      "t": 0,
+      "v": 1300,
+      "ease": "hold"
+     },
+     {
+      "t": 2.6,
+      "v": 1300
+     },
+     {
+      "t": 3.8,
+      "v": 690
+     }
+    ],
+    "y": [
+     {
+      "t": 0,
+      "v": 1500,
+      "ease": "hold"
+     },
+     {
+      "t": 2.6,
+      "v": 1500
+     },
+     {
+      "t": 3.8,
+      "v": 620
+     }
+    ],
+    "rotation": [
+     {
+      "t": 2.6,
+      "v": 14,
+      "ease": "out"
+     },
+     {
+      "t": 3.8,
+      "v": 0
+     }
+    ],
+    "scale": [
+     {
+      "t": 3.8,
+      "v": 1.08,
+      "ease": "back"
+     },
+     {
+      "t": 4.1,
+      "v": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "card-1",
+   "name": "First piece",
+   "type": "shape",
+   "start": 0,
+   "end": 9,
+   "x": 330,
+   "y": 620,
+   "style": {
+    "width": 320,
+    "height": 320,
+    "radius": 44,
+    "fill": "#ffd60a",
+    "shadow": 40
+   },
+   "keys": {
+    "x": [
+     {
+      "t": 0,
+      "v": -220,
+      "ease": "hold"
+     },
+     {
+      "t": 0.5,
+      "v": -220
+     },
+     {
+      "t": 1.7,
+      "v": 330
+     }
+    ],
+    "y": [
+     {
+      "t": 0,
+      "v": 1500,
+      "ease": "hold"
+     },
+     {
+      "t": 0.5,
+      "v": 1500
+     },
+     {
+      "t": 1.7,
+      "v": 620
+     }
+    ],
+    "rotation": [
+     {
+      "t": 0.5,
+      "v": 14,
+      "ease": "out"
+     },
+     {
+      "t": 1.7,
+      "v": 0
+     }
+    ],
+    "scale": [
+     {
+      "t": 1.7,
+      "v": 1.08,
+      "ease": "back"
+     },
+     {
+      "t": 2.0,
+      "v": 1
+     }
+    ]
+   }
+  }
+ ]
+}

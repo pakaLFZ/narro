@@ -71,3 +71,46 @@ def test_music_kept_with_the_media_is_rendered(home):
     studio.set_music("clip", {"file": "media/song.wav"})
     engine.render(settings, studio, "clip", "Song")
     assert engine.media_facts(settings, studio.version_folder("clip", 1) / "video.mp4")["sound"]
+
+
+def test_every_template_that_comes_with_narro_is_a_film(home):
+    settings, studio, path = home
+    from narro import library
+    names = []
+    for template in library.templates(studio):
+        names.append(template["name"])
+        script = library.start_from(studio, f"try-{template['name']}", "Try", template["name"]).parent
+        film = studio.film(f"try-{template['name']}")
+        engine.used_media(film, script)
+        sound.resolve(sound.read_score(script), film["duration"], films.scenes_of(film))
+        for layer in film["layers"]:
+            if layer["type"] == "screen":
+                style = layer["style"]
+                assert style["height"] == films.screen_height(style["frame"], style["width"], layer["ratio"])
+    assert names == ["cursor-builds", "demo-phone", "demo-vertical", "demo-wide"]
+
+
+def test_a_recording_fills_the_screen_of_a_template(home):
+    settings, studio, path = home
+    from narro import library
+    script = library.start_from(studio, "demo", "Demo", "demo-vertical").parent
+    subprocess.run([engine.tool(settings, "ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc=s=640x400:r=30:d=11", "-pix_fmt", "yuv420p", str(script / "media" / "take.mp4")], check=True)
+    made = {
+        "src": "media/take.mp4",
+        "duration": 11,
+        "width": 640,
+        "height": 400,
+        "path": [[0, 0.5, 0.9], [2, 0.2, 0.2, 1]],
+        "clicks": [{"t": 2.3, "until": 2.4, "x": 0.2, "y": 0.2}],
+        "zooms": [{"start": 1.5, "end": 4, "x": 0.3, "y": 0.3, "scale": 1.8}],
+        "moments": [{"t": 0, "say": "First"}, {"t": 5, "say": "Second"}],
+    }
+    before = studio.film("demo")
+    studio.fill_screen("demo", made, "screen", 0, True)
+    after = studio.film("demo")
+    layers = {layer["id"]: layer for layer in after["layers"]}
+    assert after["duration"] == before["duration"] + 3
+    assert (layers["screen"]["start"], layers["screen"]["end"]) == (2.5, 13.5)
+    assert layers["close"]["start"] == 13.5 and after["scenes"][-1]["start"] == 13.5
+    assert [line["text"] for line in layers["steps"]["lines"]] == ["First", "Second"]
+    assert layers["screen"]["style"]["frame"] == "window"

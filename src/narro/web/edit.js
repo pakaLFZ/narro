@@ -231,6 +231,7 @@ export function drawHand() {
       if (layer.keys?.x || layer.keys?.y) drawPath(svg, layer);
       svg.append(outline(box, "picked"));
       if (layers.length === 1 && !layer.locked) drawHandles(svg, layer, box);
+      if (layers.length === 1 && layer.type === "screen" && !layer.locked && layer.style?.pointer !== "none") drawPointerHandle(svg, layer, box);
     }
   }
   for (const [axis, at] of guides) svg.append(axis === "x" ? shape("line", { class: "guide", x1: at, x2: at, y1: 0, y2: height }) : shape("line", { class: "guide", y1: at, y2: at, x1: 0, x2: width }));
@@ -263,6 +264,38 @@ function drawHandles(svg, layer, box) {
   }
   const [x, y] = corner({ ...box, height: box.height + (TURN_AWAY * 2) / scale }, 0, -1);
   svg.append(shape("circle", { class: "handle turn", cx: x, cy: y, r: size / 1.7, "data-turn": "" }));
+}
+
+/* The pointer on a screen: dragged on the picture, it glides to that place by this moment. */
+function drawPointerHandle(svg, layer, box) {
+  const shown = stage.screenOf(layer, desk.now);
+  const [px, py] = shown.point ?? [0.5, 0.5];
+  const { view, wide, high, left, top } = shown;
+  const across = left + ((px - view.left) * wide) / view.wide - layerSize(layer, "width") / 2;
+  const down = top + ((py - view.top) * high) / view.wide - layerSize(layer, "height") / 2;
+  const [x, y] = turned(across * box.scale, down * box.scale, box.turn);
+  svg.append(shape("circle", { class: `handle point ${shown.point ? "" : "unset"}`, cx: box.x + x, cy: box.y + y, r: 9 / scale, "data-point": "" }));
+}
+const layerSize = (layer, name) => stage.sizeOf(layer.id)[name];
+function movePointer(layer) {
+  const first = structuredClone(layer);
+  const box = boxOf(layer);
+  const { m, view, wide, high, left, top } = stage.screenOf(layer, desk.now);
+  const at = short(m);
+  const work = gesture();
+  return { move(_dx, _dy, next) {
+    const [x, y] = spot(next);
+    const [across, down] = turned(x - box.x, y - box.y, -box.turn);
+    const px = short(within(((across / box.scale + layerSize(layer, "width") / 2 - left) / wide) * view.wide + view.left, 0, 1));
+    const py = short(within(((down / box.scale + layerSize(layer, "height") / 2 - top) / high) * view.wide + view.top, 0, 1));
+    const near = 0.5 / desk.film.fps;
+    const path = (first.path ?? []).filter((point) => Math.abs(point[0] - at) > near);
+    if (!path.length && at > near) path.push([0, 0.5, 0.92]);
+    path.push([at, px, py, 1]);
+    path.sort((a, b) => a[0] - b[0]);
+    const clicks = (first.clicks ?? []).map((click) => (Math.abs(click.t - at) <= near ? { ...click, x: px, y: py } : click));
+    work.set([{ do: "layer", id: layer.id, set: { path, clicks } }]);
+  }, end: () => work.done(), still: () => work.cancel() };
 }
 
 /* ---- moving, sizing, turning */
@@ -382,7 +415,7 @@ function turnLayer(layer) {
 }
 
 hand.addEventListener("pointerdown", (event) => {
-  if (!desk.film || !stage || event.button) return;
+  if (!desk.film || !stage || event.button || document.body.classList.contains("cinema")) return;
   event.preventDefault();
   if (document.activeElement !== document.body) document.activeElement?.blur();
   pause();
@@ -392,6 +425,7 @@ hand.addEventListener("pointerdown", (event) => {
     return drag(event, sizeLayer(across, down, one));
   }
   if (event.target.dataset?.turn !== undefined) return drag(event, turnLayer(one));
+  if (event.target.dataset?.point !== undefined) return drag(event, movePointer(one));
   const point = spot(event);
   const top = under(point);
   // The frame is drawn again at every press, so the browser's own double click never comes.
@@ -499,11 +533,97 @@ export function addHtml() {
   const place = middle();
   add({ id: freeId("html"), name: "HTML", type: "html", ...span(), x: place.x, y: place.y, html: "<div class=\"note\">HTML</div>", css: ".note { font: 700 90px \"Inter Variable\"; color: #888888; }", motion: "", style: { width: place.width, height: Math.round(place.width / 2) } });
 }
+/* ---- demos: a screen in its window, and a cursor that can take any layer along */
+const barOf = (frame, width) => (frame === "window" || frame === "browser" ? Math.round(Math.max(24, width * 0.04)) : 0);
+export function screenHeight(frame, width, ratio) {
+  const edge = frame === "phone" ? Math.round(width * 0.035) : 0;
+  return Math.round(barOf(frame, width) + edge * 2 + (width - edge * 2) / ratio);
+}
+/* The view goes to each place something is pressed. Presses close in time share one view, as wide as they are apart; soon after one another, it pans. */
+export function zoomsFor(clicks, until) {
+  const zooms = [];
+  for (const click of clicks) {
+    if (click.x === undefined) continue;
+    const last = zooms.at(-1);
+    const start = Math.max(0, click.t - 0.9);
+    const end = Math.min(until, click.until + 1.4);
+    if (last && start <= last.end) {
+      last.end = end;
+      last.at.push(click);
+      continue;
+    }
+    if (last && start - last.end < 1.5) last.end = start;
+    zooms.push({ start, end, at: [click] });
+  }
+  return zooms.map(({ start, end, at }) => {
+    const xs = at.map((click) => click.x);
+    const ys = at.map((click) => click.y);
+    const spread = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    return { start: short(start), end: short(end), x: short((Math.max(...xs) + Math.min(...xs)) / 2), y: short((Math.max(...ys) + Math.min(...ys)) / 2), scale: short(within(1 / (spread + 0.52), 1.2, 1.9)) };
+  }).filter((zoom) => zoom.end - zoom.start > 0.3);
+}
+export function addScreen(made, name = "Screen") {
+  const phone = made.width < made.height;
+  const place = middle();
+  const ratio = short(made.width / made.height);
+  const frame = phone ? "phone" : "window";
+  const width = Math.round(phone ? Math.min(place.width, place.height * ratio) : Math.min(desk.film.width * 0.9, place.width * 1.15, desk.film.height * 0.8 * ratio));
+  const lasting = span(made.duration || desk.film.duration);
+  const more = [];
+  if (made.duration && lasting.start + made.duration > desk.film.duration) {
+    lasting.end = short(Math.min(600, lasting.start + made.duration));
+    more.push({ do: "film", set: { duration: lasting.end } });
+  }
+  add({ id: freeId("screen"), name, type: "screen", src: made.src, ratio, ...lasting, x: Math.round(desk.film.width / 2), y: place.y, path: made.path ?? [], clicks: made.clicks ?? [], zooms: made.zooms ?? [], volume: made.sound ? 1 : 0, style: { frame, width, height: screenHeight(frame, width, ratio), radius: Math.round(width * (phone ? 0.12 : 0.018)) } }, more);
+}
+export function asScreen(layer) {
+  const media = stage.node(layer.id).querySelector("img, video");
+  const ratio = short((media.naturalWidth || media.videoWidth || 16) / (media.naturalHeight || media.videoHeight || 10));
+  const width = layer.style.width ?? 800;
+  const frame = ratio < 0.8 ? "phone" : "window";
+  const set = { type: "screen", ratio, "style.fit": null, "style.frame": frame, "style.height": screenHeight(frame, width, ratio), "style.radius": Math.round(width * (frame === "phone" ? 0.12 : 0.018)) };
+  change([{ do: "layer", id: layer.id, set }]);
+}
+export function addCursor() {
+  const place = middle();
+  add({ id: freeId("cursor"), name: "Cursor", type: "cursor", ...span(desk.film.duration), x: place.x, y: place.y, clicks: [], style: { size: Math.round(desk.film.width / 10) } });
+}
+/* A cursor comes in, takes hold of the layer where its motion begins, lets go where it ends, and leaves. */
+export function dragWithCursor(layer) {
+  const xs = layer.keys?.x ?? [];
+  const ys = layer.keys?.y ?? [];
+  const times = [...new Set([...xs, ...ys].map((key) => key.t))].sort((a, b) => a - b);
+  if (times.length < 2) return toast("Give it two places first: press record, move the playhead, then move the layer.");
+  const come = 0.7;
+  const begins = short(Math.max(0, layer.start + times[0] - come));
+  const shift = layer.start - begins;
+  const ends = short(Math.min(desk.film.duration, layer.start + times.at(-1) + come));
+  const size = Math.round(desk.film.width / 10);
+  const box = stage.sizeOf(layer.id);
+  const grip = [Math.min(box.width / 4, size / 2), Math.min(box.height / 4, size / 2)];
+  const keys = {};
+  for (const [name, own, off, away] of [["x", xs, grip[0], size * 2], ["y", ys, grip[1], size * 2.4]]) {
+    const moved = own.length ? own.map((key) => ({ ...key, t: short(key.t + shift), v: short(key.v + off) })) : [{ t: short(times[0] + shift), v: short(stage.valueOf(layer, name, 0) + off) }];
+    keys[name] = [];
+    if (moved[0].t > 0.1) keys[name].push({ t: 0, v: short(moved[0].v + away), ease: "inout" });
+    keys[name].push(...moved, { t: short(ends - begins), v: short(moved.at(-1).v + away) });
+  }
+  const cursor = { id: freeId("cursor"), name: `Cursor on ${layer.name}`.slice(0, 80), type: "cursor", start: begins, end: ends, keys, clicks: [{ t: short(times[0] + shift), until: short(times.at(-1) + shift) }], style: { size } };
+  change([{ do: "add", at: Math.max(0, desk.film.layers.indexOf(layer)), layer: cursor }]);
+  pick([cursor.id]);
+}
+
 export function addVoice(made, text) {
   const start = short(toFrame(desk.now));
   const end = short(start + made.duration);
   const more = end > desk.film.duration ? [{ do: "film", set: { duration: short(Math.ceil(end * 2) / 2) } }] : [];
   add({ id: freeId("voice"), name: text.slice(0, 40), type: "audio", src: made.src, voice: true, start, end }, more);
+  return start;
+}
+/* The words on the picture, timed to the voice that said them. */
+export function captionVoice(start, made) {
+  const place = middle();
+  add({ id: freeId("captions"), name: "Captions", type: "captions", start, end: short(start + made.duration), x: place.x, y: Math.round(place.y + place.height * 0.36), lines: made.lines, style: { size: Math.round(desk.film.width / 17), weight: 800, width: place.width, color: "#ffffff", stroke: "#000000", stroke_width: 10 } });
 }
 
 export async function addFiles(files, at) {
@@ -610,6 +730,10 @@ export function retimed(layer, start, end) {
     set.keys = {};
     for (const [name, keys] of Object.entries(layer.keys)) set.keys[name] = keys.map((key) => ({ ...key, t: short(key.t - shift) }));
   }
+  if (layer.type === "cursor" && layer.clicks) {
+    set.clicks = [];
+    for (const click of layer.clicks) if (click.until - shift > 0) set.clicks.push({ t: short(Math.max(0, click.t - shift)), until: short(click.until - shift) });
+  }
   if (layer.lines) {
     set.lines = [];
     for (const line of layer.lines) if (line.end - shift > 0) set.lines.push({ ...line, start: short(Math.max(0, line.start - shift)), end: short(line.end - shift) });
@@ -674,7 +798,9 @@ export function drawTools() {
     iconButton("circle", "Circle", () => addShape("ellipse")),
     iconButton("image", isPoster() ? "Picture" : "Picture, video or sound", choose),
     isPoster() ? "" : iconButton("captions", "Captions", addCaptions),
-    iconButton("code", "HTML", addHtml),
+    innerWidth < 900 ? "" : iconButton("code", "HTML", addHtml),
+    iconButton("cursor", "Cursor", addCursor),
+    isPoster() ? "" : iconButton("screen", "Record a window or the screen", (event) => tell({ record: event.currentTarget })),
     hair(),
     iconButton("undo", "Undo (⌘Z)", undo, { disabled: !canUndo() }),
     iconButton("redo", "Redo (⇧⌘Z)", redo, { disabled: !canRedo() }),

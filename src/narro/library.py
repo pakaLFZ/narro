@@ -20,8 +20,14 @@ def room(studio: Studio) -> Path:
     return folder
 
 
+BUILT_IN = Path(__file__).parent / "templates"
+
+
 def template_folder(studio: Studio, name: str) -> Path:
+    """The person's own template, or one that comes with narro."""
     folder = room(studio) / "templates" / name
+    if NAME.match(name) and not folder.exists():
+        folder = BUILT_IN / name
     if not NAME.match(name) or not (folder / "template.json").exists():
         raise Refused(f"There is no template {name}. `narro template list` shows them.")
     return folder
@@ -29,7 +35,13 @@ def template_folder(studio: Studio, name: str) -> Path:
 
 def templates(studio: Studio) -> list:
     found = []
-    for path in sorted((room(studio) / "templates").glob("*/template.json")):
+    own = sorted((room(studio) / "templates").glob("*/template.json"))
+    names = {path.parent.name for path in own}
+    paths = [*own]
+    for path in sorted(BUILT_IN.glob("*/template.json")):
+        if path.parent.name not in names:
+            paths.append(path)
+    for path in paths:
         try:
             film = films.check(json.loads((path.parent / "film.json").read_text()))
         except (Refused, json.JSONDecodeError):
@@ -73,6 +85,8 @@ def start_from(studio: Studio, slug: str, title: str, name: str) -> Path:
 
 def drop_template(studio: Studio, name: str) -> None:
     folder = template_folder(studio, name)
+    if folder.parent == BUILT_IN:
+        raise Refused(f"{name} comes with narro and stays.")
     trash = studio.root / ".trash"
     trash.mkdir(exist_ok=True)
     folder.rename(trash / f"template-{name}-{uuid.uuid4().hex[:6]}")

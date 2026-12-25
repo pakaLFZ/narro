@@ -107,7 +107,7 @@ def resolve(score, duration: float, scenes: list):
 def sounding(film) -> list:
     layers = []
     for layer in film["layers"] if film else []:
-        if layer["type"] in {"audio", "video"} and not layer.get("hidden") and layer["volume"] > 0 and layer["start"] < film["duration"]:
+        if layer["type"] in {"audio", "video", "screen"} and not layer.get("hidden") and layer["volume"] > 0 and layer["start"] < film["duration"]:
             layers.append(layer)
     return layers
 

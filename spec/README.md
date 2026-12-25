@@ -135,6 +135,51 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 - The timeline has no counterpart in folio, and is drawn from the same colours, sizes and buttons.
 - Checked by `tests/test_look.py`: 18 controls, light and dark, against values read from folio running with its desktop scripts (`tests/folio_look.json`). The one value left out is the paper behind a thumbnail, which the picture covers.
 
+## Folders, and the size at the start
+
+"like folio, add folder option for me to organize stuff. also, make the default size of the app smal land the default size use the minimum size when start"
+
+- The list has folders as folio's has: New folder, a button on each row to move it, a folder opened in place with the way back above it. A folder is a name kept with each video, so moving one changes nothing else about it. Removing a folder puts what it held back in the list.
+- The window opens at 720 x 480, its smallest size and folio's own. Under 900 px the right pane lies over the picture and starts shut, and the least used buttons go into a "..." menu.
+- Checked by `tests/test_edit.py`, at that size.
+
+## Demos: a cursor, clicks, zooms and recording
+
+"it should also support \"like cursor drag\" effect and recording of apps and desktops, or somehow achieve the same effect, for demo videos made production. search how this can be made easy, and turn into our templates for future use"
+
+| Part | How it is met |
+|---|---|
+| Recording an app or the desktop | a small recorder in the Mac app takes a window or a screen without its pointer, and logs where the pointer was and when it was pressed |
+| The same effect without recording | `narro demo` plays a list of steps on a web page in a hidden browser; or a screenshot takes a pointer set by hand |
+| The pointer | drawn by narro: it glides, shrinks when it presses, sends out a ring, and keeps the ring while it drags |
+| Zoom to the action | from the clicks: presses close in time share one view, soon after one another it pans |
+| Cursor drag on anything | a cursor layer that moves with any layer; "A cursor drags it" makes one from the layer's own motion |
+| Templates | `demo-vertical`, `demo-wide`, `demo-phone` and `cursor-builds` come with narro |
+
+- Keeping the pointer apart from the recording is how [Screenize](https://github.com/syi0808/screenize), [Reframed](https://github.com/jkuri/reframed) and [OpenScreen](https://github.com/siddharthvaddem/openscreen) get a smooth pointer and automatic zooms. Apple's ScreenCaptureKit records without the pointer by its [showsCursor](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration) setting.
+- Scripted web demos: [playcast](https://github.com/kolodny/playcast), [tourcast](https://pypi.org/project/tourcast/), [pagecast](https://github.com/mcpware/pagecast) and [playwright-recast](https://thepatriczek.github.io/playwright-recast/docs/pipeline/cursor-overlay) play steps with a drawn cursor and zooms. narro differs in that the result stays layers the person can change.
+- A hand's movement is drawn as a [minimum-jerk](https://www.jneurosci.org/content/5/7/1688) curve on a slight arc.
+
+## Full screen
+
+"also, add an option for the currently being prepared video to be played in full screen"
+
+- F, or the button beside play, shows the picture alone and plays it live with its sound, without a render. Space pauses, the arrows step, Esc comes back. It works for a film, a poster and a rendered version. The pointer hides when it rests.
+- Checked by `tests/test_edit.py`.
+
+"the line is either penenrating when its not supposed to, or being somehow covered"
+
+- The playhead is one line over every row, the ruler and the music too, and never over the names at the left. Checked by `tests/test_edit.py`, pixel by pixel down the line.
+
+## Your own voice
+
+"also prepare something like eleven lab audio api so that I can use a clone of my voice"
+
+- Under Music, Voice: Connect ElevenLabs takes the person's API key, checks it, and keeps it in the Mac's keychain. Their own voices then come first in the list, for them and for the agent. A clone can also be made there from a recording, after saying it is their own voice or that its speaker agreed.
+- Only the words to speak go to ElevenLabs, and only when one of its voices is chosen; the panel says so. Kokoro's voices stay on the Mac.
+- The voice comes back with the time of each letter ([with-timestamps](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps)), so captions match it. The model is [Eleven v4](https://elevenlabs.io/docs/overview/models), which their documentation gives for cloned voices; `elevenlabs_model` in the config names another. Also used: [List voices](https://elevenlabs.io/docs/api-reference/voices/search), [Create a clone](https://elevenlabs.io/docs/api-reference/voices/ivc/create), and [API keys](https://elevenlabs.io/docs/api-reference/authentication), which can be given a credit limit.
+- Checked by `tests/test_voice.py` against a stand-in for their server. It has not been run with a real account.
+
 ## Studying videos, templates and taste
 
 "it should also support video analysis for agents, so that agents can compare videos frame by frame and save templates, preferenes, and taste"
@@ -151,4 +196,4 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 - Taste is one list. The person sees, adds to and strikes out the same entries in the editor. `narro new` prints it, so the agent meets it before it begins. The agent adds only what the person said or clearly chose.
 - Cuts follow [PySceneDetect's adaptive detector](https://www.scenedetect.com/docs/head/api/detectors.html): a frame's change against the average change around it. Tempo follows [Ellis](https://www.ee.columbia.edu/~dpwe/talks/ellis-coversong-mirex06-poster.pdf); it can come out at half or double.
 - Memory of the user's preferences: [UniVA](https://arxiv.org/pdf/2511.08521) names it as one of three levels of a video agent's memory.
-- Templates and taste are checked by `tests/test_edit.py`. Study, frames and compare were run on rendered films: study found both cuts of a three-scene film at their exact times. It counted a four-scene film as one shot, because only the words changed over a plain backdrop.
+- Templates and taste are checked by `tests/test_edit.py`. Study, frames and compare are checked by `tests/test_study.py`, on made clips with known cuts, tempo and changes. narro's soft scene changes are not hard cuts, so for its own videos study also lists the scenes as written.

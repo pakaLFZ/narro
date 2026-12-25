@@ -406,24 +406,6 @@ def media_facts(settings: dict, path: Path) -> dict:
     return facts
 
 
-def speak(settings: dict, text: str, voice: str, target: Path) -> None:
-    """A voice made on this machine (Kokoro, through the engine)."""
-    import sys
-    if not re.fullmatch(r"[a-z]{2}_[a-z]+", voice):
-        raise Refused("A voice is named like af_heart or zf_xiaobei. `narro voice --list` shows them.")
-    environ = environment(settings) | {
-        "HYPERFRAMES_PYTHON": sys.executable,
-    }
-    with open(target.with_suffix(".txt"), "w") as words:
-        words.write(text)
-    try:
-        result = subprocess.run([engine_command(settings), "tts", "--text-file", words.name, "-v", voice, "-o", str(target)], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    finally:
-        Path(words.name).unlink()
-    if result.returncode or not target.exists():
-        raise Refused(f"No voice was made:\n{(result.stdout + result.stderr)[-800:]}\nIt needs: pip install 'narro[voice]'")
-
-
 def still(settings: dict, video: Path, facts: dict, frame: int, target: Path, drawing=()) -> Path:
     """Exactly that frame, with a note's drawing on it."""
     frame = max(0, min(facts["frames"] - 1, frame))

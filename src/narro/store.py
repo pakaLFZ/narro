@@ -151,6 +151,71 @@ class Studio:
                 raise Refused("This video is a page of its own, so it is changed in its script, not here.")
             write_json(self.folder(slug) / "script" / "film.json", films.change(film, edits))
 
+    def fill_screen(self, slug: str, made: dict, into=None, at: float = 0, captions: bool = False) -> dict:
+        """A recording, with its pointer, clicks and zooms, as a screen layer: one that is there, which keeps its place and frame, or a new one."""
+        from . import film as films
+        film = self.film(slug)
+        if film is None:
+            raise Refused("This video is a page of its own, so it takes no layers.")
+        ratio = made["width"] / made["height"]
+        old = None
+        for layer in film["layers"]:
+            if layer["id"] == into:
+                old = layer
+        if into and (old is None or old["type"] != "screen"):
+            raise Refused(f"There is no screen layer {into} in {slug}. `narro check {slug}` lists the layers.")
+        start = old["start"] if old else at
+        fresh = {
+            "src": made["src"],
+            "ratio": round(ratio, 4),
+            "from": 0,
+            "path": made["path"],
+            "clicks": made["clicks"],
+            "zooms": made["zooms"],
+            "start": start,
+            "end": round(start + made["duration"], 3),
+        }
+        edits = []
+        if old:
+            # What comes after the screen keeps its distance from it.
+            later = fresh["end"] - old["end"]
+            for other in film["layers"]:
+                if other["id"] != into and other["start"] >= old["end"] - 0.01:
+                    edits.append({"do": "layer", "id": other["id"], "set": {"start": round(other["start"] + later, 3), "end": round(other["end"] + later, 3)}})
+                elif other["id"] != into and other["end"] >= old["end"] - 0.01:
+                    edits.append({"do": "layer", "id": other["id"], "set": {"end": round(other["end"] + later, 3)}})
+            scenes = []
+            for scene in film["scenes"]:
+                scenes.append(scene | {"start": round(scene["start"] + (later if scene["start"] >= old["end"] - 0.01 else 0), 3)})
+            film["duration"] = round(film["duration"] + later, 3)
+            edits.append({"do": "film", "set": {"duration": film["duration"], "scenes": scenes}})
+            style = old["style"]
+            style["height"] = films.screen_height(style.get("frame", "window"), style.get("width", 900), ratio)
+            layer = old | fresh | {"style": style}
+            edits.append({"do": "layer", "id": into, "set": fresh | {"style": style}})
+        else:
+            layer = films.screen_layer(film, fresh)
+            edits.append({"do": "add", "at": 0, "layer": layer})
+        if layer["end"] > film["duration"]:
+            edits.append({"do": "film", "set": {"duration": layer["end"]}})
+        said = []
+        moments = made.get("moments", []) if captions else []
+        for index, moment in enumerate(moments):
+            until = moments[index + 1]["t"] if index + 1 < len(moments) else made["duration"]
+            said.append({
+                "start": moment["t"],
+                "end": round(max(until, moment["t"] + 0.3), 3),
+                "text": moment["say"],
+            })
+        if said:
+            steps = [each for each in film["layers"] if each["id"] == "steps" and each["type"] == "captions"]
+            if steps:
+                edits.append({"do": "layer", "id": "steps", "set": {"lines": said, "start": layer["start"], "end": layer["end"]}})
+            else:
+                edits.append({"do": "add", "at": 0, "layer": films.caption_layer(film, layer, said)})
+        self.edit(slug, edits)
+        return layer
+
     def set_music(self, slug: str, score) -> None:
         from . import sound
         path = self.folder(slug) / "script" / "music.json"

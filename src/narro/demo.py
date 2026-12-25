@@ -1,0 +1,623 @@
+"""Plays a list of steps on a web page in a headless browser and records it without a pointer, with the pointer's path, clicks and zooms beside the video.
+
+The real mouse in the page moves along the very path the pointer is drawn on afterwards. Relatives: playcast (https://github.com/kolodny/playcast), tourcast (https://pypi.org/project/tourcast/), pagecast (https://github.com/mcpware/pagecast) and playwright-recast (https://thepatriczek.github.io/playwright-recast/docs/pipeline/cursor-overlay).
+"""
+import base64
+import difflib
+import json
+import math
+import random
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from .record import HOLD_SECONDS, JOIN_SECONDS, LARGEST_ZOOM, LEAD_SECONDS, ROOM, SMALLEST_ZOOM
+from .store import SLUG, Refused
+
+RATE = 30
+BEAT = 1 / 60
+STAMP_SLACK = 0.0004
+LONGEST = 180
+FIND_SECONDS = 3
+APPEAR_SECONDS = 20
+OPEN_SECONDS = 30
+REST_SECONDS = 0.3
+PRESS_SECONDS = 0.09
+END_SECONDS = 0.6
+PATH_ERROR = 0.001
+RESTING_PLACE = (0.54, 0.72)
+QUALITY = 93
+FRAME_TRACE = "disabled-by-default-devtools.timeline.frame"
+SECRET = "input[type=password], input[autocomplete*=password], input[autocomplete=one-time-code], input[autocomplete^=cc-]"
+
+VERBS = {
+    "open": set(),
+    "click": set(),
+    "type": {"into"},
+    "press": set(),
+    "drag": {"to"},
+    "hover": set(),
+    "scroll": {"over"},
+    "wait": set(),
+}
+ON_ANY = {"say", "zoom", "hold"}
+
+WATCH = """for (const name of ["mousemove", "dragover"]) {
+  addEventListener(name, () => {
+    window.narroMoved = new Promise((tell) => requestAnimationFrame((beat) => tell((performance.timeOrigin + beat) / 1000)));
+  }, { capture: true, passive: true });
+}"""
+NAMES = """() => {
+  const names = new Set();
+  for (const node of document.querySelectorAll("a, button, input, textarea, select, summary, label, h1, h2, h3, li, [id], [role], [aria-label], [draggable]")) {
+    if (!node.checkVisibility()) continue;
+    const words = (node.getAttribute("aria-label") || node.placeholder || node.innerText || "").trim().split("\\n")[0].slice(0, 60);
+    if (words) names.add(words);
+    if (node.id) names.add("#" + node.id);
+  }
+  return [...names].slice(0, 1000);
+}"""
+DESCRIBE = """(node) => {
+  const words = (node.innerText || node.getAttribute("aria-label") || node.placeholder || "").trim().split("\\n")[0].slice(0, 40);
+  return node.tagName.toLowerCase() + (node.id ? "#" + node.id : "") + [...node.classList].map((name) => "." + name).join("") + (words ? ` "${words}"` : "");
+}"""
+COVER = """(node, [x, y]) => {
+  const top = node.getRootNode().elementFromPoint(x, y);
+  if (!top || node.contains(top) || top.contains(node) || top.closest("label")?.control === node) return null;
+  return top.tagName.toLowerCase() + (top.id ? "#" + top.id : "") + [...top.classList].map((name) => "." + name).join("");
+}"""
+
+
+def is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def is_words(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def check_step(step, number: int) -> None:
+    where = f"Step {number}"
+    if not isinstance(step, dict):
+        raise Refused(f"{where} is not an object such as {{\"click\": \"Save\"}}.")
+    verbs = [verb for verb in VERBS if verb in step]
+    if len(verbs) > 1 or not (verbs or "say" in step):
+        raise Refused(f"{where} needs exactly one of {', '.join(VERBS)}, or \"say\" alone; it has {', '.join(step) or 'nothing'}.")
+    verb = verbs[0] if verbs else "say"
+    needed = VERBS.get(verb, set())
+    for key in step:
+        if key != verb and key not in needed | ON_ANY:
+            raise Refused(f"{where} has \"{key}\", which does not go with \"{verb}\".")
+    for key in needed - {"over"}:
+        if key not in step:
+            raise Refused(f"{where} has \"{verb}\" without \"{key}\".")
+    for key in ("open", "click", "press", "drag", "hover", "into", "over", "say"):
+        if key in step and not is_words(step[key]):
+            raise Refused(f"{where}: \"{key}\" is text that is not empty.")
+    if "type" in step and (not isinstance(step["type"], str) or not step["type"]):
+        raise Refused(f"{where}: \"type\" is the text to type.")
+    if "scroll" in step and not is_number(step["scroll"]):
+        raise Refused(f"{where}: \"scroll\" is a number of pixels, down when above 0.")
+    if "wait" in step and not is_words(step["wait"]) and not (is_number(step["wait"]) and 0 <= step["wait"] <= LONGEST):
+        raise Refused(f"{where}: \"wait\" is seconds, or a target to appear.")
+    if "hold" in step and not (is_number(step["hold"]) and 0 <= step["hold"] <= LONGEST):
+        raise Refused(f"{where}: \"hold\" is the seconds to rest after it.")
+    zoom = step.get("zoom", False)
+    if zoom is not False and not (is_number(zoom) and 1 <= zoom <= 8):
+        raise Refused(f"{where}: \"zoom\" is false, or a scale from 1 to 8.")
+    to = step.get("to", "-")
+    shift = isinstance(to, list) and len(to) == 2 and is_number(to[0]) and is_number(to[1])
+    if not is_words(to) and not shift:
+        raise Refused(f"{where}: \"to\" is a target, or [dx, dy] in pixels.")
+
+
+def check_steps(steps) -> None:
+    if not isinstance(steps, list) or not steps:
+        raise Refused("The steps are a list such as [{\"open\": \"http://localhost:3000\"}, {\"click\": \"Save\"}].")
+    for index, step in enumerate(steps):
+        check_step(step, index + 1)
+    if "open" not in steps[0]:
+        raise Refused("Step 1 has to open a page: {\"open\": \"http://localhost:3000\"}.")
+
+
+def read_steps(path) -> list:
+    """The steps in a JSON file; a page it opens by a relative path is beside that file."""
+    path = Path(path)
+    if not path.is_file():
+        raise Refused(f"There is no file of steps at {path}.")
+    try:
+        steps = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as reason:
+        raise Refused(f"{path.name} is not JSON: {reason}")
+    check_steps(steps)
+    for step in steps:
+        if "open" in step and "://" not in step["open"]:
+            step["open"] = str(path.parent.resolve() / Path(step["open"]).expanduser())
+    return steps
+
+
+def address_of(place: str) -> str:
+    if "://" in place:
+        if place.split("://")[0].lower() not in {"http", "https", "file"}:
+            raise Refused(f"{place} is not a page: open an http or https address, or an .html file.")
+        return place
+    file = Path(place).expanduser().resolve()
+    if not file.is_file() or file.suffix.lower() not in {".html", ".htm"}:
+        raise Refused(f"There is no .html file at {place}. A web address starts with http:// or https://.")
+    return file.as_uri()
+
+
+def ease(p: float) -> float:
+    """Minimum jerk: the speed of a hand that starts and ends at rest."""
+    return p ** 3 * (10 + p * (6 * p - 15))
+
+
+class Take:
+    """One recording: the page, its frames and what the mouse did, all in the clock of time.time()."""
+
+    def __init__(self, page, size, room: Path):
+        self.page = page
+        self.wide, self.high = size
+        self.room = room
+        self.cdp = page.context.new_cdp_session(page)
+        self.frames = []
+        self.places = {}
+        self.clicks = []
+        self.actions = []
+        self.moments = []
+        self.dice = random.Random(7)
+
+    def keep(self, event) -> None:
+        stamps = event["metadata"]
+        picture = self.room / f"{len(self.frames):06d}.jpg"
+        picture.write_bytes(base64.b64decode(event["data"]))
+        self.frames.append({
+            "picture": picture,
+            "stamp": stamps["timestamp"],
+            "monotonic": stamps["monotonicTimestamp"],
+        })
+        self.cdp.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+
+    def begin(self, scale: float) -> None:
+        self.x, self.y = RESTING_PLACE[0] * self.wide, RESTING_PLACE[1] * self.high
+        self.page.mouse.move(self.x, self.y)
+        self.page.context.browser.start_tracing(page=self.page, categories=["-*", FRAME_TRACE])
+        self.cdp.on("Page.screencastFrame", self.keep)
+        options = {
+            "format": "jpeg",
+            "quality": QUALITY,
+            "maxWidth": round(self.wide * scale),
+            "maxHeight": round(self.high * scale),
+        }
+        self.cdp.send("Page.startScreencast", options)
+        waited = time.time() + 10
+        while not self.frames:
+            if time.time() > waited:
+                raise Refused("The browser sent no picture of the page.")
+            self.page.wait_for_timeout(20)
+        self.page.wait_for_timeout(200)
+        self.move(self.x, self.y)
+        self.start = max(self.places)
+
+    def finish(self) -> dict:
+        """The frames' trace, once the last frames are in."""
+        self.rest(END_SECONDS)
+        self.end = time.time()
+        self.page.wait_for_timeout(200)
+        self.cdp.remove_listener("Page.screencastFrame", self.keep)
+        self.cdp.send("Page.stopScreencast")
+        return json.loads(self.page.context.browser.stop_tracing())
+
+    def next_beat(self) -> float:
+        """The next moment at which the page draws, if there is still time to reach it."""
+        return self.start + math.ceil((time.time() + 0.002 - self.start) / BEAT) * BEAT
+
+    def rest(self, seconds: float) -> None:
+        if time.time() + seconds - self.start > LONGEST:
+            raise Refused(f"The demo is over {LONGEST} s; make it shorter or cut it in two.")
+        if seconds > 0:
+            self.page.wait_for_timeout(seconds * 1000)
+
+    def hold_still(self) -> None:
+        self.places[time.time()] = (self.x, self.y)
+
+    def shares(self, seconds: float):
+        """How much of a movement is done, at each beat of the screen."""
+        first = self.next_beat() - BEAT
+        done = 0
+        while done < 1:
+            beat = self.next_beat()
+            done = min(1, (beat - first) / seconds)
+            yield ease(done)
+            self.rest(beat - time.time())
+
+    def move(self, x: float, y: float) -> None:
+        """Moves the mouse and notes the beat at which the page drew it there."""
+        self.x = min(self.wide - 1, max(0, x))
+        self.y = min(self.high - 1, max(0, y))
+        self.page.mouse.move(self.x, self.y)
+        self.places[self.page.evaluate("window.narroMoved") or time.time()] = (self.x, self.y)
+
+    def travel(self, x: float, y: float, seconds=None) -> None:
+        """The mouse goes there as a hand does, on a slight arc, and rests a moment."""
+        from_x, from_y = self.x, self.y
+        distance = math.hypot(x - from_x, y - from_y)
+        self.hold_still()
+        for share in self.shares(seconds or 0.35 + 0.55 * min(1, distance / 900)):
+            bow = 0.16 * share * (1 - share)
+            self.move(from_x + (x - from_x) * share + (y - from_y) * bow, from_y + (y - from_y) * share - (x - from_x) * bow)
+        self.rest(0.12)
+
+    def wheel(self, pixels: float) -> None:
+        gone = 0
+        for share in self.shares(min(1.2, 0.4 + abs(pixels) / 1500)):
+            self.page.mouse.wheel(0, pixels * share - gone)
+            gone = pixels * share
+
+    def press(self) -> dict:
+        self.hold_still()
+        click = {
+            "t": time.time(),
+            "x": self.x / self.wide,
+            "y": self.y / self.high,
+        }
+        self.page.mouse.down()
+        self.clicks.append(click)
+        return click
+
+    def let_go(self) -> None:
+        self.hold_still()
+        self.clicks[-1]["until"] = time.time()
+        self.page.mouse.up()
+
+    def find(self, target: str, seconds: float = FIND_SECONDS):
+        """The one visible element a target names: a field's label, its placeholder, visible text, a selector, then a part of a text."""
+        from playwright.sync_api import Error
+        page = self.page
+        until = time.time() + seconds
+        while True:
+            for ways in (
+                lambda: page.get_by_label(target, exact=True),
+                lambda: page.get_by_placeholder(target, exact=True),
+                lambda: page.get_by_text(target, exact=True),
+                lambda: page.locator(target),
+                lambda: page.get_by_text(target),
+            ):
+                try:
+                    shown = ways().filter(visible=True)
+                    count = shown.count()
+                except Error:
+                    continue
+                if count == 1:
+                    return shown.element_handle()
+                if count > 1:
+                    found = []
+                    for node in shown.element_handles()[:4]:
+                        found.append(node.evaluate(DESCRIBE))
+                    raise Refused(f"\"{target}\" is {count} things on the page: {', '.join(found)}. Name one with a selector.")
+            if time.time() > until:
+                names = {}
+                for name in page.evaluate(NAMES):
+                    names[name.lower()] = name
+                nearest = []
+                for name in difflib.get_close_matches(target.lower(), names, 3, 0):
+                    nearest.append(f"\"{names[name]}\"")
+                raise Refused(f"nothing on the page is \"{target}\". The nearest are {', '.join(nearest) or 'none: the page is empty'}.")
+            self.rest(0.05)
+
+    def box(self, node) -> dict:
+        """Where it is, once it holds still."""
+        before = None
+        for _ in range(180):
+            box = node.bounding_box()
+            if box and box == before:
+                return box
+            before = box
+            self.rest(BEAT)
+        raise Refused("the target does not hold still, or is gone.")
+
+    def middle(self, box: dict) -> tuple:
+        left, right = max(0, box["x"]), min(self.wide, box["x"] + box["width"])
+        top, bottom = max(0, box["y"]), min(self.high, box["y"] + box["height"])
+        return (left + right) / 2, (top + bottom) / 2
+
+    def reach(self, target: str, seconds=None) -> dict:
+        """The mouse goes to the target's middle, after scrolling it into view; the target's box in shares of the page."""
+        node = self.find(target)
+        box = self.box(node)
+        if not 0 <= box["y"] + box["height"] / 2 <= self.high:
+            self.wheel(box["y"] + box["height"] / 2 - self.high / 2)
+            node.scroll_into_view_if_needed()
+        for _ in range(3):
+            box = self.box(node)
+            x, y = self.middle(box)
+            if math.hypot(x - self.x, y - self.y) < 0.5:
+                break
+            self.travel(x, y, seconds)
+        cover = node.evaluate(COVER, [self.x, self.y])
+        if cover:
+            raise Refused(f"\"{target}\" is covered by {cover}.")
+        self.secret = node.evaluate("(node, secret) => node.matches(secret)", SECRET)
+        return {
+            "low": (max(0, box["x"] / self.wide), max(0, box["y"] / self.high)),
+            "high": (min(1, (box["x"] + box["width"]) / self.wide), min(1, (box["y"] + box["height"]) / self.high)),
+        }
+
+    def acted(self, step: dict, since: float, *boxes) -> None:
+        self.actions.append({
+            "t": since,
+            "until": time.time(),
+            "low": (min(box["low"][0] for box in boxes), min(box["low"][1] for box in boxes)),
+            "high": (max(box["high"][0] for box in boxes), max(box["high"][1] for box in boxes)),
+            "zoom": step.get("zoom"),
+        })
+
+    def click(self, step: dict) -> None:
+        box = self.reach(step["click"])
+        click = self.press()
+        self.rest(PRESS_SECONDS)
+        self.let_go()
+        self.acted(step, click["t"], box)
+
+    def type(self, step: dict) -> None:
+        box = self.reach(step["into"])
+        if self.secret:
+            raise Refused(f"\"{step['into']}\" is for a password, a code or a card; a demo never types those.")
+        click = self.press()
+        self.rest(PRESS_SECONDS)
+        self.let_go()
+        self.rest(0.2)
+        for letter in step["type"]:
+            self.page.keyboard.type(letter)
+            self.rest(self.dice.uniform(0.045, 0.1) + (0.05 if letter == " " else 0))
+        self.acted(step, click["t"], box)
+
+    def drag(self, step: dict) -> None:
+        box = self.reach(step["drag"])
+        click = self.press()
+        self.rest(0.15)
+        if isinstance(step["to"], list):
+            across, down = step["to"]
+            self.travel(self.x + across, self.y + down, 0.9)
+        else:
+            self.travel(*self.middle(self.box(self.find(step["to"]))), 0.9)
+        self.let_go()
+        across, down = self.x / self.wide - click["x"], self.y / self.high - click["y"]
+        dropped = {
+            "low": (max(0, box["low"][0] + across), max(0, box["low"][1] + down)),
+            "high": (min(1, box["high"][0] + across), min(1, box["high"][1] + down)),
+        }
+        self.acted(step, click["t"], box, dropped)
+
+    def act(self, step: dict) -> None:
+        if "say" in step:
+            self.moments.append({
+                "t": time.time(),
+                "say": step["say"].strip(),
+            })
+        if "open" in step:
+            self.page.goto(address_of(step["open"]), wait_until="load", timeout=OPEN_SECONDS * 1000)
+        elif "click" in step:
+            self.click(step)
+        elif "type" in step:
+            self.type(step)
+        elif "press" in step:
+            self.page.keyboard.press(step["press"])
+        elif "drag" in step:
+            self.drag(step)
+        elif "hover" in step:
+            self.reach(step["hover"])
+        elif "scroll" in step:
+            if "over" in step:
+                self.reach(step["over"])
+            self.wheel(step["scroll"])
+        elif isinstance(step.get("wait"), str):
+            self.find(step["wait"], APPEAR_SECONDS)
+        elif "wait" in step:
+            self.rest(step["wait"])
+        self.rest(step.get("hold", 0 if "wait" in step else REST_SECONDS))
+
+
+def drawn_times(trace: dict, frames: list) -> list:
+    """When the page drew what each frame shows. Chrome stamps a frame one to three beats after that; its own trace tells which drawing of the page was the last one put on the screen before the stamp."""
+    begun = {}
+    drawings = []
+    for event in sorted(trace["traceEvents"], key=lambda event: event.get("ts", 0)):
+        key = event["pid"], json.dumps(event.get("id2"))
+        if event["name"] == "PipelineReporter" and event["ph"] == "b":
+            begun[key] = {
+                "page": event["ts"] / 1e6,
+                "whole": "STATE_PRESENTED_ALL" in json.dumps(event["args"]),
+                "screen": None,
+            }
+        elif event["name"] == "StartDrawToSwapStart" and event["ph"] == "b" and key in begun:
+            begun[key]["screen"] = event["ts"] / 1e6
+        elif event["name"] == "PipelineReporter" and key in begun:
+            drawing = begun.pop(key)
+            if drawing["whole"] and drawing["screen"]:
+                drawings.append(drawing)
+    drawings.sort(key=lambda drawing: drawing["screen"])
+    times = []
+    index = 0
+    drawn = 0
+    for frame in frames:
+        while index < len(drawings) and drawings[index]["screen"] <= frame["monotonic"] + STAMP_SLACK:
+            drawn = max(drawn, drawings[index]["page"])
+            index += 1
+        behind = frame["monotonic"] - drawn
+        times.append(frame["stamp"] - (behind if behind < 4.5 * BEAT else BEAT))
+    return times
+
+
+def simplify(points: list) -> list:
+    """The fewest points whose straight lines stay within PATH_ERROR of every point at its own time."""
+    kept = {0, len(points) - 1}
+    spans = [(0, len(points) - 1)]
+    while spans:
+        first, last = spans.pop()
+        start, end = points[first], points[last]
+        worst, error = first, PATH_ERROR
+        for index in range(first + 1, last):
+            t, x, y = points[index]
+            share = (t - start[0]) / (end[0] - start[0])
+            off = max(abs(start[1] + (end[1] - start[1]) * share - x), abs(start[2] + (end[2] - start[2]) * share - y))
+            if off > error:
+                worst, error = index, off
+        if worst > first:
+            kept.add(worst)
+            spans += [(first, worst), (worst, last)]
+    return [points[index] for index in sorted(kept)]
+
+
+def join(actions: list) -> list:
+    """Actions close in time and place as one, so that they share a zoom."""
+    groups = []
+    for action in actions:
+        if groups:
+            group = groups[-1]
+            low = min(group["low"][0], action["low"][0]), min(group["low"][1], action["low"][1])
+            high = max(group["high"][0], action["high"][0]), max(group["high"][1], action["high"][1])
+            near = max(high[0] - low[0], high[1] - low[1]) + ROOM <= 1 / SMALLEST_ZOOM
+            soon = action["t"] - LEAD_SECONDS - group["until"] - HOLD_SECONDS < JOIN_SECONDS
+            if near and soon and action["zoom"] == group["zoom"]:
+                group["low"], group["high"], group["until"] = low, high, action["until"]
+                continue
+        groups.append(dict(action))
+    return groups
+
+
+def make_zooms(actions: list, seconds: float) -> list:
+    """A zoom for each group of actions, from a little before it to a little after. Two with a short gap touch, which is one camera move from place to place; an action too wide for the smallest zoom, or whose step forbids it, gets none."""
+    groups = join(actions)
+    zooms = []
+    for index, group in enumerate(groups):
+        spread = max(group["high"][0] - group["low"][0], group["high"][1] - group["low"][1])
+        scale = group["zoom"] or min(LARGEST_ZOOM, max(SMALLEST_ZOOM, 1 / (spread + ROOM)))
+        middle = []
+        for low, high in zip(group["low"], group["high"]):
+            middle.append(min(1 - 0.5 / scale, max(0.5 / scale, (low + high) / 2)))
+        begin = max(0, group["t"] - LEAD_SECONDS)
+        if index:
+            before = groups[index - 1]["until"]
+            if begin - before - HOLD_SECONDS < JOIN_SECONDS:
+                begin = max(begin, (before + group["t"]) / 2)
+                zooms[-1]["end"] = begin
+        zooms.append({
+            "start": begin,
+            "end": min(seconds, group["until"] + HOLD_SECONDS),
+            "x": middle[0],
+            "y": middle[1],
+            "scale": scale,
+            "shown": group["zoom"] is not False and (group["zoom"] or spread <= 1 / SMALLEST_ZOOM),
+        })
+    shown = []
+    for zoom in zooms:
+        if zoom.pop("shown"):
+            shown.append(rounded(zoom))
+    return shown
+
+
+def rounded(values: dict) -> dict:
+    kept = {}
+    for name, value in values.items():
+        kept[name] = round(value, 4) if isinstance(value, float) else value
+    return kept
+
+
+def write_video(settings: dict, frames: list, times: list, start: float, count: int, target: Path) -> None:
+    """Each video frame is the last picture the page had drawn by then."""
+    command = [str(Path(settings["ffmpeg_bin"]) / "ffmpeg"), "-v", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(RATE), "-i", "-"]
+    command += ["-vf", "scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p"]
+    command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart", str(target)]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE) as maker:
+        shown = 0
+        for index in range(count):
+            moment = start + index / RATE + BEAT / 2
+            while shown + 1 < len(frames) and times[shown + 1] <= moment:
+                shown += 1
+            try:
+                maker.stdin.write(frames[shown]["picture"].read_bytes())
+            except BrokenPipeError:
+                break
+        _, problem = maker.communicate()
+    if maker.returncode:
+        raise Refused(f"The video was not made: {problem.decode()[-800:]}")
+
+
+def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800), scale=2) -> dict:
+    """Plays the steps and writes folder/<name>.mp4; returns what a screen layer holds: src, path, clicks and zooms, with the captions' moments."""
+    check_steps(steps)
+    if not SLUG.match(name):
+        raise Refused("A demo's name is lower-case letters, digits and hyphens.")
+    if round(size[0] * scale) % 2 or round(size[1] * scale) % 2:
+        raise Refused(f"{size[0]} x {size[1]} at scale {scale} is not an even number of pixels each way.")
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        raise Refused("Demos of web pages need Playwright. Install it with: pip install \"narro[demo]\"")
+    room = Path(tempfile.mkdtemp(prefix="narro-demo-"))
+    try:
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(executable_path=settings["chrome"], args=[f"--force-device-scale-factor={scale}", "--disable-smooth-scrolling"])
+            try:
+                viewport = {
+                    "width": size[0],
+                    "height": size[1],
+                }
+                page = browser.new_context(viewport=viewport, device_scale_factor=scale, accept_downloads=False).new_page()
+                page.add_init_script(WATCH)
+                take = Take(page, size, room)
+                for index, step in enumerate(steps):
+                    try:
+                        if index == 0:
+                            page.goto(address_of(step["open"]), wait_until="load", timeout=OPEN_SECONDS * 1000)
+                            take.begin(scale)
+                            step = dict(step)
+                            step.pop("open")
+                        take.act(step)
+                    except Refused as reason:
+                        raise Refused(f"Step {index + 1}: {reason}")
+                    except Error as reason:
+                        raise Refused(f"Step {index + 1}: {str(reason).splitlines()[0]}")
+                trace = take.finish()
+            finally:
+                browser.close()
+        times = drawn_times(trace, take.frames)
+        count = round((take.end - take.start) * RATE)
+        made = room / f"{name}.mp4"
+        write_video(settings, take.frames, times, take.start, count, made)
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.move(made, folder / f"{name}.mp4")
+    finally:
+        shutil.rmtree(room, ignore_errors=True)
+
+    path = []
+    for moment in sorted(take.places):
+        x, y = take.places[moment]
+        point = [round(max(0, moment - take.start), 4), round(x / size[0], 4), round(y / size[1], 4)]
+        if path and point[0] <= path[-1][0]:
+            path.pop()
+        path.append(point)
+    for timed in [*take.clicks, *take.actions, *take.moments]:
+        timed["t"] = max(0.0, timed["t"] - take.start)
+        if "until" in timed:
+            timed["until"] -= take.start
+    clicks = []
+    for click in take.clicks:
+        clicks.append(rounded(click))
+    moments = []
+    for moment in take.moments:
+        moments.append(rounded(moment))
+    return {
+        "src": f"media/{name}.mp4",
+        "duration": round(count / RATE, 4),
+        "width": round(size[0] * scale),
+        "height": round(size[1] * scale),
+        "path": simplify(path),
+        "clicks": clicks,
+        "zooms": make_zooms(take.actions, count / RATE),
+        "moments": moments,
+    }

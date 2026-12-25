@@ -1,15 +1,17 @@
 /* The panel and the row of options: what the chosen layer is and how it moves, the music, and the forms. The controls are folio's. */
-import { $, el, icon, iconButton, openMenu, openSheet, post, read, keep, shutSheet, toast, within, word } from "./ui.js";
+import { $, api, el, icon, iconButton, openMenu, openSheet, post, read, keep, shutSheet, toast, within, word } from "./ui.js";
 import { change, desk, gesture, isPoster, onChange, pick, pickedLayers, setMusic, short, toFrame, upload, valued } from "./film.js";
-import { addKeys, addVoice, boxOf, duplicate, removePicked, seek, stage } from "./edit.js";
+import { addKeys, addVoice, asScreen, boxOf, captionVoice, dragWithCursor, duplicate, removePicked, screenHeight, seek, stage, zoomsFor } from "./edit.js";
 import { layerHead } from "./tracks.js";
 
 const EASE_WORDS = { linear: "Even", in: "Speeds up", out: "Slows down", inout: "Smooth", back: "Overshoots", bounce: "Bounces", elastic: "Springs", hold: "Holds, then jumps" };
 const IN_WORDS = { fade: "Fade", rise: "Rise", drop: "Drop", left: "From the left", right: "From the right", pop: "Pop", zoom: "Zoom", blur: "Blur", wipe: "Wipe", words: "Word by word", type: "Typed" };
 const LOOP_WORDS = { float: "Float", pulse: "Pulse", wiggle: "Wiggle", spin: "Spin", drift: "Slow zoom" };
-const VOICES = { af_heart: "Heart, American", am_michael: "Michael, American", bf_emma: "Emma, British", bm_george: "George, British", zf_xiaobei: "Xiaobei, Chinese", zm_yunxi: "Yunxi, Chinese" };
+let voices = { connected: false, mine: [], eleven: [], local: [{ id: "af_heart", name: "Heart, American" }] };
 const FONTS = ["", "PingFang SC", "Songti SC", "Kaiti SC", "Georgia", "Helvetica Neue", "Avenir Next", "Futura", "Didot", "Menlo", "Marker Felt"];
 const WEIGHTS = { 300: "Light", 400: "Regular", 500: "Medium", 600: "Semibold", 700: "Bold", 800: "Heavy", 900: "Black" };
+const FRAMES = { none: "No frame", window: "Window", browser: "Browser", phone: "Phone" };
+const POINTERS = { arrow: "Arrow", hand: "Hand", dot: "Dot", none: "No pointer" };
 const SWATCHES = ["#111111", "#ffffff", "#ff2442", "#ff7a00", "#ffd60a", "#34c759", "#0a84ff", "#7d5cff", "#8e8e93", "#f4f1ea"];
 
 const setting = (layer, set) => ({ do: "layer", id: layer.id, set });
@@ -23,7 +25,7 @@ function section(label, tools, ...content) {
     event.currentTarget.setAttribute("aria-expanded", !now);
     const folds = read("narro.folds", []).filter((each) => each !== label);
     keep("narro.folds", now ? [...folds, label] : folds);
-  } }, icon("down", 14), el("span", {}, label)), el("span", { class: "space" }), ...tools), ...content);
+  } }, icon("down", 14), el("span", {}, label)), el("span", { class: "space" }), ...tools), ...content.filter(Boolean));
 }
 const naming = (label, ...tools) => el("div", { class: "section-head named" }, el("span", {}, label), el("span", { class: "space" }), ...tools);
 const line = (label, ...controls) => el("div", { class: "line" }, el("span", {}, label), el("div", {}, ...controls));
@@ -133,8 +135,8 @@ function looks(layer) {
     parts.push(numberWord("Shadow", style.shadow ?? 0, { low: 0, high: 200 }, put("shadow")));
     return parts;
   }
-  const corners = numberWord("Corners", style.radius ?? 0, { low: 0, high: 5000 }, put("radius"));
-  const shadow = numberWord("Shadow", style.shadow ?? 0, { low: 0, high: 200 }, put("shadow"));
+  const corners = numberWord("Corners", style.radius ?? (layer.type === "screen" ? 24 : 0), { low: 0, high: 5000 }, put("radius"));
+  const shadow = numberWord("Shadow", style.shadow ?? (layer.type === "screen" ? 60 : 0), { low: 0, high: 200 }, put("shadow"));
   if (layer.type === "shape") {
     return [
       choices("Form", style.form ?? "rect", { rect: { icon: "box", label: "Rectangle" }, ellipse: { icon: "circle", label: "Ellipse" } }, (form) => change([setting(layer, { "style.form": form })])),
@@ -144,10 +146,30 @@ function looks(layer) {
       corners, shadow,
     ];
   }
+  if (layer.type === "screen") {
+    return [
+      picker("Frame", style.frame ?? "window", FRAMES, (frame) => change([setting(layer, { "style.frame": frame, "style.height": screenHeight(frame, style.width ?? 900, layer.ratio), "style.radius": Math.round((style.width ?? 900) * (frame === "phone" ? 0.12 : 0.018)) })])),
+      colourWord("Frame", style.fill ?? "#f3f3f2", put("fill")),
+      corners, shadow,
+      picker("Pointer", style.pointer ?? "arrow", POINTERS, (pointer) => change([setting(layer, { "style.pointer": pointer })])),
+      numberWord("Size", (style.pointer_size ?? 1) * 100, { low: 20, high: 800 }, (value) => put("pointer_size")(value / 100)),
+      colourWord("Pointer", style.pointer_color ?? "#111111", put("pointer_color")),
+      colourWord("Click", style.click_color ?? "#0a84ff", put("click_color")),
+    ];
+  }
+  if (layer.type === "cursor") {
+    return [
+      picker("Pointer", style.pointer ?? "arrow", POINTERS, (pointer) => change([setting(layer, { "style.pointer": pointer })])),
+      numberWord("Size", style.size ?? 110, { low: 4, high: 2000 }, put("size")),
+      colourWord("Pointer", style.color ?? "#111111", put("color")),
+      colourWord("Click", style.click_color ?? "#0a84ff", put("click_color")),
+    ];
+  }
   if (layer.type === "html") return [numberWord("Width", style.width ?? 800, size, put("width")), numberWord("Height", style.height ?? 800, size, put("height"))];
   return [
     choices("Fit", style.fit ?? "cover", { cover: "Fill", contain: "Whole" }, (fit) => change([setting(layer, { "style.fit": fit })])),
     corners, shadow,
+    word("In a window", () => asScreen(layer), { kind: "quiet" }),
     word("Fill the frame", () => change([setting(layer, { x: desk.film.width / 2, y: desk.film.height / 2, "style.width": desk.film.width, "style.height": desk.film.height })]), { kind: "quiet" }),
   ];
 }
@@ -182,9 +204,9 @@ function places(layer) {
   const one = (label, name, rule, times = 1) => numberLine(label, at(name) * times, rule, set(name, times), keyButton(layer, name));
   const far = { low: -10000, high: 10000 };
   const { style = {} } = layer;
-  const sized = layer.type === "shape" || layer.type === "image" || layer.type === "video";
+  const sized = layer.type === "screen" || layer.type === "shape" || layer.type === "image" || layer.type === "video";
   return [alignTools(layer), one("X", "x", far), one("Y", "y", far),
-    numberLine("Width", style.width ?? (layer.type === "shape" ? 400 : 840), { low: 1, high: 10000 }, (value) => [setting(layer, { "style.width": value })], unkeyed()),
+    layer.type === "cursor" ? null : numberLine("Width", style.width ?? (layer.type === "shape" ? 400 : 840), { low: 1, high: 10000 }, (value) => [setting(layer, { "style.width": value })], unkeyed()),
     sized ? numberLine("Height", style.height ?? 400, { low: 1, high: 10000 }, (value) => [setting(layer, { "style.height": value })], unkeyed()) : null,
     one("Scale, %", "scale", { low: 0, high: 5000 }, 100), one("Turn, °", "rotation", { low: -36000, high: 36000 }), one("Opacity, %", "opacity", { low: 0, high: 100 }, 100), one("Blur", "blur", { low: 0, high: 200 }), easeAt(layer)].filter(Boolean);
 }
@@ -247,6 +269,7 @@ function comings(layer) {
   add("in", "Comes in", words, 0.5);
   add("out", "Goes out", words, 0.4);
   add("loop", "While here", LOOP_WORDS, 3);
+  if (layer.type !== "cursor" && layer.type !== "screen") rows.push(line("A cursor drags it", word("Add the cursor", () => dragWithCursor(layer), { kind: "outline" })));
   return rows;
 }
 
@@ -295,16 +318,55 @@ function captionLines(layer) {
   })], ...rows);
 }
 
+/* What happens on a screen, or with a cursor: presses, holds and zooms, at the playhead or by their numbers. */
+function demoSections(layer) {
+  const screen = layer.type === "screen";
+  const from = screen ? layer.from ?? 0 : 0;
+  const now = short(Math.max(0, toFrame(desk.now) - layer.start + from));
+  const point = screen ? stage?.screenOf(layer, desk.now)?.point : null;
+  const clicks = layer.clicks ?? [];
+  const zooms = layer.zooms ?? [];
+  const write = (name, list) => change([setting(layer, { [name]: list })]);
+  const place = point ? { x: short(point[0]), y: short(point[1]) } : { x: 0.5, y: 0.5 };
+  const cell = (label, value, set) => el("input", { class: "num-field", value: round(value, 2), "aria-label": label, inputmode: "decimal", onchange: (event) => Number.isFinite(parseFloat(event.target.value)) && set(parseFloat(event.target.value)) });
+  const swap = (list, index, next) => list.map((each, at) => (at === index ? { ...each, ...next } : each));
+  const parts = [];
+  const last = clicks.findLast((click) => click.t < now);
+  parts.push(section("Clicks", [small("plus", "Click at the playhead", () => write("clicks", [...clicks, { t: now, until: short(now + 0.1), ...(screen ? place : {}) }]))],
+    clicks.length ? null : el("div", { class: "hint" }, screen ? "Move the playhead, drag the blue point on the picture to where the pointer should be, then add a click." : "Move the playhead to where it presses, then add a click."),
+    ...clicks.map((click, index) => el("div", { class: "line" }, el("button", { type: "button", class: "at", onclick: () => seek(layer.start + click.t - from) }, `${round(click.t, 2)} s`), el("div", {}, "held", cell("Held for", click.until - click.t, (value) => write("clicks", swap(clicks, index, { until: short(click.t + Math.max(0, value)) }))), small("x", "Remove the click", () => write("clicks", clicks.filter((_, at) => at !== index)))))),
+    last ? el("div", { class: "row end" }, word("Hold it until the playhead", () => write("clicks", clicks.map((click) => (click === last ? { ...click, until: now } : click))), { kind: "quiet" })) : null));
+  if (!screen) return parts;
+  parts.push(section("Zooms", [clicks.length ? word("From the clicks", () => write("zooms", zoomsFor(clicks, from + layer.end - layer.start)), { kind: "quiet" }) : null, small("plus", "Zoom at the playhead", () => {
+    const next = zooms.find((zoom) => zoom.start > now);
+    const kept = zooms.filter((zoom) => zoom.end <= now || zoom.start > now);
+    write("zooms", [...kept, { start: now, end: short(Math.min(now + 2.5, next?.start ?? Infinity)), ...place, scale: 1.8 }]);
+  })], ...zooms.map((zoom, index) => el("div", { class: "line" }, el("button", { type: "button", class: "at", onclick: () => seek(layer.start + zoom.start - from) }, `${round(zoom.start, 2)} s`), el("div", {}, "to", cell("End", zoom.end, (value) => write("zooms", swap(zooms, index, { end: short(Math.max(zoom.start + 0.1, Math.min(value, zooms[index + 1]?.start ?? value))) }))), "×", cell("Times", zoom.scale, (value) => write("zooms", swap(zooms, index, { scale: within(value, 1, 8) }))), small("x", "Remove the zoom", () => write("zooms", zooms.filter((_, at) => at !== index))))))));
+  const file = el("input", { type: "file", accept: "image/*,video/*", hidden: true, onchange: async () => {
+    if (!file.files[0]) return;
+    try {
+      const made = await upload(file.files[0]);
+      const ratio = short(made.width / made.height);
+      change([setting(layer, { src: made.src, ratio, "style.height": screenHeight(layer.style?.frame ?? "window", layer.style?.width ?? 900, ratio) })]);
+    } catch (reason) {
+      toast(reason.message);
+    }
+  } });
+  parts.push(section("Picture", [], line("Another picture or recording", word("Choose", () => file.click(), { kind: "outline" }), file), (layer.style?.frame ?? "window") === "browser" ? area("Address", layer.address ?? "", (value) => change([setting(layer, { address: value.trim() || null })]), { placeholder: "Address shown in the bar" }) : null));
+  return parts;
+}
+
 function layerPanel(layer) {
   const top = el("div", { class: "section" }, naming(layer.name, small("copy", "Duplicate (⌘D)", duplicate), small("trash", "Delete (⌫)", removePicked)));
   if (layer.type === "text") top.append(area("Text", layer.text, (text) => change([setting(layer, { text })])));
   const parts = [top];
   if (layer.type === "captions") parts.push(captionLines(layer));
+  if (layer.type === "screen" || layer.type === "cursor") parts.push(...demoSections(layer));
   if (layer.type !== "audio") {
     parts.push(section("Place", [], ...places(layer)));
     if (!isPoster()) parts.push(section("Motion", [], ...comings(layer)));
   }
-  if (layer.type === "audio" || layer.type === "video") parts.push(section("Sound", [], ...sounds(layer)));
+  if (layer.type === "audio" || layer.type === "video" || (layer.type === "screen" && /\.(mp4|mov|m4v|webm)$/i.test(layer.src))) parts.push(section("Sound", [], ...sounds(layer)));
   if (layer.type === "html") for (const [name, label] of [["html", "HTML"], ["css", "CSS"], ["motion", "Motion, with gsap and root"]]) parts.push(section(label, [], area(label, layer[name] ?? "", (value) => change([setting(layer, { [name]: value })]), { class: "field code", rows: 3 })));
   return parts;
 }
@@ -369,7 +431,6 @@ export function drawDesign() {
 /* ---- music */
 let speaking = false;
 let spoken = "";
-let voiceName = "af_heart";
 export function drawMusic() {
   const panel = $("music");
   if (!desk.film || !desk.choices) return panel.replaceChildren();
@@ -405,25 +466,109 @@ export function drawMusic() {
     parts.push(section("Track", [], ...rows));
     parts.push(section("Sound effects", [], el("div", { class: "hits" }, ...desk.choices.hits.map((name) => word(name[0].toUpperCase() + name.slice(1), () => setMusic({ ...music, hits: [...(music.hits ?? []), { at: short(toFrame(desk.now)), sound: name }] }), { icon: "plus", kind: "quiet" })))));
   }
+  parts.push(voiceSection());
+  panel.replaceChildren(...parts);
+  panel.scrollTop = top;
+}
+
+/* ---- the voice: this machine's, or the person's own from ElevenLabs */
+let voicesAsked = false;
+async function loadVoices() {
+  voicesAsked = true;
+  voices = await fetch(api("api/voices")).then((answer) => answer.json()).catch(() => voices);
+  if (voices.mine[0] && !read("narro.voice", null)) keep("narro.voice", voices.mine[0].id);
+  drawMusic();
+}
+const everyVoice = () => [...voices.mine, ...voices.eleven, ...voices.local];
+const voiceNow = () => everyVoice().find((voice) => voice.id === read("narro.voice", "af_heart")) ?? voices.mine[0] ?? voices.local[0];
+
+function chooseVoice(anchor) {
+  const now = voiceNow();
+  const rows = (group, about) => group.map((voice) => ({ label: voice.name, about, on: voice.id === now.id, pick: () => { keep("narro.voice", voice.id); drawMusic(); } }));
+  openMenu(anchor, [...rows(voices.mine, "Your own, by ElevenLabs"), ...rows(voices.local, "On this Mac"), ...rows(voices.eleven, "ElevenLabs")], true);
+}
+
+function voiceSection() {
+  if (!voicesAsked) loadVoices();
   const words = area("What the voice says", spoken, (value) => (spoken = value), { placeholder: "What the voice says", rows: 2 });
   words.addEventListener("input", () => (spoken = words.value));
-  parts.push(section("Voice", [], words, line("Voice", picker("Voice", voiceName, VOICES, (name) => { voiceName = name; drawMusic(); })), el("div", { class: "row end" }, word(speaking ? "Speaking…" : "Speak at the playhead", async () => {
+  const now = voiceNow();
+  const say = async () => {
     if (!spoken.trim()) return words.focus();
     speaking = true;
     drawMusic();
     try {
       const text = spoken.trim();
-      const made = await post(`api/v/${desk.slug}/voice`, { text, voice: voiceName });
+      const made = await post(`api/v/${desk.slug}/voice`, { text, voice: now.id });
       spoken = "";
-      addVoice(made, text);
+      const start = addVoice(made, text);
+      toast("Spoken.", { label: "Add captions", pick: () => captionVoice(start, made) });
     } catch (reason) {
       toast(reason.message);
     }
     speaking = false;
     drawMusic();
-  }, { kind: "outline", disabled: speaking }))));
-  panel.replaceChildren(...parts);
-  panel.scrollTop = top;
+  };
+  const away = now.id.startsWith("eleven:");
+  return section("Voice", [], words,
+    line("Voice", el("button", { type: "button", class: "picker", "aria-haspopup": "menu", "aria-expanded": false, "aria-label": `Voice: ${now.name}`, onclick: (event) => chooseVoice(event.currentTarget) }, el("span", {}, now.name), icon("down", 14))),
+    away ? el("div", { class: "hint" }, "These words are sent to ElevenLabs, and count against your plan there.") : null,
+    voices.trouble ? el("div", { class: "hint" }, voices.trouble) : null,
+    el("div", { class: "row end" }, word(speaking ? "Speaking…" : "Speak at the playhead", say, { kind: "outline", disabled: speaking })),
+    voices.connected
+      ? line("ElevenLabs", word("Clone a voice", (event) => cloneForm(event.currentTarget), { kind: "quiet" }), word("Disconnect", async () => { voices = await post("api/voices", { do: "disconnect" }); drawMusic(); }, { kind: "quiet" }))
+      : line("Your own voice", word("Connect ElevenLabs", (event) => connectForm(event.currentTarget), { kind: "outline" })));
+}
+
+function connectForm(anchor) {
+  const dialog = $("dialog");
+  const field = el("input", { class: "field", type: "password", autocomplete: "off", "aria-label": "ElevenLabs API key", required: true });
+  const refused = el("div", { class: "refused", role: "alert", hidden: true });
+  const done = async (event) => {
+    event.preventDefault();
+    try {
+      voices = await post("api/voices", { do: "connect", key: field.value });
+      dialog.close();
+      keep("narro.voice", voices.mine[0]?.id ?? voiceNow().id);
+      drawMusic();
+    } catch (reason) {
+      refused.hidden = false;
+      refused.textContent = reason.message;
+    }
+    field.value = "";
+  };
+  dialog.replaceChildren(el("form", { onsubmit: done }, el("label", { class: "asked" }, "ElevenLabs API key", field), el("div", { class: "hint" }, "Make one at elevenlabs.io under API keys. It needs Text to Speech and reading Voices; to clone from here, also writing Voices. Give it a credit limit there. It is kept in this Mac's keychain."), refused, el("div", { class: "row end" }, word("Cancel", () => dialog.close()), el("button", { type: "submit", class: "word solid" }, "Connect"))));
+  hang(dialog, anchor);
+  field.focus();
+}
+
+function cloneForm(anchor) {
+  const dialog = $("dialog");
+  const name = el("input", { class: "field", placeholder: "My voice", "aria-label": "Name of the voice", maxlength: 80, required: true });
+  const file = el("input", { type: "file", accept: "audio/*,video/*", "aria-label": "A recording of the voice", required: true });
+  const allowed = el("input", { type: "checkbox", required: true });
+  const refused = el("div", { class: "refused", role: "alert", hidden: true });
+  const make = el("button", { type: "submit", class: "word solid" }, "Clone");
+  const done = async (event) => {
+    event.preventDefault();
+    make.disabled = true;
+    try {
+      const answer = await fetch(api(`api/voices/clone?name=${encodeURIComponent(name.value)}&file=${encodeURIComponent(file.files[0].name)}&allowed=${allowed.checked ? "yes" : "no"}`), { method: "POST", body: file.files[0] });
+      const made = await answer.json();
+      if (!answer.ok) throw new Error(made.error);
+      dialog.close();
+      keep("narro.voice", made.id);
+      await loadVoices();
+      toast(made.verify ? "Made. ElevenLabs asks you to verify it on their site before use." : "Your voice is ready.");
+    } catch (reason) {
+      refused.hidden = false;
+      refused.textContent = reason.message;
+    }
+    make.disabled = false;
+  };
+  dialog.replaceChildren(el("form", { onsubmit: done }, el("label", { class: "asked" }, "Name", name), el("label", { class: "asked" }, "One to two clear minutes of the voice, without music", file), el("label", { class: "agree" }, allowed, el("span", {}, "This is my own voice, or its speaker agreed")), el("div", { class: "hint" }, "The recording is sent to ElevenLabs, which makes the clone in your account."), refused, el("div", { class: "row end" }, word("Cancel", () => dialog.close()), make)));
+  hang(dialog, anchor);
+  name.focus();
 }
 
 /* ---- forms, as folio's New deck */

@@ -1,0 +1,15 @@
+{
+ "style": "bright",
+ "seed": 3,
+ "level": 0,
+ "hits": [
+  {
+   "at": 2.5,
+   "sound": "whoosh"
+  },
+  {
+   "at": 10.5,
+   "sound": "impact"
+  }
+ ]
+}

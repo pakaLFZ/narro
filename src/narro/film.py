@@ -12,7 +12,7 @@ STAGE = Path(__file__).parent / "web" / "stage.js"
 LAYER_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 COLOR = re.compile(r"^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 MEDIA = re.compile(r"^media/[A-Za-z0-9][A-Za-z0-9._-]*$")
-TYPES = {"text", "shape", "image", "video", "audio", "captions", "html"}
+TYPES = {"text", "shape", "image", "video", "audio", "captions", "html", "screen", "cursor"}
 MOVING = {
     "x": [-10000, 10000],
     "y": [-10000, 10000],
@@ -25,6 +25,10 @@ EASES = ["linear", "in", "out", "inout", "back", "bounce", "elastic", "hold"]
 ENTRANCES = ["fade", "rise", "drop", "left", "right", "pop", "zoom", "blur", "wipe", "words", "type"]
 LOOPS = ["float", "pulse", "wiggle", "spin", "drift"]
 FITS = ["cover", "contain"]
+FRAMES = ["none", "window", "browser", "phone"]
+POINTERS = ["arrow", "hand", "dot", "none"]
+MOVING_PICTURES = (".mp4", ".mov", ".m4v", ".webm")
+MAX_POINTS = 20000
 ALIGNS = ["left", "center", "right"]
 MAX_SECONDS = 600
 MAX_LAYERS = 300
@@ -74,6 +78,24 @@ STYLE = {
     },
 }
 STYLE["video"] = STYLE["image"]
+STYLE["screen"] = {
+    "width": ("number", 900, 1, 10000),
+    "height": ("number", 600, 1, 10000),
+    "radius": ("number", 24, 0, 5000),
+    "shadow": ("number", 60, 0, 200),
+    "frame": ("choice", "window", FRAMES),
+    "fill": ("color", "#f3f3f2"),
+    "pointer": ("choice", "arrow", POINTERS),
+    "pointer_size": ("number", 1, 0.2, 8),
+    "pointer_color": ("color", "#111111"),
+    "click_color": ("color", "#0a84ff"),
+}
+STYLE["cursor"] = {
+    "pointer": ("choice", "arrow", POINTERS),
+    "size": ("number", 110, 4, 2000),
+    "color": ("color", "#111111"),
+    "click_color": ("color", "#0a84ff"),
+}
 STYLE["captions"] = STYLE["text"] | {
     "highlight": ("color", "#ffd60a"),
 }
@@ -161,6 +183,71 @@ def check_move(move, where: str, kinds: list) -> dict:
     return checked
 
 
+def check_path(path, where: str) -> list:
+    """The pointer's way over the picture: [seconds, x, y], x and y from 0 to 1. A fourth value of 1 makes it glide there from the point before, as a hand does."""
+    if not isinstance(path, list) or len(path) > MAX_POINTS:
+        refuse(where, f"has a \"path\" of at most {MAX_POINTS} points such as [0.5, 0.4, 0.6].")
+    checked = []
+    for point in path:
+        if not isinstance(point, list) or len(point) not in {3, 4}:
+            refuse(where, f"has a path of points such as [0.5, 0.4, 0.6], not {str(point)[:60]}.")
+        t = number(point[0], f"{where}: a path point's time", 0, 36000)
+        if checked and t <= checked[-1][0]:
+            refuse(where, f"has path points in the order of their times; {t:g} s comes after {checked[-1][0]:g} s.")
+        kept = [t, number(point[1], f"{where}: a path point's x", -2, 3), number(point[2], f"{where}: a path point's y", -2, 3)]
+        if len(point) == 4 and point[3]:
+            kept.append(1)
+        checked.append(kept)
+    return checked
+
+
+def check_clicks(clicks, where: str, placed: bool) -> list:
+    if not isinstance(clicks, list) or len(clicks) > MAX_KEYS:
+        refuse(where, "has \"clicks\" as a list such as [{\"t\": 1.2, \"until\": 1.3}].")
+    checked = []
+    for click in clicks:
+        if not isinstance(click, dict):
+            refuse(where, "has a click that is not an object with \"t\".")
+        t = number(click.get("t"), f"{where}: a click's t", 0, 36000)
+        kept = {
+            "t": t,
+            "until": number(click.get("until", t + 0.1), f"{where}: a click's until", t, 36000),
+        }
+        if placed:
+            for name in ("x", "y"):
+                if name in click:
+                    kept[name] = number(click[name], f"{where}: a click's {name}", -2, 3)
+        checked.append(kept)
+    checked.sort(key=lambda click: click["t"])
+    return checked
+
+
+def check_zooms(zooms, where: str) -> list:
+    if not isinstance(zooms, list) or len(zooms) > MAX_KEYS:
+        refuse(where, "has \"zooms\" as a list such as [{\"start\": 1, \"end\": 3, \"x\": 0.4, \"y\": 0.5, \"scale\": 1.8}].")
+    checked = []
+    for zoom in zooms:
+        if not isinstance(zoom, dict):
+            refuse(where, "has a zoom that is not an object.")
+        start = number(zoom.get("start"), f"{where}: a zoom's start", 0, 36000)
+        checked.append({
+            "start": start,
+            "end": number(zoom.get("end"), f"{where}: a zoom's end", start + 0.05, 36000),
+            "x": number(zoom.get("x", 0.5), f"{where}: a zoom's x", 0, 1),
+            "y": number(zoom.get("y", 0.5), f"{where}: a zoom's y", 0, 1),
+            "scale": number(zoom.get("scale", 1.8), f"{where}: a zoom's scale", 1, 8),
+        })
+    checked.sort(key=lambda zoom: zoom["start"])
+    for index in range(1, len(checked)):
+        if checked[index]["start"] < checked[index - 1]["end"] - 1e-6:
+            refuse(where, f"has two zooms at once, at {checked[index]['start']:g} s; end the first there.")
+    return checked
+
+
+def moving_picture(layer: dict) -> bool:
+    return layer["type"] == "video" or (layer["type"] == "screen" and layer["src"].lower().endswith(MOVING_PICTURES))
+
+
 def check_layer(layer, duration: float) -> dict:
     if not isinstance(layer, dict) or not isinstance(layer.get("id"), str) or not LAYER_ID.match(layer["id"]):
         refuse("a layer", f"has an \"id\" of lower-case letters, digits and hyphens: {str(layer)[:80]}")
@@ -199,16 +286,26 @@ def check_layer(layer, duration: float) -> dict:
         if not isinstance(layer.get("text"), str) or len(layer["text"]) > 5000:
             refuse(where, "has a \"text\" of at most 5000 characters.")
         checked["text"] = layer["text"]
-    if kind in {"image", "video", "audio"}:
+    if kind in {"image", "video", "audio", "screen"}:
         known |= {"src"}
         if not isinstance(layer.get("src"), str) or not MEDIA.match(layer["src"]):
             refuse(where, "has a \"src\" in the script's media folder, such as media/cat.jpg.")
         checked["src"] = layer["src"]
-    if kind in {"video", "audio"}:
+    if kind in {"video", "audio", "screen"}:
         known |= {"from", "volume", "fade"}
         checked["from"] = number(layer.get("from", 0), f"{where}'s from", 0, 36000)
         checked["volume"] = number(layer.get("volume", 1 if kind == "audio" else 0), f"{where}'s volume", 0, 4)
         checked["fade"] = number(layer.get("fade", 0), f"{where}'s fade", 0, 60)
+    if kind == "screen":
+        known |= {"ratio", "address", "path", "clicks", "zooms"}
+        checked["ratio"] = number(layer.get("ratio", 1.6), f"{where}'s ratio, the picture's width over its height,", 0.1, 10)
+        if layer.get("address"):
+            checked["address"] = str(layer["address"])[:200]
+        checked["path"] = check_path(layer.get("path", []), where)
+        checked["zooms"] = check_zooms(layer.get("zooms", []), where)
+    if kind in {"screen", "cursor"}:
+        known |= {"clicks"}
+        checked["clicks"] = check_clicks(layer.get("clicks", []), where, kind == "screen")
     if kind == "audio":
         known |= {"voice"}
         if layer.get("voice"):
@@ -273,7 +370,7 @@ def check(film) -> dict:
             refuse("two layers", f"have the id \"{checked['id']}\".")
         seen.add(checked["id"])
         if kind == "poster":
-            if checked["type"] in {"audio", "video", "captions"}:
+            if checked["type"] in {"audio", "captions"} or moving_picture(checked):
                 refuse(f"layer \"{checked['id']}\"", f"is {checked['type']}, which a poster cannot hold.")
             for name in ("keys", "in", "out", "loop"):
                 if name in checked:
@@ -300,6 +397,93 @@ def check(film) -> dict:
         "background": background,
         "scenes": scenes,
         "layers": layers,
+    }
+
+
+def screen_height(frame: str, width: float, ratio: float) -> int:
+    """The height that shows the whole picture inside its frame; web/stage.js draws the frame by the same numbers."""
+    bar = round(max(24, width * 0.04)) if frame in {"window", "browser"} else 0
+    edge = round(width * 0.035) if frame == "phone" else 0
+    return round(bar + edge * 2 + (width - edge * 2) / ratio)
+
+
+def free_id(film: dict, stem: str) -> str:
+    taken = set()
+    for layer in film["layers"]:
+        taken.add(layer["id"])
+    name, count = stem, 1
+    while name in taken:
+        count += 1
+        name = f"{stem}-{count}"
+    return name
+
+
+def screen_layer(film: dict, fresh: dict) -> dict:
+    """A new screen in the middle of the room the apps leave free."""
+    safe = PLACES["shapes"][film["shape"]]["safe"]
+    ratio = fresh["ratio"]
+    phone = ratio < 0.8
+    frame = "phone" if phone else "window"
+    room = film["height"] - safe["top"] - safe["bottom"]
+    width = round(min(film["width"] * (0.5 if phone else 0.9), room * ratio * (1 if phone else 1.1)))
+    return fresh | {
+        "id": free_id(film, "screen"),
+        "name": "Demo",
+        "type": "screen",
+        "x": film["width"] / 2,
+        "y": round(safe["top"] + room / 2),
+        "style": {
+            "frame": frame,
+            "width": width,
+            "height": screen_height(frame, width, ratio),
+            "radius": round(width * (0.12 if phone else 0.018)),
+        },
+    }
+
+
+def caption_layer(film: dict, screen: dict, lines: list) -> dict:
+    safe = PLACES["shapes"][film["shape"]]["safe"]
+    width = film["width"] - safe["left"] - safe["right"]
+    size = round(film["width"] / 18 if film["height"] > film["width"] else film["width"] / 34)
+    return {
+        "id": free_id(film, "steps"),
+        "name": "Steps",
+        "type": "captions",
+        "start": screen["start"],
+        "end": screen["end"],
+        "x": safe["left"] + width / 2,
+        "y": round(min(film["height"] - safe["bottom"] - size, screen["y"] + screen["style"]["height"] / 2 + size * 1.8)),
+        "lines": lines,
+        "style": {
+            "size": size,
+            "weight": 700,
+            "width": width,
+            "color": "#111111",
+            "highlight": "#111111",
+        },
+    }
+
+
+def spoken_captions(film: dict, layer: dict, lines: list) -> dict:
+    safe = PLACES["shapes"][film["shape"]]["safe"]
+    width = film["width"] - safe["left"] - safe["right"]
+    return {
+        "id": free_id(film, "captions"),
+        "name": "Captions",
+        "type": "captions",
+        "start": layer["start"],
+        "end": layer["end"],
+        "x": safe["left"] + width / 2,
+        "y": round(safe["top"] + (film["height"] - safe["top"] - safe["bottom"]) * 0.86),
+        "lines": lines,
+        "style": {
+            "size": round(film["width"] / 17),
+            "weight": 800,
+            "width": width,
+            "color": "#ffffff",
+            "stroke": "#000000",
+            "stroke_width": 10,
+        },
     }
 
 
@@ -364,7 +548,7 @@ def page(film: dict, slug: str) -> str:
     """The film as the page the engine renders. Its picture layers of video are written out, because the engine reads them before the page runs; stage.js draws the rest."""
     videos = []
     for index, layer in enumerate(film["layers"]):
-        if layer["type"] == "video" and not layer.get("hidden") and layer["start"] < film["duration"]:
+        if moving_picture(layer) and not layer.get("hidden") and layer["start"] < film["duration"]:
             length = min(layer["end"], film["duration"]) - layer["start"]
             videos.append(f"<video id=\"media-{layer['id']}\" class=\"clip\" muted playsinline preload=\"auto\" src=\"{html.escape(layer['src'])}\" data-start=\"{layer['start']:g}\" data-duration=\"{length:g}\" data-media-start=\"{layer['from']:g}\" data-track-index=\"{index + 2}\"></video>")
     data = json.dumps(film, ensure_ascii=False).replace("</", "<\\/")

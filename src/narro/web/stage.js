@@ -19,6 +19,95 @@
   const FONTS = '"Inter Variable", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif';
   const within = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value));
 
+  /* Each pointer is drawn from its tip at 0, 0, one unit tall. */
+  const POINTERS = {
+    arrow: (color) => `<svg viewBox="0 0 24 24" style="position:absolute;left:-0.21em;top:-0.125em;width:1em;height:1em;overflow:visible;filter:drop-shadow(0 0.04em 0.06em rgb(0 0 0 / 0.35))"><path d="M5 3v16.300l4.200-3.900 2.700 6.200 3-1.300-2.700-6.100 5.800-.3z" fill="${color}" stroke="#ffffff" stroke-width="1.500" stroke-linejoin="round"/></svg>`,
+    hand: (color) => `<svg viewBox="0 0 24 24" style="position:absolute;left:-0.375em;top:-0.09em;width:1em;height:1em;overflow:visible;filter:drop-shadow(0 0.04em 0.06em rgb(0 0 0 / 0.35))"><path d="M7.300 13.200V3.700a1.700 1.700 0 0 1 3.400 0v6.100c.300-1.300 3-1.200 3.200.400.600-1 2.900-.7 3 .7.700-.8 2.600-.4 2.600 1.300v3.600c0 3.700-2.300 6.200-6 6.200-3.100 0-4.700-1.300-6.200-3.900l-2.700-4.600c-.8-1.500 1.300-2.700 2.400-1.300z" fill="${color}" stroke="#ffffff" stroke-width="1.300" stroke-linejoin="round"/></svg>`,
+    dot: (color) => `<i style="position:absolute;left:-0.300em;top:-0.300em;width:0.600em;height:0.600em;border-radius:50%;background:${color};opacity:0.55"></i>`,
+    none: () => "",
+  };
+  const PAN = 0.7;
+  const HELD = 0.25;
+  const glide = (p) => p * p * p * (10 + p * (6 * p - 15));
+
+  /* Where the pointer is, m seconds into the picture. A point marked as a glide is reached from the last one as a hand reaches it, on a slight arc. */
+  function pointAt(path, m) {
+    if (!path.length) return null;
+    if (m <= path[0][0]) return [path[0][1], path[0][2]];
+    let low = 0;
+    let high = path.length - 1;
+    if (m >= path[high][0]) return [path[high][1], path[high][2]];
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (path[middle][0] <= m) low = middle;
+      else high = middle;
+    }
+    const [t, x, y] = path[low];
+    const [until, nx, ny, glides] = path[high];
+    const p = (m - t) / (until - t);
+    if (!glides) return [x + (nx - x) * p, y + (ny - y) * p];
+    const eased = glide(p);
+    const bow = Math.sin(Math.PI * eased) * 0.08;
+    return [x + (nx - x) * eased + (ny - y) * bow, y + (ny - y) * eased - (nx - x) * bow];
+  }
+
+  /* The part of the picture in view: its left, its top and its width, all from 0 to 1. */
+  const viewOf = ({ x, y, scale }) => ({ left: within(x - 0.5 / scale, 0, 1 - 1 / scale), top: within(y - 0.5 / scale, 0, 1 - 1 / scale), wide: 1 / scale });
+  const WHOLE = { left: 0, top: 0, wide: 1 };
+  function viewAt(zooms, m) {
+    let now = WHOLE;
+    for (const [index, zoom] of zooms.entries()) {
+      if (m < zoom.start) break;
+      const joins = index > 0 && zoom.start - zooms[index - 1].end < 0.02;
+      const from = joins ? viewOf(zooms[index - 1]) : WHOLE;
+      const leaves = !(index + 1 < zooms.length && zooms[index + 1].start - zoom.end < 0.02);
+      const pan = Math.min(PAN, (zoom.end - zoom.start) / (leaves ? 2 : 1));
+      const to = viewOf(zoom);
+      const mix = (a, b, p) => ({ left: a.left + (b.left - a.left) * p, top: a.top + (b.top - a.top) * p, wide: a.wide + (b.wide - a.wide) * p });
+      if (m >= zoom.end) now = leaves ? WHOLE : to;
+      else if (leaves && m > zoom.end - pan) now = mix(WHOLE, to, glide((zoom.end - m) / pan));
+      else now = mix(from, to, glide(within((m - zoom.start) / pan)));
+    }
+    return now;
+  }
+
+  /* The pointer pressed, and the ring each press sends out. */
+  function pressAt(clicks, m) {
+    let press = 0;
+    let ring = null;
+    for (const click of clicks) {
+      if (m < click.t - 0.08) break;
+      const until = Math.max(click.until, click.t + 0.1);
+      press = Math.max(press, within((m - click.t + 0.08) / 0.08) * within((until + 0.12 - m) / 0.12));
+      if (m >= click.t && m < click.t + 0.55) ring = { click, p: (m - click.t) / 0.55, held: 0 };
+      else if (until - click.t > HELD && m >= click.t && m < until + 0.2) ring = { click, p: 1, held: within((until + 0.2 - m) / 0.2) };
+    }
+    return { press, ring };
+  }
+  function drawPointer(kept, at, clicks, m, size) {
+    const { pointer, ring } = kept;
+    const now = pressAt(clicks, m);
+    pointer.style.visibility = at ? "" : "hidden";
+    ring.style.visibility = at && now.ring ? "" : "hidden";
+    if (!at) return;
+    Object.assign(pointer.style, { fontSize: `${size}px`, transform: `translate(${at[0]}px, ${at[1]}px) scale(${1 - now.press * 0.16})` });
+    if (!now.ring) return;
+    const { p, held, click } = now.ring;
+    const spot = click.until - click.t > HELD ? at : click.at ?? at;
+    const wide = held ? size * 0.8 : size * (0.3 + 1.1 * EASE.out(p));
+    Object.assign(ring.style, { width: `${wide}px`, height: `${wide}px`, opacity: held ? held * 0.28 : (1 - p) * 0.5, transform: `translate(${spot[0] - wide / 2}px, ${spot[1] - wide / 2}px)` });
+  }
+  function pointerNodes(into, look, color, click) {
+    const ring = document.createElement("div");
+    ring.style.cssText = `position:absolute;left:0;top:0;border-radius:50%;background:${click}`;
+    const pointer = document.createElement("div");
+    pointer.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0";
+    pointer.innerHTML = POINTERS[look](color);
+    into.append(ring, pointer);
+    return { ring, pointer };
+  }
+  const moves = (layer) => layer.type === "video" || (layer.type === "screen" && /\.(mp4|mov|m4v|webm)$/i.test(layer.src));
+
   function create() {
   let root = null;
   let film = null;
@@ -134,6 +223,15 @@
       kept.media = media;
       kept.written = Boolean(written);
       node.append(media);
+    } else if (layer.type === "screen") {
+      buildScreen(kept, style, lift);
+    } else if (layer.type === "cursor") {
+      const wide = `${style.size ?? 110}px`;
+      Object.assign(node.style, { width: wide, height: wide });
+      const middle = document.createElement("div");
+      middle.style.cssText = "position:absolute;left:50%;top:50%";
+      node.append(middle);
+      Object.assign(kept, pointerNodes(middle, style.pointer ?? "arrow", style.color ?? "#111111", style.click_color ?? "#0a84ff"));
     } else if (layer.type === "html") {
       Object.assign(node.style, size);
       const inside = document.createElement("div");
@@ -144,6 +242,62 @@
       kept.inside = inside;
     }
     return kept;
+  }
+
+  /* A picture of a screen in its window, with a view that zooms and a pointer that moves with it. */
+  function buildScreen(kept, style, lift) {
+    const { node, layer } = kept;
+    const width = style.width ?? 900;
+    const height = style.height ?? 600;
+    const frame = style.frame ?? "window";
+    const phone = frame === "phone";
+    const edge = phone ? Math.round(width * 0.035) : 0;
+    const bar = frame === "window" || frame === "browser" ? Math.round(Math.max(24, width * 0.04)) : 0;
+    const radius = style.radius ?? 24;
+    const shadow = style.shadow ?? 60;
+    Object.assign(node.style, { width: `${width}px`, height: `${height}px`, borderRadius: `${radius}px`, overflow: "hidden", background: phone ? "#111111" : style.fill ?? "#f3f3f2", boxShadow: lift || `0 ${shadow / 3}px ${shadow}px rgb(0 0 0 / 0.35)` });
+    if (bar) {
+      const top = document.createElement("div");
+      top.style.cssText = `position:absolute;inset:0 0 auto;height:${bar}px;display:flex;align-items:center;gap:${bar * 0.2}px;padding:0 ${bar * 0.4}px`;
+      for (const color of ["#ff5f57", "#febc2e", "#28c840"]) {
+        const light = document.createElement("i");
+        light.style.cssText = `width:${bar * 0.3}px;height:${bar * 0.3}px;border-radius:50%;background:${color}`;
+        top.append(light);
+      }
+      if (frame === "browser") {
+        const address = document.createElement("div");
+        address.style.cssText = `flex:1;height:${bar * 0.62}px;margin:0 ${bar * 2.2}px 0 ${bar * 1.2}px;border-radius:${bar * 0.2}px;background:rgb(0 0 0 / 0.06);font:500 ${bar * 0.34}px/${bar * 0.62}px ${FONTS};text-align:center;color:rgb(0 0 0 / 0.6);overflow:hidden;white-space:nowrap;text-overflow:ellipsis`;
+        address.textContent = layer.address ?? "";
+        top.append(address);
+      }
+      node.append(top);
+    }
+    const view = document.createElement("div");
+    view.style.cssText = `position:absolute;left:${edge}px;right:${edge}px;top:${bar + edge}px;bottom:${edge}px;overflow:hidden;border-radius:${phone ? radius - edge : 0}px`;
+    const whole = document.createElement("div");
+    const wide = width - edge * 2;
+    const high = wide / (layer.ratio ?? 1.6);
+    whole.style.cssText = `position:absolute;left:0;top:0;width:${wide}px;height:${high}px;transform-origin:0 0`;
+    const written = document.getElementById(`media-${layer.id}`);
+    const media = written ?? document.createElement(moves(layer) ? "video" : "img");
+    if (!written) {
+      if (moves(layer)) Object.assign(media, { muted: true, playsInline: true, preload: "auto" });
+      media.src = layer.src;
+    }
+    Object.assign(media.style, { display: "block", width: "100%", height: "100%", objectFit: "fill" });
+    whole.append(media);
+    view.append(whole);
+    node.append(view);
+    Object.assign(kept, { media, written: Boolean(written), whole, wide, high }, pointerNodes(whole, style.pointer ?? "arrow", style.pointer_color ?? "#111111", style.click_color ?? "#0a84ff"));
+  }
+  function paintScreen(kept, t) {
+    const { layer, whole, wide, high } = kept;
+    const m = t + (layer.from ?? 0);
+    const view = viewAt(layer.zooms ?? [], m);
+    whole.style.transform = `scale(${1 / view.wide}) translate(${-view.left * wide}px, ${-view.top * high}px)`;
+    const point = pointAt(layer.path ?? [], m);
+    const clicks = (layer.clicks ?? []).map((click) => (click.x === undefined ? click : { ...click, at: [click.x * wide, click.y * high] }));
+    drawPointer(kept, point && [point[0] * wide, point[1] * high], clicks, m, wide * 0.036 * (layer.style?.pointer_size ?? 1));
   }
 
   /* An html layer's own motion: code that gets its root and gsap, and returns a paused timeline or a function of the time. */
@@ -157,7 +311,7 @@
     }
   }
 
-  const lookOf = (layer) => JSON.stringify([layer.type, layer.style, layer.text, layer.src, layer.html, layer.css, layer.motion, layer.in?.kind, layer.out?.kind]);
+  const lookOf = (layer) => JSON.stringify([layer.type, layer.style, layer.text, layer.src, layer.html, layer.css, layer.motion, layer.ratio, layer.address, layer.in?.kind, layer.out?.kind]);
 
   function mount(target, next) {
     root = target;
@@ -264,7 +418,7 @@
       const t = moment - layer.start;
       const shown = !layer.hidden && moment >= layer.start - 1e-6 && moment < layer.end - 1e-6;
       node.style.visibility = shown ? "visible" : "hidden";
-      if (kept.media && !kept.written && layer.type === "video") kept.time = shown ? t + (layer.from ?? 0) : null;
+      if (kept.media && !kept.written && moves(layer)) kept.time = shown ? t + (layer.from ?? 0) : null;
       if (!shown) continue;
       const state = stateOf(layer, moment);
       node.style.transform = `translate(${state.x}px, ${state.y}px) translate(-50%, -50%) rotate(${state.rotation}deg) scale(${state.scale})`;
@@ -277,6 +431,8 @@
         else showPieces(kept, layer.in?.kind ?? layer.out.kind, ["words", "type"].includes(layer.in?.kind) ? within(t / layer.in.seconds) : 1, false);
       }
       if (layer.type === "captions") paintCaptions(kept, t);
+      if (layer.type === "screen") paintScreen(kept, t);
+      if (layer.type === "cursor") drawPointer(kept, [0, 0], layer.clicks ?? [], t, layer.style?.size ?? 110);
       if (typeof kept.motion === "function") kept.motion(t);
       else kept.motion?.time?.(t);
     }
@@ -285,7 +441,7 @@
   /* In the editor the browser plays the film's video layers; the render has the engine place them. */
   function follow(playing) {
     for (const kept of nodes.values()) {
-      if (!kept.media || kept.written || kept.layer.type !== "video") continue;
+      if (!kept.media || kept.written || !moves(kept.layer)) continue;
       const { media, time } = kept;
       if (time === null || time === undefined) {
         media.pause();
@@ -295,6 +451,17 @@
       if (playing && media.paused) media.play().catch(() => {});
       if (!playing && !media.paused) media.pause();
     }
+  }
+
+  /* Where a screen's picture and pointer are inside the layer now, for the editor to put its handles on. */
+  function screenOf(layer, moment) {
+    const kept = nodes.get(layer.id);
+    if (!kept?.whole) return null;
+    const m = moment - layer.start + (layer.from ?? 0);
+    const view = viewAt(layer.zooms ?? [], m);
+    const style = layer.style ?? {};
+    const top = (style.height ?? 600) - kept.whole.parentNode.offsetHeight - (style.frame === "phone" ? kept.whole.parentNode.offsetLeft : 0);
+    return { m, view, wide: kept.wide, high: kept.high, left: kept.whole.parentNode.offsetLeft, top, point: pointAt(layer.path ?? [], m) };
   }
 
   /* A text layer's own node, whole and still, to be typed in; the next mount builds it again. */
@@ -309,7 +476,7 @@
     const node = nodes.get(id)?.node;
     return node ? { width: node.offsetWidth, height: node.offsetHeight } : null;
   };
-  return { mount, paint, follow, open, valueOf, stateOf, sizeOf, node: (id) => nodes.get(id)?.node ?? null };
+  return { mount, paint, follow, open, screenOf, valueOf, stateOf, sizeOf, node: (id) => nodes.get(id)?.node ?? null };
   }
 
   window.Stage = { ...create(), create };

@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import film as films
-from . import library, music, render, sound
+from . import library, music, render, sound, voice
 from .store import Refused, Studio, clean_text
 
 WEB = Path(__file__).parent / "web"
@@ -291,6 +291,11 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 match = re.fullmatch(r"template/([a-z0-9-]+)/(media/[A-Za-z0-9][A-Za-z0-9._-]*)", unquote(rest))
                 if match:
                     return self.file(library.template_folder(studio, match[1]) / match[2], "no-cache")
+                if rest == "api/record":
+                    from . import record
+                    return self.answer_json(record.choices(settings))
+                if rest == "api/voices":
+                    return self.answer_json(voice.offered(settings))
                 if rest == "api/choices":
                     return self.answer_json(choices())
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)", rest)
@@ -343,6 +348,13 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 except Refused as reason:
                     self.close_connection = True
                     return self.answer_json({"error": str(reason)}, 400)
+            if rest == "api/voices/clone" and length <= voice.MAX_SAMPLE:
+                asked = parse_qs(urlsplit(self.path).query)
+                sample = self.rfile.read(length)
+                try:
+                    return self.answer_json(voice.clone(settings, asked.get("name", [""])[0], sample, asked.get("file", [""])[0], asked.get("allowed") == ["yes"]))
+                except Refused as reason:
+                    return self.answer_json({"error": str(reason)}, 400)
             if rest is None or length > MAX_BODY:
                 self.close_connection = True
                 return self.answer(404 if rest is None else 413, b"Refused", "text/plain")
@@ -357,7 +369,13 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                     return self.answer_json(self.begin(body))
                 if rest == "api/library":
                     return self.answer_json(self.keep(body))
-                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|voice|rename|duplicate|discard|template|move)", rest)
+                if rest == "api/voices":
+                    if body.get("do") == "connect":
+                        voice.keep_key(settings, str(body.get("key") or ""))
+                    else:
+                        voice.forget_key()
+                    return self.answer_json(voice.offered(settings))
+                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|voice|rename|duplicate|discard|template|move|record)", rest)
                 if match:
                     return self.answer_json(self.work(match[1], match[2], body))
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)/op", rest)
@@ -430,6 +448,11 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
             return {"ok": True}
 
         def work(self, slug: str, verb: str, body: dict) -> dict:
+            if verb == "record":
+                from . import record
+                if body.get("do") == "start":
+                    return record.begin(settings, studio, slug, body.get("target") or {}, bool(body.get("sound")))
+                return record.finish(settings, studio, slug)
             if verb == "move":
                 library.move(studio, slug, body.get("folder"))
                 hub.tell({"type": "library"})
@@ -456,11 +479,13 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
             if verb == "voice":
                 folder = studio.folder(slug) / "script" / "media"
                 folder.mkdir(parents=True, exist_ok=True)
-                name = f"voice-{secrets.token_hex(3)}.wav"
-                render.speak(settings, clean_text(body.get("text")), str(body.get("voice") or "af_heart"), folder / name)
+                chosen = str(body.get("voice") or "af_heart")
+                name = f"voice-{secrets.token_hex(3)}.{'mp3' if chosen.startswith('eleven:') else 'wav'}"
+                lines = voice.speak(settings, clean_text(body.get("text")), chosen, folder / name)
                 return render.media_facts(settings, folder / name) | {
                     "src": f"media/{name}",
                     "kind": "audio",
+                    "lines": lines,
                 }
             if verb == "rename":
                 studio.rename(slug, body.get("title"))

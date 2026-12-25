@@ -1,7 +1,7 @@
 /* The page around the picture: the top row, the scenes, the notes, the list of videos, and the review of rendered versions. */
 import { $, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, shutSheet, toast, within, word } from "./ui.js";
 import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, undo } from "./film.js";
-import { addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, nudge, pause, paste, play, removePicked, seek, split, stageFor, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
+import { addHtml, addScreen, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, nudge, pause, paste, play, removePicked, seek, split, stageFor, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
 import { drawTracks, drawDockTop, dropKeyChoice, keyedOr, removeKey, rename, sortable } from "./tracks.js";
 import { drawDesign, drawMusic, drawStrip, nameForm, newVideo, radio, showExport } from "./design.js";
 
@@ -776,11 +776,95 @@ async function copyPlace() {
   toast(`Copied ${text}`);
 }
 
+/* ---- recording a window or the whole screen: the pointer is drawn afterwards, so it can glide and the view can follow it */
+let recording = null;
+let ticking;
+async function chooseRecording(anchor) {
+  let found;
+  try {
+    found = await fetch(api("api/record")).then((answer) => answer.json());
+  } catch {
+    return toast("The list of windows did not load. Try again.");
+  }
+  if (found.error) return toast(found.error);
+  const row = (target, label, about) => ({ label, about, pick: () => startRecording(target) });
+  openMenu(anchor, [
+    ...found.windows.slice(0, 24).map((each) => row({ window: each.id }, each.title || each.app, each.title ? each.app : "")),
+    ...found.displays.map((each, index) => row({ display: each.id }, found.displays.length > 1 ? `Screen ${index + 1}` : "The whole screen", `${each.width} × ${each.height}`)),
+  ]);
+}
+async function startRecording(target) {
+  try {
+    await post(`api/v/${slug}/record`, { do: "start", target });
+  } catch (reason) {
+    return toast(reason.message);
+  }
+  recording = { slug, since: Date.now(), stopping: false };
+  ticking = setInterval(drawTop, 1000);
+  drawTop();
+}
+async function stopRecording() {
+  if (!recording || recording.stopping) return;
+  recording.stopping = true;
+  drawTop();
+  try {
+    const made = await post(`api/v/${recording.slug}/record`, { do: "stop" });
+    if (recording.slug === slug) addScreen(made, "Recording");
+  } catch (reason) {
+    toast(reason.message);
+  }
+  clearInterval(ticking);
+  recording = null;
+  drawTop();
+}
+
+/* ---- full screen: the picture alone, playing live with its sound. Space plays and pauses, the arrows step, Esc leaves. */
+const shell = window.__TAURI_INTERNALS__;
+const wholeScreen = (on) => (shell ? shell.invoke("plugin:window|set_fullscreen", { label: "main", value: on }) : on ? document.documentElement.requestFullscreen() : document.fullscreenElement && document.exitFullscreen());
+const inCinema = () => document.body.classList.contains("cinema");
+let resting;
+function restPointer() {
+  document.body.classList.remove("resting");
+  clearTimeout(resting);
+  resting = setTimeout(() => document.body.classList.add("resting"), 1500);
+}
+function cinema(on = !inCinema()) {
+  if (on === inCinema() || !(editing() || (mode === "review" && current))) return;
+  document.body.classList.toggle("cinema", on);
+  if (on) {
+    pick([]);
+    restPointer();
+  } else {
+    clearTimeout(resting);
+    document.body.classList.remove("resting");
+  }
+  Promise.resolve(wholeScreen(on)).catch(() => {});
+  requestAnimationFrame(fit);
+  if (mode === "review") {
+    if (on) video.play().catch(() => {});
+    else video.pause();
+  } else if (on && !isPoster()) {
+    if (!desk.playing) play();
+  } else {
+    pause();
+  }
+}
+document.addEventListener("fullscreenchange", () => !document.fullscreenElement && cinema(false));
+addEventListener("pointermove", () => inCinema() && restPointer());
+for (const name of ["scene", "stage"]) $(name).addEventListener("click", (event) => {
+  if (!inCinema()) return;
+  event.stopPropagation();
+  if (mode === "review") togglePlay();
+  else if (isPoster()) seek(desk.now + 1);
+  else play();
+}, true);
+
 /* What the row has no room for in a narrow window. */
 function folded() {
   const rows = [{ label: "Copy video and moment", pick: copyPlace }];
+  if (isPoster()) rows.push({ label: "Show full screen", pick: () => cinema() });
   if (desk.film && !isPoster() && stale() && rendering === null) rows.push({ label: "Render a version", pick: startRender });
-  if (mode === "edit") rows.push({ label: "Room the apps leave free", on: document.body.dataset.guides === "on", pick: toggleGuides }, { label: "Snap", on: desk.snapping, pick: toggleSnap });
+  if (mode === "edit") rows.push({ label: "Add HTML", pick: addHtml }, { label: "Room the apps leave free", on: document.body.dataset.guides === "on", pick: toggleGuides }, { label: "Snap", on: desk.snapping, pick: toggleSnap });
   return rows;
 }
 
@@ -814,7 +898,9 @@ function drawTop() {
   }
   $("right-tools").replaceChildren(
     rendering !== null ? el("span", { class: "chip rendering", style: `--done:${rendering}%` }, `Rendering ${rendering}%`) : "",
+    recording ? el("button", { type: "button", class: "chip live", onclick: stopRecording }, recording.stopping ? "Finishing…" : `Stop recording ${clock(Math.floor((Date.now() - recording.since) / 1000), 1).slice(0, -3)}`) : "",
     desk.film && !isPoster() && !narrow.matches ? iconButton("film", "Render a version", startRender, { disabled: !stale() || rendering !== null }) : "",
+    isPoster() && !narrow.matches ? iconButton("expand", "Show full screen (F)", () => cinema()) : "",
     iconButton("download", "Export", exportNow, { disabled: rendering !== null || !(desk.film || current), id: "export" }),
     iconButton("inbox", "Ask Claude", askClaude, { class: `icon ${waiting() ? "dot" : ""}` }),
     themeButton(),
@@ -828,6 +914,7 @@ function drawTransport() {
     iconButton("back", "Back one frame (←)", () => step(-1), off),
     iconButton(video.paused ? "play" : "pause", video.paused ? "Play (Space)" : "Pause (Space)", togglePlay, off),
     iconButton("next", "Forward one frame (→)", () => step(1), off),
+    iconButton("expand", "Play full screen (F)", () => cinema(), off),
     iconButton("loop", "Loop the note's range (L)", () => { looping = !looping; drawTransport(); }, { "aria-pressed": looping, ...off }),
     word(`${video.playbackRate}×`, (event) => openMenu(event.currentTarget, SPEEDS.map((speed) => ({ label: `${speed}×`, on: speed === video.playbackRate, pick: () => { video.defaultPlaybackRate = video.playbackRate = speed; drawTransport(); } }))), { kind: "quiet", disabled: !current }),
     iconButton(video.muted ? "mute" : "sound", video.muted ? "Sound on (M)" : "Sound off (M)", () => { video.muted = !video.muted; drawTransport(); }, off),
@@ -1036,11 +1123,16 @@ new ResizeObserver(() => requestAnimationFrame(drawPictures)).observe($("strip-p
 
 addEventListener("keydown", (event) => {
   document.documentElement.dataset.input = "keyboard";
+  if (event.key === "Escape" && inCinema()) return cinema(false);
   if (event.key === "Escape") {
     $("menu").hidden = true;
     if (tool) choose(tool);
   }
   if ($("dialog").open || event.target.closest?.("textarea, input")) return;
+  if (event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault();
+    return cinema();
+  }
   if (editing()) return editKeys(event);
   if (event.metaKey || event.ctrlKey || event.altKey || !current) return;
   if (event.key === " " && event.target.closest?.("button")) return;
@@ -1191,6 +1283,8 @@ onChange((what) => {
   }
 });
 onChange((what) => what === "time" && markScene());
+onChange((what) => what === "cinema" && cinema());
+onChange((what) => what?.record && (recording ? stopRecording() : chooseRecording(what.record)));
 new ResizeObserver(() => requestAnimationFrame(drawRail)).observe($("rail"));
 for (const name of ["rail", "panel"]) document.body.classList.toggle(`no-${name}`, !paneOpen(name));
 if (window.__TAURI_INTERNALS__) document.documentElement.dataset.app = "mac";

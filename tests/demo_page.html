@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Board</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1d1d1f; background: #f5f5f7; }
+  header { display: flex; gap: 16px; align-items: center; height: 72px; padding: 0 32px; background: #fff; border-bottom: 1px solid #ddd; }
+  header h1 { flex: 1; margin: 0; font-size: 20px; }
+  button { height: 40px; padding: 0 20px; font: inherit; color: #fff; background: #0a64d8; border: 0; border-radius: 8px; }
+  button:hover { background: #0850ae; }
+  button:active { background: #04264f; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; padding: 32px; }
+  section { min-height: 380px; padding: 16px; background: #e9e9ee; border-radius: 12px; }
+  section h2 { margin: 0 0 12px; font-size: 16px; }
+  .card { width: 240px; height: 72px; padding: 22px 16px; background: #fff; border-radius: 8px; touch-action: none; user-select: none; }
+  #offer { background: #e5007a; color: #fff; }
+  .card.held { position: fixed; z-index: 2; }
+  #panel { position: fixed; right: 32px; top: 88px; width: 360px; padding: 20px; background: #fff; border: 1px solid #ccc; border-radius: 12px; }
+  #panel[hidden] { display: none; }
+  #panel input { width: 100%; height: 40px; padding: 0 12px; font: inherit; }
+  ul { margin: 0 32px 1200px; }
+</style>
+<header><h1>Board</h1><button id="new">New task</button></header>
+<main>
+  <section id="todo"><h2>To do</h2><div class="card" id="offer">Write the offer</div></section>
+  <section id="done"><h2>Done</h2></section>
+</main>
+<ul><li>First note <button class="remove">Remove</button></li><li>Second note <button class="remove">Remove</button></li></ul>
+<footer id="end">The end of the page</footer>
+<div id="panel" hidden>
+  <label>Title <input id="title" placeholder="What needs doing"></label>
+  <label>Password <input id="password" type="password"></label>
+</div>
+<script>
+  const card = document.getElementById("offer");
+  document.getElementById("new").addEventListener("click", () => { document.getElementById("panel").hidden = false; });
+  document.getElementById("title").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    document.getElementById("panel").hidden = true;
+    const task = document.createElement("li");
+    task.textContent = event.target.value;
+    document.querySelector("ul").prepend(task);
+  });
+  let grip = null;
+  card.addEventListener("pointerdown", (event) => {
+    const box = card.getBoundingClientRect();
+    grip = [event.clientX - box.left, event.clientY - box.top];
+    card.setPointerCapture(event.pointerId);
+  });
+  card.addEventListener("pointermove", (event) => {
+    if (!grip) return;
+    card.classList.add("held");
+    card.style.left = `${event.clientX - grip[0]}px`;
+    card.style.top = `${event.clientY - grip[1]}px`;
+  });
+  card.addEventListener("pointerup", (event) => {
+    grip = null;
+    card.hidden = true;
+    const column = document.elementFromPoint(event.clientX, event.clientY)?.closest("section");
+    card.hidden = false;
+    card.classList.remove("held");
+    column?.append(card);
+  });
+</script>
+</html>

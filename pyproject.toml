@@ -11,6 +11,7 @@ dependencies = ["numpy", "pillow"]
 
 [project.optional-dependencies]
 voice = ["kokoro-onnx", "soundfile"]
+demo = ["playwright"]
 
 [project.scripts]
 narro = "narro.cli:main"
@@ -19,4 +20,4 @@ narro = "narro.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-narro = ["web/*", "places.json"]
+narro = ["web/*", "places.json", "templates/*/*", "templates/*/media/*"]

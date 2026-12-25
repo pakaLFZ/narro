@@ -198,6 +198,13 @@ def parser() -> argparse.ArgumentParser:
     keep.add_argument("label")
     keep.add_argument("--says", default="", help="what it is for")
     does.add_parser("drop").add_argument("name")
+    verb = verbs.add_parser("demo", help="play steps on a web page in a hidden browser and put the recording in the film, with a pointer and zooms")
+    verb.add_argument("slug")
+    verb.add_argument("steps", help="a JSON file of steps")
+    verb.add_argument("--into", help="the screen layer to fill; left out, a new one")
+    verb.add_argument("--at", type=float, default=0, help="the second of the film it starts at")
+    verb.add_argument("--size", default="1280x800", help="the page's size, such as 1280x800 or 390x844")
+    verb.add_argument("--captions", action="store_true", help="put what the steps say in a captions layer")
     verb = verbs.add_parser("move", help="put a video in a folder of the list, or take it out")
     verb.add_argument("slug")
     verb.add_argument("folder", nargs="?", help="left out, the video goes back to the list itself")
@@ -223,7 +230,12 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("slug")
     verb.add_argument("text")
     verb.add_argument("--at", type=float, default=0)
-    verb.add_argument("--voice", default="af_heart", help="af_heart, am_michael, bf_emma, zf_xiaobei and others of Kokoro's")
+    verb.add_argument("--voice", default="af_heart", help="a voice `narro voices` lists, by its id or its name")
+    verb.add_argument("--captions", action="store_true", help="put the words in a captions layer, timed to the voice")
+    verb = verbs.add_parser("voices", help="the voices to speak with, the person's own from ElevenLabs first")
+    does = verb.add_subparsers(dest="does")
+    does.add_parser("connect", help="for the person: type the ElevenLabs key, which goes into the keychain")
+    does.add_parser("disconnect")
     verb = verbs.add_parser("export", help="the files to upload, checked for each app")
     verb.add_argument("slug")
     verb.add_argument("--version", type=int)
@@ -362,6 +374,16 @@ def run(args, settings: dict) -> None:
             for each in library.templates(studio):
                 print(f"{each['name']}: {each['label']}, {each['film']['kind']}, {each['film']['shape']}, {each['film']['duration']:g} {'pages' if each['film']['kind'] == 'poster' else 's'}{'. ' + each['says'] if each['says'] else ''}")
         tell(settings, {"type": "library"})
+    elif args.verb == "demo":
+        from . import demo
+        width, _, height = args.size.partition("x")
+        if not width.isdigit() or not height.isdigit():
+            raise Refused("--size is a width and a height, such as 1280x800.")
+        media = studio.folder(args.slug) / "script" / "media"
+        media.mkdir(exist_ok=True)
+        made = demo.play(settings, demo.read_steps(args.steps), media, f"demo-{new_id()[:6]}", (int(width), int(height)))
+        layer = studio.fill_screen(args.slug, made, args.into, args.at, args.captions)
+        print(f"{layer['id']}: {layer['start']:g} to {layer['end']:g} s, {len(layer['clicks'])} clicks, {len(layer['zooms'])} zooms")
     elif args.verb == "move":
         from .library import move
         move(studio, args.slug, args.folder)
@@ -392,27 +414,53 @@ def run(args, settings: dict) -> None:
             print(f"music: {score['style']}, {score['bpm']:g} bpm, {score['key']}, a beat every {60 / score['bpm']:.3f} s")
     elif args.verb == "music":
         set_music(args, settings, studio)
+    elif args.verb == "voices":
+        from . import voice as voices
+        if args.does == "connect":
+            import getpass
+            voices.keep_key(settings, getpass.getpass("ElevenLabs API key: "))
+        elif args.does == "disconnect":
+            voices.forget_key()
+        offered = voices.offered(settings)
+        for title, group in (("Your own", offered["mine"]), ("ElevenLabs", offered["eleven"]), ("On this machine", offered["local"])):
+            for each in group:
+                print(f"{title}: {each['name']}  {each['id']}")
+        if offered["trouble"]:
+            print(offered["trouble"])
+        elif not offered["connected"]:
+            print("ElevenLabs is not connected. The person connects it in the editor, under Music, Voice.")
     elif args.verb == "voice":
+        from . import film as films
+        from . import voice as voices
+        chosen = voices.find(settings, args.voice)
         media = studio.folder(args.slug) / "script" / "media"
         media.mkdir(exist_ok=True)
         name = f"voice-{new_id()[:6]}"
-        engine.speak(settings, args.text, args.voice, media / f"{name}.wav")
-        length = engine.media_facts(settings, media / f"{name}.wav")["duration"]
+        spoken = media / f"{name}.{'mp3' if chosen.startswith('eleven:') else 'wav'}"
+        lines = voices.speak(settings, args.text, chosen, spoken)
+        length = engine.media_facts(settings, spoken)["duration"]
+        film = studio.film(args.slug)
         layer = {
             "id": name,
             "name": args.text[:40],
             "type": "audio",
             "start": args.at,
             "end": round(args.at + length, 3),
-            "src": f"media/{name}.wav",
+            "src": f"media/{spoken.name}",
             "voice": True,
         }
-        edit = {
+        edits = [{
             "do": "add",
             "layer": layer,
-            "at": len(studio.film(args.slug)["layers"]),
-        }
-        studio.edit(args.slug, [edit])
+            "at": len(film["layers"]),
+        }]
+        if args.captions:
+            edits.append({
+                "do": "add",
+                "layer": films.spoken_captions(film, layer, lines),
+                "at": 0,
+            })
+        studio.edit(args.slug, edits)
         print(f"{name}: {args.at:g} to {layer['end']:g} s")
     elif args.verb == "export":
         made = engine.export(settings, studio, args.slug, args.version, args.cover)

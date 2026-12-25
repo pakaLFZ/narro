@@ -6,7 +6,7 @@ import { addKeys, drag, heard, pause, play, retimed, seek, split } from "./edit.
 const HEAD = 160;
 const PULL = 7;
 const TAIL = 40;
-export const TYPE_ICONS = { text: "text", shape: "box", image: "image", video: "film", audio: "wave", captions: "captions", html: "code" };
+export const TYPE_ICONS = { text: "text", shape: "box", image: "image", video: "film", audio: "wave", captions: "captions", html: "code", screen: "screen", cursor: "cursor" };
 const tracks = $("tracks");
 let zoom = 1;
 let perSecond = 100;
@@ -30,6 +30,7 @@ export function drawDockTop() {
   $("dock-top").replaceChildren(
     iconButton(desk.playing ? "pause" : "play", desk.playing ? "Pause (Space)" : "Play (Space)", play),
     iconButton("loop", "Play again at the end (L)", () => { desk.looping = !desk.looping; drawDockTop(); }, { "aria-pressed": desk.looping }),
+    iconButton("expand", "Play full screen (F)", () => tell("cinema")),
     el("div", { class: "time", id: "now" }),
     el("div", { class: "space" }),
     iconButton("split", "Split at the playhead (S)", split),
@@ -49,12 +50,23 @@ export function drawNow() {
   const head = $("head");
   if (!head) return;
   head.style.transform = `translateX(${desk.now * perSecond}px)`;
+  clearNames();
   if (desk.playing) {
     const x = desk.now * perSecond - tracks.scrollLeft;
     const room = tracks.clientWidth - HEAD;
     if (x > room - 24 || x < 0) tracks.scrollLeft = desk.now * perSecond - 24;
   }
 }
+
+/* The playhead lies over every row, the ruler and the music too, but never over the names at the left, however the rows are scrolled. */
+function clearNames() {
+  const head = $("head");
+  if (!head) return;
+  const past = desk.now * perSecond - tracks.scrollLeft;
+  head.style.visibility = past < -1 ? "hidden" : "";
+  head.style.clipPath = past < 5 ? `inset(0 -6px 0 ${-Math.max(0, past) - 0.75}px)` : "";
+}
+tracks.addEventListener("scroll", clearNames, { passive: true });
 
 const targetsWithout = (ids) => {
   const found = [0, desk.film.duration, desk.now, ...beats()];
@@ -227,6 +239,8 @@ function layerRow(layer) {
     el("span", {}, layer.type === "text" ? layer.text.split("\n")[0] : layer.name),
     layer.in ? el("i", { class: "ramp in", style: `width:${Math.min(wide / 2, layer.in.seconds * perSecond)}px` }) : null,
     layer.out ? el("i", { class: "ramp out", style: `width:${Math.min(wide / 2, layer.out.seconds * perSecond)}px` }) : null,
+    ...(layer.zooms ?? []).map((zoom) => el("i", { class: "zoomed", style: `left:${(zoom.start - (layer.from ?? 0)) * perSecond}px;width:${(zoom.end - zoom.start) * perSecond}px` })),
+    ...(layer.clicks ?? []).map((click) => el("i", { class: "clicked", style: `left:${(click.t - (layer.type === "screen" ? layer.from ?? 0 : 0)) * perSecond}px;width:${Math.max(3, (click.until - click.t) * perSecond)}px` })),
     ...timesOf(layer).map((t) => el("button", { type: "button", class: `diamond ${chosenKey?.id === layer.id && chosenKey.t === t ? "on" : ""}`, style: `left:${t * perSecond}px`, "aria-label": `Keyframe at ${(layer.start + t).toFixed(2)} seconds`, onpointerdown: (event) => dragKey(event, layer, t) })),
     el("i", { class: "grip end", "data-edge": "end" }));
   return el("div", { class: "track", "data-id": layer.id }, layerHead(layer, rowsOf, ROW), el("div", { class: "lane" }, bar));
@@ -236,7 +250,8 @@ function ruler() {
   const { duration } = desk.film;
   const step = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120].find((each) => each * perSecond >= 56) ?? 300;
   const marks = [];
-  for (let at = 0; at <= duration + 1e-6; at += step) marks.push(el("span", { class: "tick", style: `left:${at * perSecond}px` }, step < 1 ? `${at.toFixed(step === 0.25 ? 2 : 1)}` : `${Math.floor(at / 60)}:${String(Math.round(at % 60)).padStart(2, "0")}`));
+  // The last label gives way to the handle that sets the length.
+  for (let at = 0; at <= duration + 1e-6; at += step) if ((duration - at) * perSecond > 30 || !at) marks.push(el("span", { class: "tick", style: `left:${at * perSecond}px` }, step < 1 ? `${at.toFixed(step === 0.25 ? 2 : 1)}` : `${Math.floor(at / 60)}:${String(Math.round(at % 60)).padStart(2, "0")}`));
   const end = el("i", { class: "finish", style: `left:${duration * perSecond}px`, role: "slider", "aria-label": "Length of the video", "aria-valuenow": duration, onpointerdown: (event) => {
     event.stopPropagation();
     const work = gesture();
@@ -360,6 +375,7 @@ export function drawTracks() {
     ruler(),
     scenesRow(),
     ...desk.film.layers.map(layerRow),
+    el("div", { class: "track rest" }, el("div", { class: "head" }), el("div", { class: "lane" })),
     soundRow(),
     el("div", { id: "head", "aria-hidden": "true" })));
   Object.assign(tracks, { scrollLeft, scrollTop });

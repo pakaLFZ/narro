@@ -416,6 +416,118 @@ def test_folders(desk):
         browser.close()
 
 
+def test_a_demo_by_hand(desk, tmp_path):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip", "--shape", "wide")
+    picture = tmp_path / "app.png"
+    Image.new("RGB", (1600, 1000), "#ffffff").save(picture)
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.set_input_files("#file", str(picture))
+        page.wait_for_selector(".track[data-id='image']")
+        settled(page)
+        page.get_by_role("button", name="In a window").click()
+        settled(page)
+        screen = layer_of(studio, "clip", "image")
+        assert screen["type"] == "screen" and screen["ratio"] == 1.6 and screen["style"]["frame"] == "window"
+
+        # The pointer goes where it is dragged, at the moment on the playhead.
+        for _ in range(2):
+            page.keyboard.press("Escape")
+            page.keyboard.press("Shift+ArrowRight")
+        page.locator(".track[data-id='image'] .head").click()
+        point = page.locator("#hand [data-point]")
+        start = middle(point)
+        drag(page, start, (start[0] + 60, start[1] - 40))
+        settled(page)
+        after = middle(point)
+        assert abs(after[0] - start[0] - 60) < 1.5 and abs(after[1] - start[1] + 40) < 1.5
+        path = layer_of(studio, "clip", "image")["path"]
+        assert [spot[0] for spot in path] == [0, 2] and path[1][3] == 1 and path[1][1] > 0.5 > path[1][2]
+
+        page.get_by_role("button", name="Click at the playhead").click()
+        page.get_by_role("button", name="From the clicks").click()
+        settled(page)
+        screen = layer_of(studio, "clip", "image")
+        assert screen["clicks"][0]["t"] == 2 and screen["clicks"][0]["x"] == path[1][1]
+        assert screen["zooms"][0]["start"] < 2 < screen["zooms"][0]["end"]
+        shot(page, "demo")
+
+        # A cursor takes hold of any layer where its motion begins and lets go where it ends.
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Circle").click()
+        page.get_by_label(re.compile("^Record motion")).click()
+        page.keyboard.press("Escape")
+        page.keyboard.press("Shift+ArrowLeft")
+        page.keyboard.press("Shift+ArrowRight")
+        page.locator(".track[data-id='circle'] .head").click()
+        page.keyboard.press("Shift+ArrowRight")
+        for _ in range(12):
+            page.keyboard.press(".")
+        page.keyboard.press("Shift+ArrowRight")
+        page.get_by_label("Stop recording motion").click()
+        page.get_by_role("button", name="Add the cursor").click()
+        settled(page)
+        circle, cursor = layer_of(studio, "clip", "circle"), layer_of(studio, "clip", "cursor")
+        held = cursor["clicks"][0]
+        moved = [key for key in cursor["keys"]["x"] if held["t"] <= key["t"] <= held["until"]]
+        assert [round(b["v"] - a["v"], 2) for a, b in zip(moved, moved[1:])] == [round(b["v"] - a["v"], 2) for a, b in zip(circle["keys"]["x"], circle["keys"]["x"][1:])]
+        assert cursor["start"] + held["t"] == circle["start"] + circle["keys"]["x"][0]["t"]
+        browser.close()
+
+
+def test_the_playhead_is_one_line_over_every_row(desk, tmp_path):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        for _ in range(4):
+            page.keyboard.press("Shift+ArrowRight")
+        page.mouse.move(700, 300)
+        settled(page)
+
+        def column(x):
+            page.screenshot(path=str(tmp_path / "now.png"))
+            box = box_of(page.locator("#tracks"))
+            picture = Image.open(tmp_path / "now.png").convert("L")
+            return [picture.getpixel((round(x), y)) for y in range(round(box["y"]) + 18, round(box["y"] + box["height"]) - 1)]
+
+        def playhead():
+            return page.evaluate("document.getElementById('head').getBoundingClientRect().left")
+
+        assert max(column(playhead())) < 110
+        for _ in range(4):
+            page.get_by_role("button", name="Zoom in").click()
+        page.evaluate("document.getElementById('tracks').scrollLeft += 1e6")
+        settled(page)
+        names = box_of(page.locator(".track.scenes .head"))
+        assert playhead() < names["x"] + names["width"]
+        assert page.locator("#head").evaluate("node => getComputedStyle(node).visibility") == "hidden"
+        browser.close()
+
+
+def test_full_screen_plays_the_film_alone(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        before = box_of(page.locator("#board"))
+        page.keyboard.press("f")
+        page.wait_for_timeout(700)
+        board = box_of(page.locator("#board"))
+        assert board["height"] > before["height"] and abs(board["height"] - page.evaluate("innerHeight")) < 2
+        assert not page.locator("#top").is_visible() and not page.locator("#dock").is_visible()
+        shot(page, "full-screen")
+        page.keyboard.press(" ")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+        assert page.locator("#top").is_visible()
+        assert float(page.locator("#now b").inner_text().split(":")[1]) > 0.2
+        after = box_of(page.locator("#board"))
+        assert abs(after["height"] - before["height"]) < 2
+        browser.close()
+
+
 def test_the_film_is_checked():
     film = films.starter("A title", "vertical")
     assert films.check(films.check(film)) == films.check(film)

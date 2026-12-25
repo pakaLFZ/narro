@@ -52,7 +52,7 @@ The app opens on the list of your videos and posters. Press New, give it a title
 |---|---|
 | The list | open, rename, duplicate, keep as a template, or move to the bin (each row's ... button) |
 | Top row, left | back to the list, show the scenes, Edit or Review, copy the video and moment for a chat with Claude |
-| Top row, middle | add text, a box, a circle, a picture, video or sound, captions or HTML; undo, redo; show the room the apps leave free; snap |
+| Top row, middle | add text, a box, a circle, a picture, video or sound, captions, HTML or a cursor; record a window or the screen; undo, redo; show the room the apps leave free; snap |
 | Top row, right | render a version, export, Ask Claude, light or dark, show the panel |
 | Second row | how the chosen layer looks: font, size, colours, alignment, corners; the x closes it |
 | Left panel | the scenes of a video or pages of a poster: click to go there, drag to reorder, right-click to rename, duplicate or delete |
@@ -72,6 +72,7 @@ To animate by hand, press the record button, move the playhead, then move the la
 | Space | play or pause |
 | `,` `.` | one frame back or on; in a poster, one page |
 | Arrows | move the chosen layer by 1, with Shift by 10; with nothing chosen, step a frame, with Shift a second |
+| F | play full screen; Esc comes back |
 | Home, End | first and last frame |
 | T, Enter | new text; type in the chosen text |
 | S, K | split at the playhead; keyframe here |
@@ -95,6 +96,26 @@ Link the skill once: `ln -s "$PWD/skills/narro" ~/.claude/skills/narro`. Then as
 Your taste is a list of what you like and what to avoid. Claude reads it before making anything and adds only what you said. You can add to it or strike things out.
 
 Claude can also measure a video you like, compare two videos, and turn a structure into a template: `narro study`, `narro compare`, `narro template`.
+
+## Your own voice
+
+1. Clone your voice at [elevenlabs.io](https://elevenlabs.io), or connect first and clone from a recording in narro.
+2. Make an API key there with a credit limit. It needs Text to Speech and reading Voices; to clone from narro, also writing Voices.
+3. In the editor, open Music, Voice, press Connect ElevenLabs and paste the key. It goes into this Mac's keychain.
+
+Your voices then come first in the list. The words you have spoken by them are sent to ElevenLabs and count against your plan; the other voices never leave this Mac. After a line is spoken, "Add captions" writes the words on the picture in time with it.
+
+## Demos of an app
+
+New offers four demo templates. In any film:
+
+| To get | Do this |
+|---|---|
+| A recording of an app or the whole screen | press the window button in the top row, choose what to record, do it once, press Stop. The first time, macOS asks to allow "narro recorder" |
+| A demo from a screenshot | drop the picture in, choose "In a window" in the second row, then drag the blue point to where the pointer should be at each moment |
+| Clicks and zooms | add them at the playhead in the Design panel; "From the clicks" makes the zooms for you |
+| A cursor that drags a layer | record the layer's motion, then "Add the cursor" under Motion |
+| A demo of a web page without touching anything | ask Claude: it plays the steps in a hidden browser |
 
 ## Posters
 

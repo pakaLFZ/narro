@@ -62,6 +62,8 @@ Every layer has `id` (lower-case letters, digits, hyphens), `type`, `start` and 
 | `video` | `src` `from` (seconds into the file) `volume` (0 unless given) `fade` | as image |
 | `audio` | `src` `from` `volume` (1 unless given) `fade` `voice` | none |
 | `html` | `html` `css` `motion` | `width` `height` |
+| `screen` | `src` (a picture or a recording) `ratio` (its width over its height) `address` `path` `clicks` `zooms`, and `from` `volume` `fade` as video | `width` `height` `frame` (none, window, browser, phone) `fill` `radius` `shadow` `pointer` (arrow, hand, dot, none) `pointer_size` (1) `pointer_color` `click_color` |
+| `cursor` | `clicks`: `[{"t", "until"}]`, timed from the layer's start | `pointer` `size` `color` `click_color` |
 
 | Movement | How it is written |
 |---|---|
@@ -112,13 +114,33 @@ This film uses every layer type:
 
 A video may instead be a page of its own, `script/index.html` in HyperFrames' form. It is rendered and reviewed the same way but cannot be edited by hand, so write one only when asked.
 
+## Demos of an app or a page
+
+A demo is a `screen` layer: a picture or a recording without a pointer, in a window, with narro's own pointer, click rings and zooms drawn on it. The person can change every one of them in the editor. Start from a template: `demo-vertical`, `demo-wide`, `demo-phone`, or `cursor-builds`, where a cursor drags pieces into place.
+
+| What you have | What to do |
+|---|---|
+| A web page, local or public | Write the steps and run `narro demo NAME steps.json --into screen --captions`. It plays them in a hidden browser, records it, fills the template's `screen` layer, and moves what comes after |
+| A Mac app or the desktop | Ask the person to press Record in the editor's top row and do it once. You cannot do this part |
+| Only screenshots | Put them in `media/`, one `screen` layer each, and write `path`, `clicks` and `zooms` yourself |
+
+Steps are a list of objects, each with one action: `{"open": "http://localhost:3000"}` `{"click": "text=New"}` `{"type": "Hello", "into": "#name"}` `{"press": "Enter"}` `{"drag": ".card", "to": "#done"}` `{"hover": …}` `{"scroll": 400}` `{"wait": 1}`. Any of them may have `"say"` (its caption), `"hold"` (seconds to rest after) and `"zoom"` (false, or a number). Never put a password or real personal data in a demo.
+
+- `path` is `[[t, x, y], …]`, `x` and `y` from 0 to 1 over the picture, `t` in seconds from the recording's beginning (not the layer's). A fourth value of 1 makes the pointer glide there as a hand does: `[[0, 0.5, 0.9], [1, 0.9, 0.06, 1]]` is enough for one move. End a glide about 0.3 s before its click.
+- `clicks` are `[{"t": 1.2, "until": 1.3, "x": 0.9, "y": 0.06}]`. Held longer than 0.25 s it is a drag: the ring stays while the path moves on.
+- `zooms` are `[{"start": 0.4, "end": 2.7, "x": 0.85, "y": 0.16, "scale": 1.9}]`, never two at once. When one ends where the next starts, the view pans. Begin 0.8 s before the click, stay under 2.2, and go back to the whole picture before the end.
+- `height` must fit the picture: take it from `narro demo`, or width / ratio plus the frame (a bar of 4% of the width for window and browser, an edge of 3.5% for phone).
+- To let a cursor drag any layer, give the layer keys on `x` and `y`, and a `cursor` layer the same keys, plus a click held from the first to the last.
+- One demo shows one job in three to five steps, 8 to 20 seconds, with a hook before it and one line on where to get it after.
+
 ## Music, effects and voice
 
 `narro music NAME --style calm` writes `music.json`. The styles are `bright` `calm` `lofi` `drive` `bold` `playful`. `--take 2` gives another tune, `--level -4` a softer one, `--off` none, and `--file track.mp3 --from 12` the person's own track.
 
 - A `music.json` with a style alone, `{"style": "calm", "seed": 1, "level": 0}`, is composed again whenever the scenes change. It picks a tempo that brings beats near the cuts, and gives each scene a section. `bpm`, `key` and `hits` may be added to it.
 - `--write` writes every section out, to compose by hand. From then on it no longer follows the scenes.
-- `narro voice NAME "words" --at 0.2 --voice af_heart` speaks a line on this machine and adds it as a voice layer. `zf_xiaobei` speaks Chinese. It prints when the line ends; write captions to match.
+- `narro voice NAME "words" --at 0.2 --voice VOICE --captions` speaks a line and adds it as a voice layer, with captions timed to it. `narro voices` lists the voices: the person's own from ElevenLabs first, if they connected it, then those on this machine (`af_heart`; `zf_xiaobei` speaks Chinese).
+- Use the person's own cloned voice when they asked for it in this video or their taste says so, and only for words they gave or have seen: it is them speaking. Each line costs their ElevenLabs credits, so settle the words first. Never ask for their key or type it; they connect it in the editor.
 
 ```json
 {

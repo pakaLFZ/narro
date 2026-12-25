@@ -1,0 +1,257 @@
+{
+ "kind": "video",
+ "shape": "vertical",
+ "width": 1080,
+ "height": 1920,
+ "duration": 13,
+ "fps": 30,
+ "background": "#ffe3d3",
+ "scenes": [
+  {
+   "name": "Hook",
+   "start": 0
+  },
+  {
+   "name": "Demo",
+   "start": 2.5
+  },
+  {
+   "name": "Close",
+   "start": 10.5
+  }
+ ],
+ "layers": [
+  {
+   "id": "hook",
+   "name": "It fits in",
+   "type": "text",
+   "start": 0,
+   "end": 2.5,
+   "x": 504,
+   "y": 700,
+   "style": {
+    "size": 126,
+    "weight": 800,
+    "width": 768,
+    "align": "center",
+    "line": 1.02,
+    "spacing": -0.04,
+    "color": "#1c1c1e"
+   },
+   "keys": {
+    "scale": [
+     {
+      "t": 0,
+      "v": 1.05,
+      "ease": "out"
+     },
+     {
+      "t": 0.5,
+      "v": 1
+     }
+    ]
+   },
+   "out": {
+    "kind": "rise",
+    "seconds": 0.25
+   },
+   "text": "It fits in\nyour pocket"
+  },
+  {
+   "id": "steps",
+   "name": "Steps",
+   "type": "captions",
+   "start": 2.5,
+   "end": 10.5,
+   "x": 540,
+   "y": 190,
+   "style": {
+    "size": 64,
+    "weight": 750,
+    "width": 860,
+    "color": "#1c1c1e",
+    "highlight": "#1c1c1e",
+    "spacing": -0.02
+   },
+   "lines": [
+    {
+     "start": 0.2,
+     "end": 2.7,
+     "text": "Press New"
+    },
+    {
+     "start": 2.7,
+     "end": 5.4,
+     "text": "Open an idea"
+    },
+    {
+     "start": 5.4,
+     "end": 8,
+     "text": "And it is done"
+    }
+   ]
+  },
+  {
+   "id": "screen",
+   "name": "Your app",
+   "type": "screen",
+   "start": 2.5,
+   "end": 10.5,
+   "x": 540,
+   "y": 860,
+   "style": {
+    "frame": "phone",
+    "width": 560,
+    "height": 1165,
+    "radius": 67,
+    "shadow": 90,
+    "pointer": "dot",
+    "pointer_size": 2.4,
+    "pointer_color": "#ff7a00",
+    "click_color": "#ff7a00"
+   },
+   "in": {
+    "kind": "rise",
+    "seconds": 0.55
+   },
+   "out": {
+    "kind": "fade",
+    "seconds": 0.25
+   },
+   "src": "media/phone.png",
+   "from": 0,
+   "volume": 0,
+   "fade": 0,
+   "ratio": 0.4621,
+   "path": [
+    [
+     0,
+     0.5,
+     0.95
+    ],
+    [
+     0.9,
+     0.86,
+     0.1,
+     1
+    ],
+    [
+     2.6,
+     0.86,
+     0.1
+    ],
+    [
+     3.8,
+     0.27,
+     0.27,
+     1
+    ],
+    [
+     5.4,
+     0.27,
+     0.27
+    ],
+    [
+     6.4,
+     0.74,
+     0.27,
+     1
+    ],
+    [
+     8,
+     0.74,
+     0.27
+    ]
+   ],
+   "zooms": [
+    {
+     "start": 0.4,
+     "end": 2.7,
+     "x": 0.7,
+     "y": 0.18,
+     "scale": 1.5
+    },
+    {
+     "start": 2.7,
+     "end": 5.5,
+     "x": 0.33,
+     "y": 0.3,
+     "scale": 1.5
+    },
+    {
+     "start": 5.5,
+     "end": 7.8,
+     "x": 0.67,
+     "y": 0.3,
+     "scale": 1.5
+    }
+   ],
+   "clicks": [
+    {
+     "t": 1.2,
+     "until": 1.3,
+     "x": 0.86,
+     "y": 0.1
+    },
+    {
+     "t": 4.1,
+     "until": 4.2,
+     "x": 0.27,
+     "y": 0.27
+    },
+    {
+     "t": 6.7,
+     "until": 6.8,
+     "x": 0.74,
+     "y": 0.27
+    }
+   ]
+  },
+  {
+   "id": "close",
+   "name": "Your app",
+   "type": "text",
+   "start": 10.5,
+   "end": 13,
+   "x": 504,
+   "y": 700,
+   "style": {
+    "size": 170,
+    "weight": 800,
+    "width": 768,
+    "align": "center",
+    "line": 1.02,
+    "spacing": -0.04,
+    "color": "#1c1c1e"
+   },
+   "in": {
+    "kind": "pop",
+    "seconds": 0.45
+   },
+   "text": "Your app"
+  },
+  {
+   "id": "where",
+   "name": "Where to get it",
+   "type": "text",
+   "start": 10.8,
+   "end": 13,
+   "x": 504,
+   "y": 880,
+   "style": {
+    "size": 54,
+    "weight": 600,
+    "width": 768,
+    "align": "center",
+    "line": 1.02,
+    "spacing": -0.02,
+    "color": "#5c4a42"
+   },
+   "in": {
+    "kind": "rise",
+    "seconds": 0.45
+   },
+   "text": "Where to get it"
+  }
+ ]
+}

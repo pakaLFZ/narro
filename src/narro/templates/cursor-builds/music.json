@@ -1,0 +1,23 @@
+{
+ "style": "playful",
+ "seed": 1,
+ "level": 0,
+ "hits": [
+  {
+   "at": 1.7,
+   "sound": "pop"
+  },
+  {
+   "at": 3.8,
+   "sound": "pop"
+  },
+  {
+   "at": 5.9,
+   "sound": "pop"
+  },
+  {
+   "at": 6.4,
+   "sound": "whoosh"
+  }
+ ]
+}
