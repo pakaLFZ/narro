@@ -53,15 +53,17 @@ The app opens on the list of your videos and posters. Press New, give it a title
 | The list | open, rename, duplicate, keep as a template, or move to the bin (each row's ... button) |
 | Top row, left | back, forward, the list, show the scenes, Edit or Review, copy the video and moment for a chat with Claude |
 | Top row, middle | select (V); comment on a region (R), draw with the pen (P), rectangle (B) or arrow (A), erase (E); undo and redo; add a box, circle, picture, video, sound, captions, HTML, cursor or screen recording; text (T); the room the apps leave free; snap |
-| Top row, right | render a version, export, Ask Claude, light or dark, show the panel |
+| Top row, right | render a version, export, Ask Claude, light or dark, show the timeline (H), show the panel |
 | Second row | how the chosen layer looks: font, size, colours, alignment, corners; the x closes it |
 | Left panel | the scenes of a video or pages of a poster: click to go there, drag to reorder, right-click to rename, duplicate or delete |
 | The frame | drag to move, a corner to size, the round handle to turn, double-click text to type; drop files on it |
-| Timeline | a row for each layer: drag it to move, its edges to trim, its name to reorder; diamonds are keyframes; scenes are above and music is below |
-| Buttons over the timeline | play, loop, split, keyframe, record motion, zoom |
+| Timeline | a row for each layer: drag it to move, its edges to trim, its name to reorder; right-click it for more, such as its speed; diamonds are keyframes; scenes are above and music is below; dots on the ruler are comments. Drag the panel's top edge to make it taller |
+| Buttons over the timeline | play, loop, split, keyframe, record motion; zoom out, a slider, zoom in, zoom to what is chosen, the whole film |
 | Right panel, Design | the place, keyframes and movement of the chosen layer; with nothing chosen, the video's shape, length and backdrop |
 | Right panel, Music | six styles, another take, your own track, sound effects, and a voice that speaks what you type |
 | Right panel, Claude | notes to the agent, its answers, and your taste |
+
+To work on one part, mark it with I and O (or hold Shift and drag on the ruler) and press L: play stays inside it. Shift Delete takes the marked part, or the chosen layers' time, out of every row and closes the gap; right-click the ruler to put time in. Lock a row to keep it as it is.
 
 To animate by hand, press the record button, move the playhead, then move the layer: each move becomes a keyframe. Things snap to the middle, to edges, to the free area, to cuts and to beats; hold Cmd to stop that.
 
@@ -77,13 +79,20 @@ To animate by hand, press the record button, move the playhead, then move the la
 | T, Enter | new text; type in the chosen text |
 | S, K | split at the playhead; keyframe here |
 | `[` `]` | trim the chosen layers' start or end to the playhead |
-| L | play again at the end |
+| `;` `'` | the cut before, the next cut; also Up and Down with nothing chosen |
+| Alt and Left, Right | move the chosen layers' time by a frame, with Shift by 10 |
+| I, O | mark where a part begins and ends; Esc unmarks it |
+| L | play again at the end, or stay in the marked part |
+| N | snapping on or off |
 | Delete, Esc | remove the chosen keyframe or layers; choose nothing |
+| Shift Delete | take the marked part, or the chosen layers' time, out of every row |
+| H | hide or show the timeline; play and the time stay |
+| Z, Shift Z | zoom to the chosen layer, the marked part or the scene; the whole film, and back |
 | Cmd Z, Shift Cmd Z | undo, redo |
 | Cmd C, X, V, D, A | copy, cut, paste, duplicate, choose all |
-| Ctrl and scroll, or pinch | zoom the timeline |
+| Cmd + and Cmd -, Cmd or Ctrl and scroll, or pinch | zoom the timeline |
 
-When you review a rendered version: Space, the arrows (a frame, with Shift a second), I and O to mark a range, C to see the version before, L to loop the range, M for sound.
+When you review a rendered version: Space, the arrows (a frame, with Shift a second), I and O to mark a range, C to see the version before, L to loop the range, M for sound, H to hide the timeline.
 
 ## Work with Claude
 

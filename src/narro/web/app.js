@@ -1,8 +1,8 @@
 /* The page around the picture: the top row, the scenes, the notes, the list of videos, and the review of rendered versions. */
 import { $, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, shutSheet, toast, within, word } from "./ui.js";
-import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, undo } from "./film.js";
-import { addScreen, boxesNow, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, nudge, pause, paste, play, removePicked, seek, split, stageFor, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
-import { drawTracks, drawDockTop, dropKeyChoice, keyedOr, removeKey, rename, sortable } from "./tracks.js";
+import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, tell, undo } from "./film.js";
+import { addScreen, boxesNow, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
+import { drawTracks, drawDockTop, dropKeyChoice, focusOn, fitAll, keyedOr, removeKey, rename, sortable, zoomBy } from "./tracks.js";
 import * as comments from "./comment.js";
 import { drawDesign, drawMusic, drawStrip, nameForm, newVideo, radio, showExport } from "./design.js";
 
@@ -250,29 +250,44 @@ function setPane(name, open) {
   placePanes();
 }
 function placePanes() {
-  for (const name of ["rail", "panel"]) document.body.classList.toggle(`no-${name}`, !paneOpen(name));
+  markPanes();
   drawTop();
   fit();
 }
+function markPanes() {
+  for (const name of ["rail", "panel", "dock"]) document.body.classList.toggle(`no-${name}`, !paneOpen(name));
+}
 narrow.addEventListener("change", placePanes);
 
-/* A pane's inner edge is its grip; double-click puts the width back. */
-const WIDTHS = { rail: { low: 140, high: 400, first: 196 }, panel: { low: 280, high: 560, first: 328 } };
-function setWidth(side, width) {
-  const { low, high } = WIDTHS[side];
-  const next = Math.round(within(width, low, Math.min(high, innerWidth * 0.4)));
-  keep(`narro.${side}-w`, next);
-  document.documentElement.style.setProperty(`--${side}-w`, `${next}px`);
+/* A pane's inner edge is its grip; double-click puts the size back. The least and greatest heights are in the style sheet too, so a small window does not forget the height chosen in a large one. */
+const wideTo = (most) => () => Math.min(most, innerWidth * 0.4);
+const SIZES = {
+  rail: { pane: "rail", kept: "rail-w", low: 140, high: wideTo(400) },
+  panel: { pane: "talk", kept: "panel-w", low: 280, high: wideTo(560) },
+  dock: { pane: "dock", kept: "dock-h", low: 148, high: () => innerHeight - 248 },
+  review: { pane: "review-dock", kept: "review-h", low: 130, high: () => Math.min(260, innerHeight - 248) },
+};
+function setSize(side, size) {
+  const { kept, low, high } = SIZES[side];
+  const next = size === null ? null : Math.round(within(size, low, high()));
+  keep(`narro.${kept}`, next);
+  document.documentElement.style.setProperty(`--${kept}`, next === null ? "" : `${next}px`);
 }
 for (const grip of document.querySelectorAll(".resizer")) {
   const { side } = grip.dataset;
-  setWidth(side, stored(`${side}-w`, WIDTHS[side].first));
-  grip.addEventListener("dblclick", () => setWidth(side, WIDTHS[side].first));
+  const { pane, kept } = SIZES[side];
+  const tall = kept.endsWith("-h");
+  const size = stored(kept, null);
+  if (tall && size) document.documentElement.style.setProperty(`--${kept}`, `${size}px`);
+  else setSize(side, size);
+  grip.addEventListener("dblclick", () => setSize(side, null));
   grip.addEventListener("pointerdown", (event) => {
     event.preventDefault();
-    const from = stored(`${side}-w`, WIDTHS[side].first);
-    document.body.classList.add("resizing");
-    drag(event, { move: (dx) => setWidth(side, from + (side === "rail" ? dx : -dx)), end: () => document.body.classList.remove("resizing"), still: () => document.body.classList.remove("resizing") });
+    const from = tall ? $(pane).offsetHeight : $(pane).offsetWidth;
+    const held = tall ? "resizing-tall" : "resizing";
+    const free = () => document.body.classList.remove(held);
+    document.body.classList.add(held);
+    drag(event, { move: (dx, dy) => setSize(side, from + (tall ? -dy : side === "rail" ? dx : -dx)), end: free, still: free });
   });
 }
 
@@ -804,8 +819,10 @@ function drawTop() {
   const approved = current && state.approved === current.v;
   const rail = paneOpen("rail");
   const panel = paneOpen("panel");
+  const dock = paneOpen("dock");
   const review = mode === "review";
   const both = desk.film && versions.length;
+  const approve = () => act({ kind: "approve", v: approved ? null : current.v });
   $("left-tools").replaceChildren(...wayButtons(),
     narrow.matches ? "" : iconButton("home", "All videos", () => go("")),
     iconButton("left", rail ? "Hide the scenes" : "Show the scenes", () => setPane("rail", !rail), { "aria-expanded": rail, "data-pane": "" }),
@@ -818,7 +835,7 @@ function drawTop() {
     $("tools").replaceChildren(...(current ? [select, hair(), ...marks, hair(),
       iconButton("undo", "Undo the last mark", comments.undoMark, { disabled: !comments.draft?.marks.length && !comments.draft?.region, "data-tool-button": "" }), eraser, hair(),
       word(narrow.matches ? `v${current.v}` : `Version ${current.v}`, (event) => openMenu(event.currentTarget, versions.toReversed().map((each) => ({ label: `Version ${each.v}`, about: each.summary, on: each.v === current.v, pick: () => { showVersion(each.v); draw(); } }))), { menu: true }),
-      word(approved ? "Approved" : "Approve", () => act({ kind: "approve", v: approved ? null : current.v }), { icon: approved ? "check" : undefined }),
+      narrow.matches ? iconButton("check", approved ? "Approved" : "Approve", approve, { "aria-pressed": approved }) : word(approved ? "Approved" : "Approve", approve, { icon: approved ? "check" : undefined }),
     ] : []));
   } else {
     drawTools();
@@ -833,6 +850,7 @@ function drawTop() {
       iconButton("inbox", "Comments", askClaude, { class: `icon ${waiting() ? "dot" : ""}` }),
       themeButton(),
     ]),
+    isPoster() ? "" : iconButton("bottom", dock ? "Hide the timeline (H)" : "Show the timeline (H)", () => setPane("dock", !dock), { "aria-expanded": dock, "data-pane": "" }),
     iconButton("right", panel ? "Hide the panel" : "Show the panel", () => setPane("panel", !panel), { "aria-expanded": panel, "data-pane": "" }));
 }
 
@@ -965,6 +983,8 @@ function drawComposer() {
 }
 
 function draw() {
+  desk.notes = state?.notes.filter((note) => note.v === 0 && note.frame !== null && note.status !== "done") ?? [];
+  tell("notes");
   drawTop();
   drawTransport();
   drawTimeline();
@@ -1038,6 +1058,10 @@ addEventListener("keydown", (event) => {
     return cinema();
   }
   if (slug && comments.toolKey(event)) return event.preventDefault();
+  if (slug && !isPoster() && event.key.toLowerCase() === "h" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault();
+    return setPane("dock", !paneOpen("dock"));
+  }
   if (editing()) return editKeys(event);
   if (event.metaKey || event.ctrlKey || event.altKey || !current) return;
   if (event.key === " " && event.target.closest?.("button")) return;
@@ -1070,30 +1094,48 @@ function editKeys(event) {
   };
   const push = event.shiftKey ? 10 : 1;
   const command = event.metaKey || event.ctrlKey;
+  const move = (steps) => (event.altKey && !isPoster() ? nudgeTime(steps) : nudge(steps, 0));
+  const remove = () => {
+    if (event.shiftKey && !isPoster()) takeOut();
+    else removeKey() || removePicked();
+  };
   const keys = command ? {
     z: () => (event.shiftKey ? redo() : undo()),
     d: duplicate,
     c: copy,
     x: () => { copy(); removePicked(); },
+    "=": () => zoomBy(1.5),
+    "+": () => zoomBy(1.5),
+    "-": () => zoomBy(1 / 1.5),
     a: () => pick(desk.film.layers.filter((each) => !each.locked && !each.hidden && (!isPoster() || each.start === Math.floor(desk.now))).map((each) => each.id)),
   } : {
     " ": play,
-    ArrowLeft: () => (one ? nudge(-push, 0) : step(event.shiftKey ? -second : -1)),
-    ArrowRight: () => (one ? nudge(push, 0) : step(event.shiftKey ? second : 1)),
-    ArrowUp: () => one && nudge(0, -push),
-    ArrowDown: () => one && nudge(0, push),
+    ArrowLeft: () => (one ? move(-push) : step(event.shiftKey ? -second : -1)),
+    ArrowRight: () => (one ? move(push) : step(event.shiftKey ? second : 1)),
+    ArrowUp: () => (one ? nudge(0, -push) : jump(-1)),
+    ArrowDown: () => (one ? nudge(0, push) : jump(1)),
+    ";": () => jump(-1),
+    "'": () => jump(1),
     ",": () => step(-1),
     ".": () => step(1),
     Home: () => seek(0),
     End: () => seek(desk.film.duration),
-    Backspace: () => removeKey() || removePicked(),
-    Delete: () => removeKey() || removePicked(),
-    Escape: () => { dropKeyChoice(); pick([]); },
+    Backspace: remove,
+    Delete: remove,
+    Escape: () => {
+      if (!one && desk.stretch) return mark(null);
+      dropKeyChoice();
+      pick([]);
+    },
     Enter: () => layer?.type === "text" && type(one),
     t: addText,
     s: () => !isPoster() && split(),
     k: () => layer && layer.type !== "audio" && !isPoster() && addKeys(layer, keyedOr(layer)),
     l: () => { desk.looping = !desk.looping; drawDockTop(); },
+    i: () => !isPoster() && markHere("start"),
+    o: () => !isPoster() && markHere("end"),
+    n: toggleSnap,
+    z: () => !isPoster() && (event.shiftKey ? fitAll() : focusOn()),
     "[": () => !isPoster() && trimTo("start"),
     "]": () => !isPoster() && trimTo("end"),
   };
@@ -1194,9 +1236,10 @@ onChange((what) => {
   comments.draw();
 });
 onChange((what) => what === "cinema" && cinema());
+onChange((what) => what?.note && open(what.note));
 onChange((what) => what?.record && (recording ? stopRecording() : chooseRecording(what.record)));
 new ResizeObserver(() => requestAnimationFrame(drawRail)).observe($("rail"));
-for (const name of ["rail", "panel"]) document.body.classList.toggle(`no-${name}`, !paneOpen(name));
+markPanes();
 if (shell) document.documentElement.dataset.app = "mac";
 /* In full screen the traffic lights are away, so the row begins at the edge. */
 const placeLights = () => shell && shell.invoke("plugin:window|is_fullscreen", { label: "main" }).then((full) => document.documentElement.toggleAttribute("data-full", full)).catch(() => {});

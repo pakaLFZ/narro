@@ -39,7 +39,36 @@ export function drag(event, { move, end, still }) {
 /* ---- the clock and the sound */
 let speaker = null;
 let voice = null;
+export const PEAK_SECONDS = 0.005;
 export const heard = { name: null, buffer: null, peaks: [] };
+const decoded = (bytes) => new OfflineAudioContext(2, 48000, 48000).decodeAudioData(bytes).catch(() => null);
+/* The loudest sample in each few milliseconds, to draw a sound from. */
+function peaksOf(buffer) {
+  const samples = buffer.getChannelData(0);
+  const size = Math.round(PEAK_SECONDS * buffer.sampleRate);
+  const peaks = [];
+  for (let at = 0; at + size <= samples.length; at += size) {
+    let top = 0;
+    for (let index = at; index < at + size; index += 4) top = Math.max(top, Math.abs(samples[index]));
+    peaks.push(top);
+  }
+  return peaks;
+}
+/* The sound inside a layer's own file, read once. */
+const own = new Map();
+export function peaksIn(layer) {
+  if (!runs(layer) || !layer.volume) return null;
+  const place = api(`stage/${desk.slug}/${layer.src}`);
+  if (!own.has(place)) {
+    own.set(place, null);
+    fetch(place).then((answer) => answer.arrayBuffer()).then(decoded).then((buffer) => {
+      if (!buffer) return;
+      own.set(place, peaksOf(buffer));
+      tell("sound");
+    }).catch(() => own.delete(place));
+  }
+  return own.get(place);
+}
 let begun = 0;
 let from = 0;
 
@@ -53,17 +82,8 @@ async function hear() {
     heard.name = null;
     return;
   }
-  heard.buffer = bytes?.byteLength ? await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(bytes).catch(() => null) : null;
-  heard.peaks = [];
-  if (heard.buffer) {
-    const samples = heard.buffer.getChannelData(0);
-    const size = Math.floor(samples.length / 1200) || 1;
-    for (let at = 0; at + size <= samples.length; at += size) {
-      let top = 0;
-      for (let index = at; index < at + size; index += 4) top = Math.max(top, Math.abs(samples[index]));
-      heard.peaks.push(top);
-    }
-  }
+  heard.buffer = bytes.byteLength ? await decoded(bytes) : null;
+  heard.peaks = heard.buffer ? peaksOf(heard.buffer) : [];
   if (desk.playing) sing();
   tell("sound");
 }
@@ -88,11 +108,14 @@ function sing() {
 
 const clockNow = () => from + (performance.now() - begun) / 1000;
 const lastFrame = () => desk.film.duration - 1 / desk.film.fps;
+/* What is played: the marked stretch while playing again and again, the whole film otherwise. */
+const played = () => (desk.looping && desk.stretch) || { start: 0, end: desk.film.duration };
 
 export function play() {
   if (!desk.film || isPoster()) return;
   if (desk.playing) return pause();
-  from = desk.now >= lastFrame() - 1e-6 ? 0 : desk.now;
+  const { start, end } = played();
+  from = desk.now >= Math.min(end, lastFrame()) - 1e-6 || desk.now < start ? start : desk.now;
   begun = performance.now();
   desk.playing = true;
   sing();
@@ -113,9 +136,10 @@ export function pause() {
 function tick() {
   if (!desk.playing || !desk.film) return;
   desk.now = clockNow();
-  if (desk.now >= desk.film.duration) {
+  const { start, end } = played();
+  if (desk.now >= end || desk.now < start) {
     if (!desk.looping) return pause();
-    from = desk.now = 0;
+    from = desk.now = start;
     begun = performance.now();
     sing();
   }
@@ -132,6 +156,33 @@ export function seek(seconds) {
     sing();
   }
   show();
+}
+
+/* ---- a marked stretch of time, to play again and again, to look at closely or to take out */
+export function mark(stretch) {
+  if (stretch && stretch.end - stretch.start < 0.9 / desk.film.fps) return;
+  desk.stretch = stretch && { start: short(stretch.start), end: short(stretch.end) };
+  tell("stretch");
+}
+export function markHere(edge) {
+  const { duration } = desk.film;
+  const { start, end } = desk.stretch ?? { start: 0, end: duration };
+  const at = toFrame(desk.now);
+  if (edge === "start") mark({ start: at, end: end > at ? end : duration });
+  else mark({ start: start < at ? start : 0, end: at >= lastFrame() - 1e-6 ? duration : at });
+}
+
+/* The next moment, or the one before, where something begins or ends, or where a chosen layer has a keyframe. */
+export function jump(way) {
+  const places = [0, desk.film.duration];
+  for (const scene of desk.film.scenes) places.push(scene.start);
+  for (const layer of desk.film.layers) places.push(layer.start, layer.end);
+  for (const layer of pickedLayers()) for (const keys of Object.values(layer.keys ?? {})) for (const key of keys) places.push(layer.start + key.t);
+  const near = 0.5 / desk.film.fps;
+  const there = places.filter((at) => (way > 0 ? at > desk.now + near : at < desk.now - near));
+  if (!there.length) return;
+  pause();
+  seek(way > 0 ? Math.min(...there) : Math.max(...there));
 }
 
 function show() {
@@ -742,7 +793,7 @@ export function retimed(layer, start, end) {
   const set = { start: short(start), end: short(end) };
   const shift = start - layer.start;
   if (!shift) return set;
-  if (layer.from !== undefined) set.from = short(Math.max(0, layer.from + shift));
+  if (layer.from !== undefined) set.from = short(Math.max(0, layer.from + shift * (layer.speed ?? 1)));
   if (layer.keys) {
     set.keys = {};
     for (const [name, keys] of Object.entries(layer.keys)) set.keys[name] = keys.map((key) => ({ ...key, t: short(key.t - shift) }));
@@ -764,7 +815,8 @@ export function split() {
   const within = (layer) => at > layer.start + 0.01 && at < layer.end - 0.01;
   const layers = (desk.picked.length ? pickedLayers() : desk.film.layers).filter((layer) => within(layer) && !layer.locked);
   if (!layers.length) return toast("Move the playhead inside a layer to split it.");
-  for (const layer of layers) {
+  // From the bottom up, so that each new layer still goes in above its own first half.
+  for (const layer of layers.toReversed()) {
     const second = { ...structuredClone(layer), id: freeId(layer.id.replace(/-\d+$/, ""), ids) };
     Object.assign(second, retimed(layer, at, layer.end));
     delete second.in;
@@ -773,6 +825,82 @@ export function split() {
   }
   change(edits);
   pick(ids);
+}
+/* Time taken out of the film at a moment, or put in when `by` is above 0, in every row that is not locked. A sound or a video that runs across is split there; anything else that runs across gets shorter or longer. */
+export function retime(at, by) {
+  const { duration, layers, scenes, fps } = desk.film;
+  const until = at + Math.max(0, -by);
+  const near = 0.5 / fps;
+  if (duration + by < 0.5) return toast("That would leave no film.");
+  if (duration + by > 600) return toast("A film has at most 10 minutes.");
+  const moved = (t) => (t >= until ? t + by : Math.min(t, at));
+  const edits = [];
+  const ids = [];
+  for (const layer of layers.toReversed()) {
+    const { id, start, end } = layer;
+    if (layer.locked || end <= at + near) continue;
+    if (start >= until - near) {
+      edits.push({ do: "layer", id, set: { start: short(start + by), end: short(end + by) } });
+    } else if (start >= at - near) {
+      if (end <= until + near) edits.push({ do: "remove", id });
+      else edits.push({ do: "layer", id, set: { ...retimed(layer, until, end), start: short(at), end: short(end + by) } });
+    } else if (end <= until + near) {
+      edits.push({ do: "layer", id, set: { end: short(at) } });
+    } else if (layer.from !== undefined) {
+      const second = { ...structuredClone(layer), ...retimed(layer, until, end), id: freeId(id.replace(/-\d+$/, ""), ids), start: short(until + by), end: short(end + by) };
+      delete second.in;
+      ids.push(second.id);
+      edits.push({ do: "layer", id, set: { end: short(at), out: null } }, { do: "add", at: layers.indexOf(layer), layer: second });
+    } else {
+      edits.push({ do: "layer", id, set: { end: short(end + by), ...timesInside(layer, (t) => short(moved(t + start) - start), (t) => t + start > at + near && t + start < until - near) } });
+    }
+  }
+  const marks = [];
+  for (const [index, scene] of scenes.entries()) {
+    const ends = scenes[index + 1]?.start ?? duration;
+    if (scene.start >= at - near && ends <= until + near) continue;
+    marks.push({ ...scene, start: scene.start ? short(moved(scene.start)) : 0 });
+  }
+  edits.push({ do: "film", set: { duration: short(duration + by), scenes: marks } });
+  const hits = [];
+  for (const hit of desk.music?.hits ?? []) if (hit.at <= at || hit.at >= until) hits.push({ ...hit, at: short(moved(hit.at)) });
+  pause();
+  change(edits, desk.music?.hits?.length ? { ...desk.music, hits } : undefined);
+  pick([]);
+  mark(null);
+  seek(at);
+  toast(`${Math.abs(by).toFixed(2)} s ${by < 0 ? "taken out of" : "put into"} every row.`, { label: "Undo", pick: undo });
+}
+/* What is timed inside a layer, at its new moments; what lay in the time taken out goes. */
+function timesInside(layer, moved, gone) {
+  const set = {};
+  for (const [name, keys] of Object.entries(layer.keys ?? {})) {
+    const left = [];
+    for (const key of keys) if (!gone(key.t) && moved(key.t) !== left.at(-1)?.t) left.push({ ...key, t: moved(key.t) });
+    set[`keys.${name}`] = left.length ? left : null;
+    if (!left.length) set[name] = keys[0].v;
+  }
+  if (layer.lines) set.lines = layer.lines.map((line) => ({ ...line, start: moved(line.start), end: moved(line.end) })).filter((line) => line.end > line.start);
+  if (layer.clicks) set.clicks = layer.clicks.map((click) => ({ ...click, t: moved(click.t), until: moved(click.until) })).filter((click) => click.until > click.t);
+  return set;
+}
+/* The marked stretch, or the time from the first chosen layer's start to the last one's end. */
+export function takeOut() {
+  const layers = pickedLayers();
+  const { start, end } = desk.stretch ?? { start: Math.min(...layers.map((layer) => layer.start)), end: Math.min(desk.film.duration, Math.max(...layers.map((layer) => layer.end))) };
+  if (end > start) retime(start, start - end);
+}
+export const runs = (layer) => layer.type === "audio" || layer.type === "video" || (layer.type === "screen" && /\.(mp4|mov|m4v|webm)$/i.test(layer.src));
+/* The same part of the file played faster or slower, so the layer gets shorter or longer. */
+export function paced(layer) {
+  const { id, start } = layer;
+  const long = (layer.end - start) * (layer.speed ?? 1);
+  return (speed) => ({ do: "layer", id, set: { speed: speed === 1 ? null : speed, end: short(toFrame(start + long / speed)) } });
+}
+export function nudgeTime(frames) {
+  const layers = pickedLayers().filter((layer) => !layer.locked);
+  const by = Math.max(frames / desk.film.fps, -Math.min(...layers.map((layer) => layer.start)));
+  change(layers.map((layer) => ({ do: "layer", id: layer.id, set: { start: short(layer.start + by), end: short(layer.end + by) } })));
 }
 export function trimTo(edge) {
   const at = toFrame(desk.now);
@@ -821,7 +949,7 @@ export function drawTools() {
     iconButton("text", "Text (T)", () => { setTool("cursor"); addText(); }),
     ...(wide ? [hair(),
       iconButton("frame", "Room the apps leave free", toggleGuides, { "aria-pressed": guidesOn }),
-      iconButton("magnet", "Snap", toggleSnap, { "aria-pressed": desk.snapping })] : []));
+      iconButton("magnet", "Snap (N)", toggleSnap, { "aria-pressed": desk.snapping })] : []));
 }
 function openAdds(anchor) {
   const poster = isPoster();
@@ -848,6 +976,8 @@ export function toggleSnap() {
 
 onChange((what) => {
   if (what === "film") {
+    const { stretch, film } = desk;
+    if (stretch && stretch.end > film?.duration) desk.stretch = stretch.start < film.duration - 0.1 ? { ...stretch, end: film.duration } : null;
     remount();
     hear();
   }

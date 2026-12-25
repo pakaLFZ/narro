@@ -38,6 +38,7 @@ const ICONS = {
   redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.500a5.500 5.500 0 0 0 0 11H13"/>',
   left: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
   right: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+  bottom: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/>',
   plus: '<path d="M5 12h14M12 5v14"/>',
   minus: '<path d="M5 12h14"/>',
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
@@ -54,6 +55,7 @@ const ICONS = {
   region: '<path d="M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.500a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.660.660l-1.067 3.443a.5.5 0 0 1-.943.033z"/><path d="M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6"/>',
   eraser: '<path d="M21 21H8a2 2 0 0 1-1.420-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.090 8.828 8.828"/>',
   bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .740-1.673C19.410 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+  fit: '<path d="M16 12h6M8 12H2M12 2v2M12 8v2M12 14v2M12 20v2"/><path d="m19 15 3-3-3-3M5 9l-3 3 3 3"/>',
   "go-back": '<path d="m12 19-7-7 7-7M19 12H5"/>',
   "go-on": '<path d="M5 12h14M12 5l7 7-7 7"/>',
   shapes: '<path d="M8.300 10a.7.7 0 0 1-.626-1.079L11.400 3a.7.7 0 0 1 1.198-.043L16.300 8.900a.7.7 0 0 1-.572 1.100z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.500" cy="17.500" r="3.500"/>',
@@ -140,15 +142,15 @@ export function toast(text, then) {
   toastTimer = setTimeout(() => ($("toast").hidden = true), then ? 9000 : 5000);
 }
 
-/* A menu, or any small card, under the button that opened it. */
-export function openSheet(anchor, nodes, kind = "") {
+/* A menu, or any small card, under the button that opened it, or where the pointer is. */
+export function openSheet(anchor, nodes, kind = "", pointer = null) {
   const menu = $("menu");
   menu.className = kind;
   menu.replaceChildren(...nodes);
   menu.hidden = false;
   anchor.setAttribute("aria-expanded", "true");
   menu.anchor = anchor;
-  const box = anchor.getBoundingClientRect();
+  const box = pointer ? new DOMRect(pointer.clientX, pointer.clientY) : anchor.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - menu.offsetWidth - 8))}px`;
   const below = box.bottom + 6;
   menu.style.top = `${below + menu.offsetHeight > innerHeight - 8 ? Math.max(8, box.top - 6 - menu.offsetHeight) : below}px`;
@@ -160,8 +162,8 @@ export function shutSheet() {
   if (menu.anchor && !menu.anchor.hasAttribute("data-pane")) menu.anchor.setAttribute("aria-expanded", "false");
 }
 /* Rows of a menu. With `ticks`, the chosen one is ticked on the left, as in a picker; otherwise on the right. */
-export function openMenu(anchor, rows, ticks = false) {
-  openSheet(anchor, rows.flatMap((row) => [row.divide ? el("i", { class: "divide" }) : null, el("button", { type: "button", role: "menuitem", class: "item", onclick: () => { shutSheet(); row.pick(); } }, ticks ? el("i", { class: "tick" }, row.on ? icon("check", 14) : null) : null, el("span", {}, row.label, row.about ? el("small", {}, row.about) : null), !ticks && row.on ? icon("check", 16) : null)]).filter(Boolean));
+export function openMenu(anchor, rows, ticks = false, pointer = null) {
+  openSheet(anchor, rows.flatMap((row) => [row.divide ? el("i", { class: "divide" }) : null, el("button", { type: "button", role: "menuitem", class: "item", onclick: () => { shutSheet(); row.pick(); } }, ticks ? el("i", { class: "tick" }, row.on ? icon("check", 14) : null) : null, el("span", {}, row.label, row.about ? el("small", {}, row.about) : null), !ticks && row.on ? icon("check", 16) : null)]).filter(Boolean), "", pointer);
   $("menu").querySelector("button")?.focus();
 }
 addEventListener("pointerdown", (event) => {

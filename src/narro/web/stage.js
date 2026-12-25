@@ -106,6 +106,8 @@
     into.append(ring, pointer);
     return { ring, pointer };
   }
+  /* The second of a layer's own file that shows t seconds into the layer. */
+  const inFile = (layer, t) => t * (layer.speed ?? 1) + (layer.from ?? 0);
   const moves = (layer) => layer.type === "video" || (layer.type === "screen" && /\.(mp4|mov|m4v|webm)$/i.test(layer.src));
 
   function create() {
@@ -292,7 +294,7 @@
   }
   function paintScreen(kept, t) {
     const { layer, whole, wide, high } = kept;
-    const m = t + (layer.from ?? 0);
+    const m = inFile(layer, t);
     const view = viewAt(layer.zooms ?? [], m);
     whole.style.transform = `scale(${1 / view.wide}) translate(${-view.left * wide}px, ${-view.top * high}px)`;
     const point = pointAt(layer.path ?? [], m);
@@ -418,7 +420,7 @@
       const t = moment - layer.start;
       const shown = !layer.hidden && moment >= layer.start - 1e-6 && moment < layer.end - 1e-6;
       node.style.visibility = shown ? "visible" : "hidden";
-      if (kept.media && !kept.written && moves(layer)) kept.time = shown ? t + (layer.from ?? 0) : null;
+      if (kept.media && !kept.written && moves(layer)) kept.time = shown ? inFile(layer, t) : null;
       if (!shown) continue;
       const state = stateOf(layer, moment);
       node.style.transform = `translate(${state.x}px, ${state.y}px) translate(-50%, -50%) rotate(${state.rotation}deg) scale(${state.scale})`;
@@ -448,6 +450,7 @@
         continue;
       }
       if (Math.abs(media.currentTime - time) > (playing ? 0.25 : 0.01)) media.currentTime = time;
+      media.playbackRate = kept.layer.speed ?? 1;
       if (playing && media.paused) media.play().catch(() => {});
       if (!playing && !media.paused) media.pause();
     }
@@ -457,7 +460,7 @@
   function screenOf(layer, moment) {
     const kept = nodes.get(layer.id);
     if (!kept?.whole) return null;
-    const m = moment - layer.start + (layer.from ?? 0);
+    const m = inFile(layer, moment - layer.start);
     const view = viewAt(layer.zooms ?? [], m);
     const style = layer.style ?? {};
     const top = (style.height ?? 600) - kept.whole.parentNode.offsetHeight - (style.frame === "phone" ? kept.whole.parentNode.offsetLeft : 0);

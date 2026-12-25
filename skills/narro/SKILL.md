@@ -59,10 +59,10 @@ Every layer has `id` (lower-case letters, digits, hyphens), `type`, `start` and 
 | `captions` | `lines`: `[{"start", "end", "text"}]`, timed from the layer's start | as text, and `highlight`, the colour of the word being spoken |
 | `shape` | | `form` (rect, ellipse) `width` `height` `fill` `radius` `stroke` `stroke_width` `shadow` |
 | `image` | `src` | `width` `height` `fit` (cover, contain) `radius` `shadow` |
-| `video` | `src` `from` (seconds into the file) `volume` (0 unless given) `fade` | as image |
-| `audio` | `src` `from` `volume` (1 unless given) `fade` `voice` | none |
+| `video` | `src` `from` (seconds into the file) `volume` (0 unless given) `fade` `speed` (0.5 to 8, 1 unless given) | as image |
+| `audio` | `src` `from` `volume` (1 unless given) `fade` `speed` `voice` | none |
 | `html` | `html` `css` `motion` | `width` `height` |
-| `screen` | `src` (a picture or a recording) `ratio` (its width over its height) `address` `path` `clicks` `zooms`, and `from` `volume` `fade` as video | `width` `height` `frame` (none, window, browser, phone) `fill` `radius` `shadow` `pointer` (arrow, hand, dot, none) `pointer_size` (1) `pointer_color` `click_color` |
+| `screen` | `src` (a picture or a recording) `ratio` (its width over its height) `address` `path` `clicks` `zooms`, and `from` `volume` `fade` `speed` as video | `width` `height` `frame` (none, window, browser, phone) `fill` `radius` `shadow` `pointer` (arrow, hand, dot, none) `pointer_size` (1) `pointer_color` `click_color` |
 | `cursor` | `clicks`: `[{"t", "until"}]`, timed from the layer's start | `pointer` `size` `color` `click_color` |
 
 | Movement | How it is written |
