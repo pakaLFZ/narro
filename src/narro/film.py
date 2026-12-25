@@ -292,10 +292,12 @@ def check_layer(layer, duration: float) -> dict:
             refuse(where, "has a \"src\" in the script's media folder, such as media/cat.jpg.")
         checked["src"] = layer["src"]
     if kind in {"video", "audio", "screen"}:
-        known |= {"from", "volume", "fade"}
+        known |= {"from", "volume", "fade", "speed"}
         checked["from"] = number(layer.get("from", 0), f"{where}'s from", 0, 36000)
         checked["volume"] = number(layer.get("volume", 1 if kind == "audio" else 0), f"{where}'s volume", 0, 4)
         checked["fade"] = number(layer.get("fade", 0), f"{where}'s fade", 0, 60)
+        if number(layer.get("speed", 1), f"{where}'s speed", 0.5, 8) != 1:
+            checked["speed"] = layer["speed"]
     if kind == "screen":
         known |= {"ratio", "address", "path", "clicks", "zooms"}
         checked["ratio"] = number(layer.get("ratio", 1.6), f"{where}'s ratio, the picture's width over its height,", 0.1, 10)
@@ -550,7 +552,7 @@ def page(film: dict, slug: str) -> str:
     for index, layer in enumerate(film["layers"]):
         if moving_picture(layer) and not layer.get("hidden") and layer["start"] < film["duration"]:
             length = min(layer["end"], film["duration"]) - layer["start"]
-            videos.append(f"<video id=\"media-{layer['id']}\" class=\"clip\" muted playsinline preload=\"auto\" src=\"{html.escape(layer['src'])}\" data-start=\"{layer['start']:g}\" data-duration=\"{length:g}\" data-media-start=\"{layer['from']:g}\" data-track-index=\"{index + 2}\"></video>")
+            videos.append(f"<video id=\"media-{layer['id']}\" class=\"clip\" muted playsinline preload=\"auto\" src=\"{html.escape(layer['src'])}\" data-start=\"{layer['start']:g}\" data-duration=\"{length:g}\" data-media-start=\"{layer['from']:g}\" data-playback-rate=\"{layer.get('speed', 1):g}\" data-track-index=\"{index + 2}\"></video>")
     data = json.dumps(film, ensure_ascii=False).replace("</", "<\\/")
     return f"""<!doctype html>
 <html lang="en">

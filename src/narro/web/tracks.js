@@ -1,7 +1,7 @@
 /* The timeline: a row for each layer, its keyframes, the scenes above and the sound below. A poster has its pages here instead. */
 import { $, clock, el, icon, iconButton, openMenu, within } from "./ui.js";
 import { beats, change, desk, frameOf, gesture, isPoster, layerOf, onChange, pick, pickedLayers, setMusic, short, tell, toFrame } from "./film.js";
-import { PEAK_SECONDS, addKeys, drag, duplicate, heard, mark, markHere, pause, peaksIn, play, removePicked, retime, retimed, seek, split, takeOut } from "./edit.js";
+import { PEAK_SECONDS, addKeys, drag, duplicate, heard, mark, markHere, paced, pause, peaksIn, play, removePicked, retime, retimed, runs, seek, split, takeOut } from "./edit.js";
 
 const HEAD = 160;
 const PULL = 7;
@@ -238,7 +238,7 @@ function dragBar(event, layer, way) {
       const edge = first[way];
       let at = toFrame(edge + by + pulled([edge + by], targets, next));
       if (way === "start") {
-        at = within(at, first.from !== undefined ? Math.max(0, first.start - first.from) : 0, first.end - shortest);
+        at = within(at, first.from !== undefined ? Math.max(0, first.start - first.from / (first.speed ?? 1)) : 0, first.end - shortest);
         work.set([{ do: "layer", id: first.id, set: retimed(first, at, first.end) }]);
       } else {
         work.set([{ do: "layer", id: first.id, set: { end: short(within(at, first.start + shortest, 600)) } }]);
@@ -326,8 +326,10 @@ const rowsOf = (id) => {
   return { row: rows.find((row) => row.dataset.id === id), rows, ids: rows.map((row) => row.dataset.id) };
 };
 
-function layerMenu() {
+const SPEEDS = [0.5, 1, 1.5, 2, 3, 4, 8];
+function layerMenu(event) {
   const layers = pickedLayers();
+  const media = layers.filter((layer) => runs(layer) && !layer.locked);
   const start = Math.min(...layers.map((layer) => layer.start));
   const end = Math.min(desk.film.duration, Math.max(...layers.map((layer) => layer.end)));
   return [
@@ -335,6 +337,7 @@ function layerMenu() {
     { label: "Mark its time", pick: () => mark({ start, end }) },
     { label: "Split at the playhead", divide: true, pick: split },
     { label: "Duplicate", pick: duplicate },
+    ...(media.length ? [{ label: "Speed", pick: () => openMenu(tracks, SPEEDS.map((speed) => ({ label: `${speed}×`, on: media.every((layer) => (layer.speed ?? 1) === speed), pick: () => change(media.map((layer) => paced(layer)(speed))) })), false, event) }] : []),
     { label: "Delete", divide: true, pick: removePicked },
     { label: "Take its time out of every row", pick: () => { mark(null); takeOut(); } },
   ];
@@ -360,18 +363,20 @@ function layerRow(layer) {
   const left = layer.start * perSecond;
   const wide = Math.max(4, (layer.end - layer.start) * perSecond);
   const on = desk.picked.includes(layer.id);
+  const speed = layer.speed ?? 1;
+  const name = layer.type === "text" ? layer.text.split("\n")[0] : layer.name;
   const bar = el("div", { class: `bar ${layer.type} ${on ? "on" : ""} ${layer.hidden ? "off" : ""} ${layer.locked ? "locked" : ""}`, style: `left:${left}px;width:${wide}px`, onpointerdown: (event) => dragBar(event, layer, event.target.dataset.edge ?? "move"), oncontextmenu: (event) => {
     event.preventDefault();
     if (!on) pick([layer.id]);
-    openMenu(event.currentTarget, layerMenu(), false, event);
+    openMenu(event.currentTarget, layerMenu(event), false, event);
   } },
-    waveOf(peaksIn(layer), layer.start, layer.end, layer.from),
+    waveOf(peaksIn(layer), layer.start, layer.end, layer.from, speed),
     el("i", { class: "grip start", "data-edge": "start" }),
-    el("span", {}, layer.type === "text" ? layer.text.split("\n")[0] : layer.name),
+    el("span", {}, speed === 1 ? name : `${speed}× ${name}`),
     layer.in ? el("i", { class: "ramp in", style: `width:${Math.min(wide / 2, layer.in.seconds * perSecond)}px` }) : null,
     layer.out ? el("i", { class: "ramp out", style: `width:${Math.min(wide / 2, layer.out.seconds * perSecond)}px` }) : null,
-    ...(layer.zooms ?? []).map((zoom) => el("i", { class: "zoomed", style: `left:${(zoom.start - (layer.from ?? 0)) * perSecond}px;width:${(zoom.end - zoom.start) * perSecond}px` })),
-    ...(layer.clicks ?? []).map((click) => el("i", { class: "clicked", style: `left:${(click.t - (layer.type === "screen" ? layer.from ?? 0 : 0)) * perSecond}px;width:${Math.max(3, (click.until - click.t) * perSecond)}px` })),
+    ...(layer.zooms ?? []).map((zoom) => el("i", { class: "zoomed", style: `left:${((zoom.start - (layer.from ?? 0)) / speed) * perSecond}px;width:${((zoom.end - zoom.start) / speed) * perSecond}px` })),
+    ...(layer.clicks ?? []).map((click) => el("i", { class: "clicked", style: `left:${((click.t - (layer.type === "screen" ? layer.from ?? 0 : 0)) / speed) * perSecond}px;width:${Math.max(3, ((click.until - click.t) / speed) * perSecond)}px` })),
     ...timesOf(layer).map((t) => el("button", { type: "button", class: `diamond ${chosenKey?.id === layer.id && chosenKey.t === t ? "on" : ""}`, style: `left:${t * perSecond}px`, "aria-label": `Keyframe at ${(layer.start + t).toFixed(2)} seconds`, onpointerdown: (event) => dragKey(event, layer, t) })),
     el("i", { class: "grip end", "data-edge": "end" }));
   return el("div", { class: "track", "data-id": layer.id }, layerHead(layer, rowsOf, ROW), el("div", { class: "lane" }, bar));
@@ -522,14 +527,14 @@ function soundRow() {
   return el("div", { class: "track sound" }, head, el("div", { class: "lane" }, waveOf(heard.peaks, 0, film.duration), ...pieces, ...hits));
 }
 /* A sound drawn from `start` to `end` of the film, beginning `from` seconds into it. */
-function waveOf(peaks, start, end, from = 0) {
+function waveOf(peaks, start, end, from = 0, speed = 1) {
   if (!peaks) return null;
   const canvas = el("canvas", { class: "wave" });
-  canvas.sound = { peaks, start, end, from };
+  canvas.sound = { peaks, start, end, from, speed };
   return canvas;
 }
 function drawWave(canvas) {
-  const { peaks, start, end, from } = canvas.sound;
+  const { peaks, start, end, from, speed } = canvas.sound;
   if (!peaks.length) return;
   const [first, until] = seenTime();
   const begins = Math.max(start, first);
@@ -539,10 +544,10 @@ function drawWave(canvas) {
   const pen = canvas.getContext("2d");
   pen.fillStyle = getComputedStyle(canvas).color;
   const step = Math.max(2, Math.round(2 * devicePixelRatio));
-  const per = step / devicePixelRatio / perSecond / PEAK_SECONDS;
+  const per = ((step / devicePixelRatio / perSecond) * speed) / PEAK_SECONDS;
   // Each line keeps its place in the film, so the sound does not shimmer while the rows scroll.
   const skipped = (begins * perSecond * devicePixelRatio) % step;
-  const base = (begins - start + from) / PEAK_SECONDS - (skipped / step) * per;
+  const base = ((begins - start) * speed + from) / PEAK_SECONDS - (skipped / step) * per;
   for (let count = 0; count * step < canvas.width + step; count += 1) {
     let top = 0;
     for (let index = Math.floor(base + count * per); index < Math.max(base + (count + 1) * per, Math.floor(base + count * per) + 1); index += 1) top = Math.max(top, peaks[index] ?? 0);

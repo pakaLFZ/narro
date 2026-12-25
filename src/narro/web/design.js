@@ -1,7 +1,7 @@
 /* The panel and the row of options: what the chosen layer is and how it moves, the music, and the forms. The controls are folio's. */
 import { $, api, el, icon, iconButton, openMenu, openSheet, post, read, keep, shutSheet, toast, within, word } from "./ui.js";
 import { change, desk, gesture, isPoster, onChange, pick, pickedLayers, setMusic, short, toFrame, upload, valued } from "./film.js";
-import { addKeys, addVoice, asScreen, boxOf, captionVoice, dragWithCursor, duplicate, removePicked, screenHeight, seek, stage, zoomsFor } from "./edit.js";
+import { addKeys, addVoice, asScreen, boxOf, captionVoice, dragWithCursor, duplicate, paced, removePicked, runs, screenHeight, seek, stage, zoomsFor } from "./edit.js";
 import { layerHead } from "./tracks.js";
 
 const EASE_WORDS = { linear: "Even", in: "Speeds up", out: "Slows down", inout: "Smooth", back: "Overshoots", bounce: "Bounces", elastic: "Springs", hold: "Holds, then jumps" };
@@ -290,7 +290,9 @@ function preview(start, seconds) {
 }
 
 function sounds(layer) {
+  const pace = paced(layer);
   const rows = [
+    numberLine("Speed, ×", layer.speed ?? 1, { low: 0.5, high: 8, step: 0.05, digits: 2 }, (value) => [pace(value)]),
     numberLine("Volume, %", (layer.volume ?? 1) * 100, { low: 0, high: 400 }, (value) => [setting(layer, { volume: value / 100 })]),
     numberLine("Fade, s", layer.fade ?? 0, { low: 0, high: 60, step: 0.05, digits: 2 }, (value) => [setting(layer, { fade: value })]),
     numberLine("Starts at, s", layer.from ?? 0, { low: 0, high: 36000, step: 0.1, digits: 2 }, (value) => [setting(layer, { from: value })]),
@@ -322,7 +324,8 @@ function captionLines(layer) {
 function demoSections(layer) {
   const screen = layer.type === "screen";
   const from = screen ? layer.from ?? 0 : 0;
-  const now = short(Math.max(0, toFrame(desk.now) - layer.start + from));
+  const speed = layer.speed ?? 1;
+  const now = short(Math.max(0, (toFrame(desk.now) - layer.start) * speed + from));
   const point = screen ? stage?.screenOf(layer, desk.now)?.point : null;
   const clicks = layer.clicks ?? [];
   const zooms = layer.zooms ?? [];
@@ -334,14 +337,14 @@ function demoSections(layer) {
   const last = clicks.findLast((click) => click.t < now);
   parts.push(section("Clicks", [small("plus", "Click at the playhead", () => write("clicks", [...clicks, { t: now, until: short(now + 0.1), ...(screen ? place : {}) }]))],
     clicks.length ? null : el("div", { class: "hint" }, screen ? "Move the playhead, drag the blue point on the picture to where the pointer should be, then add a click." : "Move the playhead to where it presses, then add a click."),
-    ...clicks.map((click, index) => el("div", { class: "line" }, el("button", { type: "button", class: "at", onclick: () => seek(layer.start + click.t - from) }, `${round(click.t, 2)} s`), el("div", {}, "held", cell("Held for", click.until - click.t, (value) => write("clicks", swap(clicks, index, { until: short(click.t + Math.max(0, value)) }))), small("x", "Remove the click", () => write("clicks", clicks.filter((_, at) => at !== index)))))),
+    ...clicks.map((click, index) => el("div", { class: "line" }, el("button", { type: "button", class: "at", onclick: () => seek(layer.start + (click.t - from) / speed) }, `${round(click.t, 2)} s`), el("div", {}, "held", cell("Held for", click.until - click.t, (value) => write("clicks", swap(clicks, index, { until: short(click.t + Math.max(0, value)) }))), small("x", "Remove the click", () => write("clicks", clicks.filter((_, at) => at !== index)))))),
     last ? el("div", { class: "row end" }, word("Hold it until the playhead", () => write("clicks", clicks.map((click) => (click === last ? { ...click, until: now } : click))), { kind: "quiet" })) : null));
   if (!screen) return parts;
-  parts.push(section("Zooms", [clicks.length ? word("From the clicks", () => write("zooms", zoomsFor(clicks, from + layer.end - layer.start)), { kind: "quiet" }) : null, small("plus", "Zoom at the playhead", () => {
+  parts.push(section("Zooms", [clicks.length ? word("From the clicks", () => write("zooms", zoomsFor(clicks, from + (layer.end - layer.start) * speed)), { kind: "quiet" }) : null, small("plus", "Zoom at the playhead", () => {
     const next = zooms.find((zoom) => zoom.start > now);
     const kept = zooms.filter((zoom) => zoom.end <= now || zoom.start > now);
     write("zooms", [...kept, { start: now, end: short(Math.min(now + 2.5, next?.start ?? Infinity)), ...place, scale: 1.8 }]);
-  })], ...zooms.map((zoom, index) => el("div", { class: "line" }, el("button", { type: "button", class: "at", onclick: () => seek(layer.start + zoom.start - from) }, `${round(zoom.start, 2)} s`), el("div", {}, "to", cell("End", zoom.end, (value) => write("zooms", swap(zooms, index, { end: short(Math.max(zoom.start + 0.1, Math.min(value, zooms[index + 1]?.start ?? value))) }))), "×", cell("Times", zoom.scale, (value) => write("zooms", swap(zooms, index, { scale: within(value, 1, 8) }))), small("x", "Remove the zoom", () => write("zooms", zooms.filter((_, at) => at !== index))))))));
+  })], ...zooms.map((zoom, index) => el("div", { class: "line" }, el("button", { type: "button", class: "at", onclick: () => seek(layer.start + (zoom.start - from) / speed) }, `${round(zoom.start, 2)} s`), el("div", {}, "to", cell("End", zoom.end, (value) => write("zooms", swap(zooms, index, { end: short(Math.max(zoom.start + 0.1, Math.min(value, zooms[index + 1]?.start ?? value))) }))), "×", cell("Times", zoom.scale, (value) => write("zooms", swap(zooms, index, { scale: within(value, 1, 8) }))), small("x", "Remove the zoom", () => write("zooms", zooms.filter((_, at) => at !== index))))))));
   const file = el("input", { type: "file", accept: "image/*,video/*", hidden: true, onchange: async () => {
     if (!file.files[0]) return;
     try {
@@ -366,7 +369,7 @@ function layerPanel(layer) {
     parts.push(section("Place", [], ...places(layer)));
     if (!isPoster()) parts.push(section("Motion", [], ...comings(layer)));
   }
-  if (layer.type === "audio" || layer.type === "video" || (layer.type === "screen" && /\.(mp4|mov|m4v|webm)$/i.test(layer.src))) parts.push(section("Sound", [], ...sounds(layer)));
+  if (runs(layer)) parts.push(section("Speed and sound", [], ...sounds(layer)));
   if (layer.type === "html") for (const [name, label] of [["html", "HTML"], ["css", "CSS"], ["motion", "Motion, with gsap and root"]]) parts.push(section(label, [], area(label, layer[name] ?? "", (value) => change([setting(layer, { [name]: value })]), { class: "field code", rows: 3 })));
   return parts;
 }

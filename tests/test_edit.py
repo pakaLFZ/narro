@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import subprocess
 import time
 import wave
 
@@ -1159,6 +1160,54 @@ def test_time_is_taken_out_and_put_in(desk, tmp_path):
         point = layer_of(studio, "clip", "point-2")
         assert (point["start"], point["x"]) == (5.533, layer_of(studio, "clip", "point-1")["x"])
         browser.close()
+
+
+def test_a_recording_played_faster(desk, tmp_path):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    ffmpeg = engine.tool(settings, "ffmpeg")
+    take = tmp_path / "take.mp4"
+    # Each frame is a little brighter than the last, and it sounds only from 4 to 5 s.
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "nullsrc=s=540x960:r=30:d=8,geq=lum='16+N*0.8':cb=128:cr=128", "-f", "lavfi", "-i", "aevalsrc='if(between(t,4,5),0.5*sin(3000*t),0)':d=8", "-pix_fmt", "yuv420p", "-c:a", "aac", str(take)], check=True)
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.keyboard.press("Meta+a")
+        page.keyboard.press("Backspace")
+        page.set_input_files("#file", str(take))
+        page.wait_for_selector(".track[data-id='video']")
+        settled(page)
+        assert layer_of(studio, "clip", "video")["end"] == 8
+        page.locator(".track[data-id='video'] .bar").click(button="right")
+        page.get_by_role("menuitem", name="Speed").click()
+        page.get_by_role("menuitem", name="2×", exact=True).click()
+        settled(page)
+        video = layer_of(studio, "clip", "video")
+        assert (video["speed"], video["start"], video["end"], video["from"]) == (2, 0, 4, 0)
+        expect(page.locator(".track[data-id='video'] .bar")).to_contain_text("2× take")
+        shot(page, "faster")
+
+        # Cut in the middle, the second half goes on where the first one stopped.
+        for _ in range(3):
+            page.keyboard.press("Escape")
+        page.keyboard.press("Home")
+        for _ in range(3):
+            page.keyboard.press("Shift+ArrowRight")
+        page.keyboard.press("s")
+        settled(page)
+        assert layer_of(studio, "clip", "video-2")["from"] == 6
+        browser.close()
+    narro("render", "clip", "--summary", "Faster", "--draft")
+    made = studio.folder("clip") / "versions" / "v001" / "video.mp4"
+
+    def brightness(source, moment):
+        return subprocess.run([ffmpeg, "-v", "error", "-ss", f"{moment:.3f}", "-i", str(source), "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout[0]
+
+    for moment in (0.5, 1.5, 2.5, 3.5):
+        assert brightness(made, moment + 0.01) == pytest.approx(brightness(take, moment * 2 + 0.01), abs=4), moment
+    heard = subprocess.run([ffmpeg, "-v", "error", "-i", str(made), "-f", "s16le", "-ac", "1", "-ar", "8000", "-"], capture_output=True, check=True).stdout
+    samples = memoryview(heard).cast("h")
+    loud = [max(samples[round(at * 8000):round((at + 0.1) * 8000)]) for at in (1.5, 2.2, 3)]
+    assert loud[1] > 10 * max(loud[0], loud[2], 1)
 
 
 def test_comments_show_on_the_timeline(desk):

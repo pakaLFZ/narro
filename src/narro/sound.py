@@ -24,10 +24,10 @@ def db(value: float) -> float:
     return 10 ** (value / 20)
 
 
-def decode(settings: dict, path: Path, start: float, length: float) -> np.ndarray:
-    """A part of any audio or video file as stereo samples; a file without sound gives silence."""
+def decode(settings: dict, path: Path, start: float, length: float, speed: float = 1) -> np.ndarray:
+    """A part of any audio or video file as stereo samples, played faster or slower at the same pitch; a file without sound gives silence."""
     count = round(length * RATE)
-    command = [str(Path(settings["ffmpeg_bin"]) / "ffmpeg"), "-v", "error", "-ss", f"{start:.4f}", "-t", f"{length:.4f}", "-i", str(path), "-map", "0:a:0?", "-f", "f32le", "-ac", "2", "-ar", str(RATE), "-"]
+    command = [str(Path(settings["ffmpeg_bin"]) / "ffmpeg"), "-v", "error", "-ss", f"{start:.4f}", "-t", f"{length * speed:.4f}", "-i", str(path), "-map", "0:a:0?", *([] if speed == 1 else ["-af", f"atempo={speed}"]), "-f", "f32le", "-ac", "2", "-ar", str(RATE), "-"]
     result = subprocess.run(command, capture_output=True)
     sound = np.zeros((2, count), np.float32)
     samples = np.frombuffer(result.stdout[: len(result.stdout) // 8 * 8], np.float32).reshape(-1, 2).T[:, :count]
@@ -117,7 +117,7 @@ def digest(script: Path, film, score, duration: float) -> str:
     parts = [duration, score]
     paths = []
     for layer in sounding(film):
-        parts.append([layer["src"], layer["start"], layer["end"], layer["from"], layer["volume"], layer["fade"], layer.get("voice", False)])
+        parts.append([layer["src"], layer["start"], layer["end"], layer["from"], layer["volume"], layer["fade"], layer.get("voice", False), *([layer["speed"]] if "speed" in layer else [])])
         paths.append(layer["src"])
     if score and "file" in score:
         paths.append(score["file"])
@@ -141,7 +141,7 @@ def mix(settings: dict, script: Path, film, score, duration: float, engine_sound
         sounds = True
     for layer in sounding(film):
         length = min(layer["end"], duration) - layer["start"]
-        sound = decode(settings, script / layer["src"], layer["from"], length)
+        sound = decode(settings, script / layer["src"], layer["from"], length, layer.get("speed", 1))
         if layer.get("voice"):
             sound = bring_to(sound, TARGET_LUFS - 1)
         fade = min(sound.shape[1] // 2, max(int(0.004 * RATE), int(layer["fade"] * RATE)))

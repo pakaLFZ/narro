@@ -57,7 +57,7 @@ function peaksOf(buffer) {
 /* The sound inside a layer's own file, read once. */
 const own = new Map();
 export function peaksIn(layer) {
-  if (!["audio", "video", "screen"].includes(layer.type) || !layer.volume) return null;
+  if (!runs(layer) || !layer.volume) return null;
   const place = api(`stage/${desk.slug}/${layer.src}`);
   if (!own.has(place)) {
     own.set(place, null);
@@ -793,7 +793,7 @@ export function retimed(layer, start, end) {
   const set = { start: short(start), end: short(end) };
   const shift = start - layer.start;
   if (!shift) return set;
-  if (layer.from !== undefined) set.from = short(Math.max(0, layer.from + shift));
+  if (layer.from !== undefined) set.from = short(Math.max(0, layer.from + shift * (layer.speed ?? 1)));
   if (layer.keys) {
     set.keys = {};
     for (const [name, keys] of Object.entries(layer.keys)) set.keys[name] = keys.map((key) => ({ ...key, t: short(key.t - shift) }));
@@ -889,6 +889,13 @@ export function takeOut() {
   const layers = pickedLayers();
   const { start, end } = desk.stretch ?? { start: Math.min(...layers.map((layer) => layer.start)), end: Math.min(desk.film.duration, Math.max(...layers.map((layer) => layer.end))) };
   if (end > start) retime(start, start - end);
+}
+export const runs = (layer) => layer.type === "audio" || layer.type === "video" || (layer.type === "screen" && /\.(mp4|mov|m4v|webm)$/i.test(layer.src));
+/* The same part of the file played faster or slower, so the layer gets shorter or longer. */
+export function paced(layer) {
+  const { id, start } = layer;
+  const long = (layer.end - start) * (layer.speed ?? 1);
+  return (speed) => ({ do: "layer", id, set: { speed: speed === 1 ? null : speed, end: short(toFrame(start + long / speed)) } });
 }
 export function nudgeTime(frames) {
   const layers = pickedLayers().filter((layer) => !layer.locked);
