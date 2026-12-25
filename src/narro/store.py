@@ -1,14 +1,16 @@
 """Videos, versions and the conversation about them, as plain files.
 
 studio/<slug>/video.json        title
-studio/<slug>/script/           the script being worked on (index.html and its files)
+studio/<slug>/script/           the script being worked on: film.json, music.json and media/, or a page of its own (index.html)
 studio/<slug>/versions/v001/    video.mp4, strip.jpg, version.json and a copy of the script that made it
 studio/<slug>/talk.json         notes, replies, approval; written by the server and the CLI under one lock
 """
 import fcntl
+import hashlib
 import json
 import os
 import re
+import shutil
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -104,6 +106,86 @@ class Studio:
             raise Refused(f"No video named {slug}. `narro list` shows them; `narro new {slug}` starts one.")
         return folder
 
+    def free_slug(self, title: str) -> str:
+        base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:48] or "video"
+        slug, count = base, 1
+        while (self.root / slug).exists():
+            count += 1
+            slug = f"{base}-{count}"
+        return slug
+
+    def film_text(self, slug: str):
+        path = self.folder(slug) / "script" / "film.json"
+        return path.read_bytes() if path.exists() else None
+
+    def film(self, slug: str):
+        """The film being worked on, checked; None for a video written as a page of its own."""
+        from . import film as films
+        text = self.film_text(slug)
+        if text is None:
+            return None
+        try:
+            return films.check(json.loads(text))
+        except json.JSONDecodeError as reason:
+            raise Refused(f"film.json is not JSON: {reason}")
+
+    def revision(self, slug: str) -> str:
+        """Changes whenever the film or its music does, whoever changed it."""
+        digest = hashlib.sha256()
+        for name in ("film.json", "music.json"):
+            path = self.folder(slug) / "script" / name
+            digest.update(path.read_bytes() if path.exists() else b"-")
+        return digest.hexdigest()[:16]
+
+    @contextmanager
+    def film_lock(self, slug: str):
+        with open(self.folder(slug) / ".film.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    def edit(self, slug: str, edits: list) -> None:
+        from . import film as films
+        with self.film_lock(slug):
+            film = self.film(slug)
+            if film is None:
+                raise Refused("This video is a page of its own, so it is changed in its script, not here.")
+            write_json(self.folder(slug) / "script" / "film.json", films.change(film, edits))
+
+    def set_music(self, slug: str, score) -> None:
+        from . import sound
+        path = self.folder(slug) / "script" / "music.json"
+        with self.film_lock(slug):
+            if score is None:
+                path.unlink(missing_ok=True)
+                return
+            film = self.film(slug)
+            duration = film["duration"] if film else 60
+            sound.resolve(score, duration, [])
+            write_json(path, score)
+
+    def rename(self, slug: str, title: str) -> None:
+        path = self.folder(slug) / "video.json"
+        write_json(path, json.loads(path.read_text()) | {
+            "title": clean_text(title)[:120],
+        })
+
+    def duplicate(self, slug: str) -> str:
+        """A new video with this one's script; versions and notes stay with the old one."""
+        title = json.loads((self.folder(slug) / "video.json").read_text())["title"]
+        fresh = self.free_slug(f"{slug} copy")
+        folder = self.create(fresh, f"{title} copy")
+        shutil.copytree(self.folder(slug) / "script", folder / "script", dirs_exist_ok=True)
+        return fresh
+
+    def discard(self, slug: str) -> Path:
+        """Into the studio's own bin, from which it can be put back."""
+        folder = self.folder(slug)
+        trash = self.root / ".trash"
+        trash.mkdir(exist_ok=True)
+        target = trash / f"{slug}-{uuid.uuid4().hex[:6]}"
+        folder.rename(target)
+        return target
+
     def create(self, slug: str, title: str) -> Path:
         if not SLUG.match(slug):
             raise Refused("A video's name is lower-case letters, digits and hyphens.")
@@ -118,13 +200,40 @@ class Studio:
         })
         return folder
 
+    def start(self, slug: str, title: str, shape: str, kind: str = "video", empty: bool = False) -> Path:
+        """A new film: the starter to write over, or nothing on it."""
+        from . import film as films
+        film = films.poster_starter(title, shape) if kind == "poster" else films.starter(title, shape)
+        if empty:
+            film["layers"], film["scenes"] = [], []
+        film = films.check(film)
+        folder = self.create(slug, title)
+        write_json(folder / "script" / "film.json", film)
+        (folder / "script" / "media").mkdir()
+        return folder / "script" / "film.json"
+
     def versions(self, slug: str) -> list:
         found = []
         for path in sorted((self.folder(slug) / "versions").glob("v*/version.json")):
             found.append(json.loads(path.read_text()))
         return found
 
+    def draft_facts(self, slug: str) -> dict:
+        """Version 0 is the film as it is being worked on, so a note can be written before any render."""
+        from . import film as films
+        film = self.film(slug)
+        if film is None:
+            raise Refused(f"{slug} has no version yet. `narro render {slug}` makes one.")
+        return {
+            "v": 0,
+            "fps": film["fps"],
+            "frames": round(film["duration"] * film["fps"]),
+            "scenes": films.scenes_of(film),
+        }
+
     def version(self, slug: str, number: int | None = None) -> dict:
+        if number == 0:
+            return self.draft_facts(slug)
         versions = self.versions(slug)
         if not versions:
             raise Refused(f"{slug} has no version yet. `narro render {slug}` makes one.")
@@ -161,18 +270,34 @@ class Studio:
     def state(self, slug: str) -> dict:
         folder = self.folder(slug)
         talk = self.read_talk(slug)
-        return {
+        state = {
             "slug": slug,
             "title": json.loads((folder / "video.json").read_text())["title"],
             "versions": self.versions(slug),
             "notes": talk["notes"],
             "approved": talk["approved"],
+            "film": None,
+            "music": None,
+            "wrong": None,
+            "revision": self.revision(slug),
         }
+        try:
+            state["film"] = self.film(slug)
+        except Refused as reason:
+            state["wrong"] = str(reason)
+        path = folder / "script" / "music.json"
+        try:
+            state["music"] = json.loads(path.read_text()) if path.exists() else None
+        except json.JSONDecodeError as reason:
+            state["wrong"] = f"music.json is not JSON: {reason}"
+        return state
 
     def list(self) -> list:
         found = []
         for path in self.root.glob("*/video.json"):
             slug = path.parent.name
+            if not SLUG.match(slug):
+                continue
             video = json.loads(path.read_text())
             versions = self.versions(slug)
             found.append({
@@ -180,9 +305,28 @@ class Studio:
                 "title": video["title"],
                 "changed": versions[-1]["created"] if versions else video["created"],
                 "ready": bool(versions),
+                "kind": self.kind(slug),
+                "film": self.film_or_none(slug),
+                "v": versions[-1]["v"] if versions else 0,
+                "width": versions[-1]["width"] if versions else 0,
+                "height": versions[-1]["height"] if versions else 0,
+                "duration": versions[-1]["duration"] if versions else 0,
             })
         found.sort(key=lambda video: video["changed"], reverse=True)
         return found
+
+    def film_or_none(self, slug: str):
+        """The film for the list's picture of it; None while it has a mistake."""
+        try:
+            return self.film(slug)
+        except Refused:
+            return None
+
+    def kind(self, slug: str) -> str:
+        text = self.film_text(slug)
+        if text is None:
+            return "page"
+        return "poster" if b'"kind": "poster"' in text[:200] else "video"
 
     def find_note(self, talk: dict, note_id: str) -> dict:
         matches = []
@@ -211,6 +355,7 @@ class Studio:
             "end": end,
             "text": clean_text(op.get("text")),
             "drawing": clean_drawing(op.get("drawing", [])) if start is not None else [],
+            "layer": str(op["layer"])[:40] if op.get("layer") else None,
             "status": "open",
             "fixed_in": None,
             "replies": [],

@@ -1,21 +1,61 @@
-"""The reviewer's server: loopback only, every address behind one secret, video served in ranges."""
+"""The editor's server: loopback only, every address behind one secret, video served in ranges."""
+import hashlib
 import json
 import mimetypes
 import os
 import queue
 import re
 import secrets
+import subprocess
 import threading
+import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
-from .store import Refused, Studio
+from . import film as films
+from . import music, render, sound
+from .store import Refused, Studio, clean_text
 
 WEB = Path(__file__).parent / "web"
 MAX_BODY = 4_000_000
 CHUNK = 262_144
 HEARTBEAT_SECONDS = 20
+MAX_MEDIA = 8_000_000_000
+WATCH_SECONDS = 0.4
+MEDIA_KINDS = {
+    ".jpg": "image",
+    ".jpeg": "image",
+    ".png": "image",
+    ".webp": "image",
+    ".gif": "image",
+    ".svg": "image",
+    ".mp4": "video",
+    ".mov": "video",
+    ".m4v": "video",
+    ".webm": "video",
+    ".mp3": "audio",
+    ".m4a": "audio",
+    ".wav": "audio",
+    ".aac": "audio",
+    ".flac": "audio",
+    ".aiff": "audio",
+    ".ogg": "audio",
+    ".woff2": "font",
+    ".ttf": "font",
+    ".otf": "font",
+}
+
+
+def build_mark() -> str:
+    """Changes with the package's own files, so a server left running from before an update is replaced."""
+    digest = hashlib.sha256()
+    for path in sorted(Path(__file__).parent.rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts:
+            facts = path.stat()
+            digest.update(f"{path.name} {facts.st_size} {facts.st_mtime_ns}".encode())
+    return digest.hexdigest()[:16]
 
 
 def server_file(studio_root) -> Path:
@@ -31,6 +71,7 @@ def keep_secret(studio_root, port: int) -> str:
             "secret": secret,
             "port": port,
             "pid": os.getpid(),
+            "build": build_mark(),
         }, file)
     return secret
 
@@ -69,7 +110,137 @@ class Hub:
             inbox.put(event)
 
 
-def make_handler(studio: Studio, secret: str, hub: Hub):
+    def watched(self) -> bool:
+        with self.lock:
+            return "page" in self.listeners.values()
+
+
+def watch(studio: Studio, hub: Hub) -> None:
+    """Tells the open page when the agent has written a film or its music. Costs two stats a video, and nothing while no page is open."""
+    before = {}
+    while True:
+        time.sleep(WATCH_SECONDS)
+        if not hub.watched():
+            continue
+        for path in studio.root.glob("*/script"):
+            marks = []
+            for name in ("film.json", "music.json"):
+                try:
+                    marks.append((path / name).stat().st_mtime_ns)
+                except OSError:
+                    marks.append(0)
+            slug = path.parent.name
+            if before.get(slug, marks) != marks:
+                hub.tell({
+                    "type": "film",
+                    "slug": slug,
+                })
+            before[slug] = marks
+
+
+def save_media(settings: dict, studio: Studio, slug: str, name: str, stream, length: int, room: str = "media") -> dict:
+    """A file dropped on the editor, kept beside the film under a name nothing else has."""
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(name).stem).strip("-")[:60] or "file"
+    suffix = Path(name).suffix.lower()
+    if suffix not in MEDIA_KINDS:
+        raise Refused(f"narro takes pictures, videos, sounds and fonts, not {suffix or 'files without an ending'}.")
+    folder = studio.folder(slug) / "script" / room
+    folder.mkdir(parents=True, exist_ok=True)
+    path, count = folder / f"{stem}{suffix}", 1
+    while path.exists():
+        count += 1
+        path = folder / f"{stem}-{count}{suffix}"
+    part = folder / f".{path.name}.part"
+    try:
+        with open(part, "wb") as file:
+            while length:
+                piece = stream.read(min(CHUNK, length))
+                if not piece:
+                    raise Refused("The file did not arrive whole.")
+                file.write(piece)
+                length -= len(piece)
+        kind = MEDIA_KINDS[suffix]
+        facts = {} if kind == "font" or suffix == ".svg" else render.media_facts(settings, part)
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+    return facts | {
+        "src": f"{room}/{path.name}",
+        "kind": kind,
+    }
+
+
+class Kitchen:
+    """Renders asked for from the page, one at a time, with the page told how far each is."""
+
+    def __init__(self, settings: dict, studio: Studio, hub: Hub):
+        self.settings = settings
+        self.studio = studio
+        self.hub = hub
+        self.lock = threading.Lock()
+
+    def start(self, slug: str, summary: str) -> None:
+        if not self.lock.acquire(blocking=False):
+            raise Refused("A render is already running.")
+        threading.Thread(target=self.cook, args=(slug, summary), daemon=True).start()
+
+    def cook(self, slug: str, summary: str) -> None:
+        def progress(percent):
+            self.hub.tell({
+                "type": "render",
+                "slug": slug,
+                "percent": percent,
+            })
+        failure = None
+        try:
+            progress(0)
+            render.render(self.settings, self.studio, slug, summary, False, progress)
+        except Refused as reason:
+            failure = str(reason)
+        except Exception as reason:
+            traceback.print_exc()
+            failure = f"The render failed: {reason}"
+        finally:
+            self.lock.release()
+        progress(None)
+        self.hub.tell({
+            "type": "changed",
+            "slug": slug,
+            "rendered": failure is None,
+            "failure": failure,
+        })
+
+
+def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
+    kitchen = Kitchen(settings, studio, hub)
+    modules = Path(settings["engine"]) / "node_modules"
+    shared = {
+        "stage.js": films.STAGE,
+        "gsap.min.js": modules / "gsap" / "dist" / "gsap.min.js",
+        "inter.woff2": modules / "@fontsource-variable" / "inter" / "files" / "inter-latin-wght-normal.woff2",
+    }
+
+    def heard(slug: str) -> dict:
+        """What the film sounds like now: the mix's name to fetch it by, and the score laid out for the timeline."""
+        film = studio.film(slug)
+        if film is None:
+            return {"sound": None, "score": None}
+        script = studio.folder(slug) / "script"
+        score = sound.resolve(sound.read_score(script), film["duration"], films.scenes_of(film))
+        return {
+            "sound": sound.digest(script, film, score, film["duration"]),
+            "score": score,
+        }
+
+    def mixed(slug: str, name: str) -> Path:
+        film = studio.film(slug)
+        script = studio.folder(slug) / "script"
+        path = studio.folder(slug) / ".cache" / f"sound-{name}.wav"
+        if path.exists():
+            return path
+        score = sound.resolve(sound.read_score(script), film["duration"], films.scenes_of(film))
+        return sound.mixed(settings, studio.folder(slug) / ".cache", script, film, score, film["duration"])
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -109,13 +280,23 @@ def make_handler(studio: Studio, secret: str, hub: Hub):
                     return self.stream("agent" if rest == "wait" else "page")
                 if rest == "api/videos":
                     return self.answer_json(studio.list())
+                if rest == "api/choices":
+                    return self.answer_json(choices())
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)", rest)
                 if match:
-                    return self.answer_json(studio.state(match[1]))
+                    return self.answer_json(state_of(match[1]))
+                match = re.fullmatch(r"api/v/([a-z0-9-]+)/sound/([0-9a-f]{20})\.wav", rest)
+                if match:
+                    return self.file(mixed(match[1], match[2]))
+                match = re.fullmatch(r"stage/([a-z0-9-]+)/(.*)", rest)
+                if match:
+                    return self.stage(match[1], unquote(match[2]))
                 match = re.fullmatch(r"media/([a-z0-9-]+)/(\d+)/(video\.mp4|strip\.jpg)", rest)
                 if match:
                     return self.file(studio.version_folder(match[1], int(match[2])) / match[3])
-                if rest in {"app.css", "app.js"}:
+                if rest in shared:
+                    return self.answer(200, shared[rest].read_bytes(), mimetypes.guess_type(rest)[0] or "font/woff2", "no-cache")
+                if re.fullmatch(r"[a-z]+\.(css|js)", rest) and (WEB / rest).exists():
                     return self.answer(200, (WEB / rest).read_bytes(), mimetypes.guess_type(rest)[0] + "; charset=utf-8", "no-cache")
                 if rest == "" or re.fullmatch(r"v/[a-z0-9-]+", rest):
                     page = (WEB / "index.html").read_text().replace("{{base}}", f"/{secret}/")
@@ -124,9 +305,28 @@ def make_handler(studio: Studio, secret: str, hub: Hub):
             except Refused as reason:
                 return self.answer_json({"error": str(reason)}, 404)
 
+        def stage(self, slug: str, name: str) -> None:
+            """The page the editor draws the film on. The render draws with the same stage.js."""
+            if name == "":
+                return self.answer(200, STAGE_PAGE.encode(), "text/html; charset=utf-8")
+            if name in shared:
+                return self.answer(200, shared[name].read_bytes(), mimetypes.guess_type(name)[0] or "font/woff2", "no-cache")
+            if films.MEDIA.match(name):
+                return self.file(studio.folder(slug) / "script" / name, "no-cache")
+            return self.answer(404, b"Not found", "text/plain")
+
         def do_POST(self):
             rest = self.route()
             length = int(self.headers.get("Content-Length") or 0)
+            match = re.fullmatch(r"api/v/([a-z0-9-]+)/media", rest or "")
+            if match and length <= MAX_MEDIA:
+                try:
+                    asked = parse_qs(urlsplit(self.path).query)
+                    room = "music" if asked.get("for") == ["music"] else "media"
+                    return self.answer_json(save_media(settings, studio, match[1], asked.get("name", ["file"])[0], self.rfile, length, room))
+                except Refused as reason:
+                    self.close_connection = True
+                    return self.answer_json({"error": str(reason)}, 400)
             if rest is None or length > MAX_BODY:
                 self.close_connection = True
                 return self.answer(404 if rest is None else 413, b"Refused", "text/plain")
@@ -137,6 +337,11 @@ def make_handler(studio: Studio, secret: str, hub: Hub):
                 if rest == "tell":
                     hub.tell(body)
                     return self.answer_json({"ok": True})
+                if rest == "api/videos":
+                    return self.answer_json(self.begin(body))
+                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|voice|rename|duplicate|discard)", rest)
+                if match:
+                    return self.answer_json(self.work(match[1], match[2], body))
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)/op", rest)
                 if not match:
                     return self.answer(404, b"Not found", "text/plain")
@@ -153,6 +358,64 @@ def make_handler(studio: Studio, secret: str, hub: Hub):
                 return self.answer_json({"ok": True})
             except (Refused, json.JSONDecodeError) as reason:
                 return self.answer_json({"error": str(reason)}, 400)
+
+        def begin(self, body: dict) -> dict:
+            title = clean_text(body.get("title"))[:120]
+            shape = body.get("shape", "vertical")
+            slug = studio.free_slug(title)
+            studio.start(slug, title, shape, body.get("kind", "video"), bool(body.get("empty")))
+            brief = str(body.get("brief") or "").strip()
+            if brief:
+                note = {
+                    "kind": "note",
+                    "id": secrets.token_hex(16),
+                    "v": 0,
+                    "frame": None,
+                    "text": brief,
+                }
+                studio.apply(slug, note)
+                studio.apply(slug, {"kind": "send"})
+                hub.tell({
+                    "type": "sent",
+                    "slug": slug,
+                })
+            hub.tell({"type": "videos"})
+            return {"slug": slug}
+
+        def work(self, slug: str, verb: str, body: dict) -> dict:
+            if verb == "film":
+                studio.edit(slug, body.get("edits"))
+                return state_of(slug)
+            if verb == "music":
+                studio.set_music(slug, body.get("score"))
+                return state_of(slug)
+            if verb == "render":
+                kitchen.start(slug, str(body.get("summary") or "Edited by hand")[:300])
+                return {"ok": True}
+            if verb == "export":
+                made = render.export(settings, studio, slug, body.get("v"), float(body.get("cover") or 0))
+                if settings["reveal_command"]:
+                    subprocess.Popen([*settings["reveal_command"], made["video"]])
+                return made
+            if verb == "voice":
+                folder = studio.folder(slug) / "script" / "media"
+                folder.mkdir(parents=True, exist_ok=True)
+                name = f"voice-{secrets.token_hex(3)}.wav"
+                render.speak(settings, clean_text(body.get("text")), str(body.get("voice") or "af_heart"), folder / name)
+                return render.media_facts(settings, folder / name) | {
+                    "src": f"media/{name}",
+                    "kind": "audio",
+                }
+            if verb == "rename":
+                studio.rename(slug, body.get("title"))
+                made = {"slug": slug}
+            elif verb == "duplicate":
+                made = {"slug": studio.duplicate(slug)}
+            else:
+                studio.discard(slug)
+                made = {"slug": None}
+            hub.tell({"type": "videos"})
+            return made
 
         def stream(self, role: str) -> None:
             self.send_response(200)
@@ -175,7 +438,7 @@ def make_handler(studio: Studio, secret: str, hub: Hub):
             finally:
                 hub.leave(inbox)
 
-        def file(self, path: Path) -> None:
+        def file(self, path: Path, cache: str = "private, max-age=31536000, immutable") -> None:
             if not path.exists():
                 return self.answer(404, b"Not found", "text/plain")
             size = path.stat().st_size
@@ -195,10 +458,10 @@ def make_handler(studio: Studio, secret: str, hub: Hub):
                     self.end_headers()
                     return
             self.send_response(status)
-            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0])
+            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
             self.send_header("Content-Length", str(end - start + 1))
             self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+            self.send_header("Cache-Control", cache)
             if status == 206:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.end_headers()
@@ -217,7 +480,47 @@ def make_handler(studio: Studio, secret: str, hub: Hub):
             except OSError:
                 self.close_connection = True
 
+    def state_of(slug: str) -> dict:
+        state = studio.state(slug)
+        try:
+            return state | heard(slug)
+        except Refused as reason:
+            return state | {
+                "wrong": state["wrong"] or str(reason),
+                "sound": None,
+                "score": None,
+            }
+
     return Handler
+
+
+def choices() -> dict:
+    """What the editor's menus offer, from the same tables the checks use."""
+    styles = []
+    for name, style in music.STYLES.items():
+        styles.append({
+            "name": name,
+            "label": style["label"],
+            "says": style["says"],
+        })
+    return {
+        "shapes": films.PLACES["shapes"],
+        "places": films.PLACES["places"],
+        "eases": films.EASES,
+        "entrances": films.ENTRANCES,
+        "loops": films.LOOPS,
+        "styles": styles,
+        "hits": music.HITS,
+    }
+
+
+STAGE_PAGE = """<!doctype html>
+<html><head><meta charset="utf-8"><style>
+@font-face { font-family: "Inter Variable"; src: url("inter.woff2") format("woff2"); font-weight: 100 900; }
+html, body { margin: 0; overflow: hidden; }
+#stage { position: relative; overflow: hidden; }
+</style></head><body><div id="stage"></div><script src="gsap.min.js"></script><script src="stage.js"></script></body></html>
+"""
 
 
 class Server(ThreadingHTTPServer):
@@ -227,9 +530,10 @@ class Server(ThreadingHTTPServer):
 def serve(settings: dict) -> None:
     studio = Studio(settings["studio"])
     hub = Hub()
-    placeholder = make_handler(studio, secrets.token_urlsafe(18), hub)
+    placeholder = make_handler(settings, studio, secrets.token_urlsafe(18), hub)
     server = Server(("127.0.0.1", settings["port"]), placeholder)
     secret = keep_secret(settings["studio"], settings["port"])
-    server.RequestHandlerClass = make_handler(studio, secret, hub)
+    server.RequestHandlerClass = make_handler(settings, studio, secret, hub)
+    threading.Thread(target=watch, args=(studio, hub), daemon=True).start()
     print(f"http://127.0.0.1:{settings['port']}/{secret}/", flush=True)
     server.serve_forever()

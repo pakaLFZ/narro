@@ -1,0 +1,688 @@
+/* The picture being worked on: played with its sound, and changed by hand on the frame. */
+import { $, api, el, icon, iconButton, openMenu, toast, within, word } from "./ui.js";
+import { change, desk, freeId, gesture, isPoster, layerOf, onChange, pick, pickedLayers, settle, short, tell, toFrame, upload, valued } from "./film.js";
+
+const PULL = 7;
+const HANDLE = 9;
+const TURN_AWAY = 26;
+const TWICE_MS = 400;
+const SVG = "http://www.w3.org/2000/svg";
+const hand = $("hand");
+export let stage = null;
+let scale = 1;
+let guides = [];
+let over = null;
+let last = { id: null, at: 0 };
+
+/* Pointer drags listen on the window, so what is dragged may be drawn again under the pointer. */
+export function drag(event, { move, end, still }) {
+  const from = [event.clientX, event.clientY];
+  let moved = false;
+  const onMove = (next) => {
+    if (!moved && Math.hypot(next.clientX - from[0], next.clientY - from[1]) < 3) return;
+    moved = true;
+    move(next.clientX - from[0], next.clientY - from[1], next);
+  };
+  const stop = (next) => {
+    removeEventListener("pointermove", onMove);
+    removeEventListener("pointerup", stop);
+    removeEventListener("pointercancel", stop);
+    if (moved) end?.(next);
+    else still?.(next);
+  };
+  addEventListener("pointermove", onMove);
+  addEventListener("pointerup", stop);
+  addEventListener("pointercancel", stop);
+}
+
+/* ---- the clock and the sound */
+let speaker = null;
+let voice = null;
+export const heard = { name: null, buffer: null, peaks: [] };
+let begun = 0;
+let from = 0;
+
+async function hear() {
+  const name = desk.sound;
+  if (!name || name === heard.name) return;
+  heard.name = name;
+  const bytes = await fetch(api(`api/v/${desk.slug}/sound/${name}.wav`)).then((answer) => (answer.ok ? answer.arrayBuffer() : null)).catch(() => null);
+  if (heard.name !== name) return;
+  heard.buffer = bytes?.byteLength ? await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(bytes).catch(() => null) : null;
+  heard.peaks = [];
+  if (heard.buffer) {
+    const samples = heard.buffer.getChannelData(0);
+    const size = Math.floor(samples.length / 1200) || 1;
+    for (let at = 0; at + size <= samples.length; at += size) {
+      let top = 0;
+      for (let index = at; index < at + size; index += 4) top = Math.max(top, Math.abs(samples[index]));
+      heard.peaks.push(top);
+    }
+  }
+  if (desk.playing) sing();
+  tell("sound");
+}
+
+function sing() {
+  voice?.stop();
+  voice = null;
+  if (!heard.buffer) return;
+  speaker ??= new AudioContext();
+  speaker.resume();
+  voice = speaker.createBufferSource();
+  voice.buffer = heard.buffer;
+  voice.connect(speaker.destination);
+  const at = clockNow();
+  if (at < heard.buffer.duration) voice.start(0, at);
+  else voice = null;
+}
+
+const clockNow = () => from + (performance.now() - begun) / 1000;
+const lastFrame = () => desk.film.duration - 1 / desk.film.fps;
+
+export function play() {
+  if (!desk.film || isPoster()) return;
+  if (desk.playing) return pause();
+  from = desk.now >= lastFrame() - 1e-6 ? 0 : desk.now;
+  begun = performance.now();
+  desk.playing = true;
+  sing();
+  tell("playing");
+  requestAnimationFrame(tick);
+}
+
+export function pause() {
+  if (!desk.playing) return;
+  desk.playing = false;
+  voice?.stop();
+  voice = null;
+  desk.now = Math.min(lastFrame(), toFrame(desk.now));
+  tell("playing");
+  show();
+}
+
+function tick() {
+  if (!desk.playing || !desk.film) return;
+  desk.now = clockNow();
+  if (desk.now >= desk.film.duration) {
+    if (!desk.looping) return pause();
+    from = desk.now = 0;
+    begun = performance.now();
+    sing();
+  }
+  show();
+  requestAnimationFrame(tick);
+}
+
+export function seek(seconds) {
+  if (!desk.film) return;
+  desk.now = isPoster() ? within(Math.floor(seconds), 0, desk.film.duration - 1) + 0.5 : within(toFrame(seconds), 0, lastFrame());
+  if (desk.playing) {
+    from = desk.now;
+    begun = performance.now();
+    sing();
+  }
+  show();
+}
+
+function show() {
+  stage?.paint(desk.now);
+  stage?.follow(desk.playing);
+  drawHand();
+  tell("time");
+}
+
+/* ---- the frame */
+let shownSlug = null;
+export function stageFor(slug) {
+  if (shownSlug === slug) return;
+  shownSlug = slug;
+  stage = null;
+  const frame = $("film");
+  frame.onload = () => {
+    stage = frame.contentWindow.Stage;
+    frame.contentDocument.fonts.load('700 40px "Inter Variable"').finally(remount);
+    remount();
+  };
+  frame.src = api(`stage/${slug}/`);
+}
+
+function remount() {
+  if (!stage || !desk.film || desk.typing) return;
+  stage.mount($("film").contentDocument.getElementById("stage"), desk.film);
+  if (!desk.playing) desk.now = isPoster() ? Math.min(Math.floor(desk.now), desk.film.duration - 1) + 0.5 : Math.min(desk.now, lastFrame());
+  fit();
+}
+
+export function fit() {
+  if (!desk.film || !stage) return;
+  const room = $("scene").getBoundingClientRect();
+  if (!room.width) return;
+  const { width, height } = desk.film;
+  scale = Math.min((room.width - 24) / width, (room.height - 4) / height);
+  Object.assign($("board").style, { width: `${width * scale}px`, height: `${height * scale}px` });
+  Object.assign($("film").style, { width: `${width}px`, height: `${height}px`, transform: `scale(${scale})` });
+  show();
+}
+new ResizeObserver(fit).observe($("scene"));
+
+const seenAt = (layer) => layer.type !== "audio" && !layer.hidden && desk.now >= layer.start - 1e-6 && desk.now < layer.end - 1e-6;
+const turned = (x, y, degrees) => {
+  const angle = (degrees * Math.PI) / 180;
+  return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)];
+};
+
+/* A layer's box on the frame now: middle, size and turn. */
+export function boxOf(layer) {
+  const size = stage?.sizeOf(layer.id);
+  if (!size) return null;
+  const state = stage.stateOf(layer, desk.now);
+  return { x: state.x, y: state.y, width: size.width * state.scale, height: size.height * state.scale, turn: state.rotation, scale: state.scale };
+}
+const corner = (box, across, down) => {
+  const [x, y] = turned((across * box.width) / 2, (down * box.height) / 2, box.turn);
+  return [box.x + x, box.y + y];
+};
+
+const spot = (event) => {
+  const box = hand.getBoundingClientRect();
+  return [(event.clientX - box.left) / scale, (event.clientY - box.top) / scale];
+};
+function holds(layer, [x, y]) {
+  const box = boxOf(layer);
+  if (!box) return false;
+  const [across, down] = turned(x - box.x, y - box.y, -box.turn);
+  const slack = 4 / scale;
+  return Math.abs(across) <= box.width / 2 + slack && Math.abs(down) <= box.height / 2 + slack;
+}
+const under = (point) => desk.film.layers.find((layer) => seenAt(layer) && !layer.locked && holds(layer, point)) ?? null;
+
+function shape(kind, props) {
+  const node = document.createElementNS(SVG, kind);
+  for (const [name, value] of Object.entries(props)) node.setAttribute(name, value);
+  return node;
+}
+const outline = (box, kind) => shape("polygon", { class: kind, points: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([across, down]) => corner(box, across, down).join(",")).join(" ") });
+
+export function drawHand() {
+  if (!desk.film || !stage) return hand.replaceChildren();
+  const { width, height } = desk.film;
+  const svg = shape("svg", { viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" });
+  const safe = desk.choices?.shapes[desk.film.shape].safe;
+  if (safe && document.body.dataset.guides === "on") svg.append(shape("rect", { class: "safe", x: safe.left, y: safe.top, width: width - safe.left - safe.right, height: height - safe.top - safe.bottom }));
+  if (!desk.playing && !desk.typing) {
+    if (over && !desk.picked.includes(over)) {
+      const layer = layerOf(over);
+      const box = layer && seenAt(layer) && boxOf(layer);
+      if (box) svg.append(outline(box, "over"));
+    }
+    const layers = pickedLayers().filter(seenAt);
+    for (const layer of layers) {
+      const box = boxOf(layer);
+      if (!box) continue;
+      if (layer.keys?.x || layer.keys?.y) drawPath(svg, layer);
+      svg.append(outline(box, "picked"));
+      if (layers.length === 1 && !layer.locked) drawHandles(svg, layer, box);
+    }
+  }
+  for (const [axis, at] of guides) svg.append(axis === "x" ? shape("line", { class: "guide", x1: at, x2: at, y1: 0, y2: height }) : shape("line", { class: "guide", y1: at, y2: at, x1: 0, x2: width }));
+  hand.replaceChildren(svg);
+}
+
+function drawPath(svg, layer) {
+  const points = [];
+  const length = layer.end - layer.start;
+  for (let index = 0; index <= 60; index += 1) {
+    const t = (length * index) / 60;
+    points.push(`${stage.valueOf(layer, "x", t)},${stage.valueOf(layer, "y", t)}`);
+  }
+  svg.append(shape("polyline", { class: "path", points: points.join(" ") }));
+  const times = new Set([...(layer.keys.x ?? []), ...(layer.keys.y ?? [])].map((key) => key.t));
+  for (const t of times) svg.append(shape("circle", { class: "stop", cx: stage.valueOf(layer, "x", t), cy: stage.valueOf(layer, "y", t), r: 3.5 / scale }));
+}
+
+const SIDES = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, 0], [1, 0], [0, -1], [0, 1]];
+function drawHandles(svg, layer, box) {
+  const size = HANDLE / scale;
+  for (const [across, down] of SIDES) {
+    const side = !across || !down;
+    if (side && (layer.type === "text" || layer.type === "captions") && down) continue;
+    if (side && Math.min(box.width, box.height) * scale < 44) continue;
+    const [x, y] = corner(box, across, down);
+    const node = shape("rect", { class: "handle", x: x - size / 2, y: y - size / 2, width: size, height: size, rx: size / 4, "data-side": `${across} ${down}`, transform: `rotate(${box.turn} ${x} ${y})` });
+    node.style.cursor = side ? (across ? "ew-resize" : "ns-resize") : across === down ? "nwse-resize" : "nesw-resize";
+    svg.append(node);
+  }
+  const [x, y] = corner({ ...box, height: box.height + (TURN_AWAY * 2) / scale }, 0, -1);
+  svg.append(shape("circle", { class: "handle turn", cx: x, cy: y, r: size / 1.7, "data-turn": "" }));
+}
+
+/* ---- moving, sizing, turning */
+function lines(axis, moved) {
+  const { width, height } = desk.film;
+  const long = axis === "x" ? width : height;
+  const safe = desk.choices.shapes[desk.film.shape].safe;
+  const found = [0, long / 2, long, axis === "x" ? safe.left : safe.top, long - (axis === "x" ? safe.right : safe.bottom)];
+  for (const layer of desk.film.layers) {
+    if (moved.has(layer.id) || !seenAt(layer)) continue;
+    const box = boxOf(layer);
+    if (!box) continue;
+    const half = (axis === "x" ? box.width : box.height) / 2;
+    found.push(box[axis] - half, box[axis], box[axis] + half);
+  }
+  return found;
+}
+function pull(places, targets) {
+  let best = null;
+  for (const at of places) {
+    for (const target of targets) {
+      const away = target - at;
+      if (Math.abs(away) < PULL / scale && (!best || Math.abs(away) < Math.abs(best.away))) best = { away, target };
+    }
+  }
+  return best;
+}
+
+function dragLayers(event, ids) {
+  const layers = ids.map(layerOf).filter((layer) => layer && !layer.locked && layer.type !== "audio");
+  const starts = layers.map((layer) => ({ layer: structuredClone(layer), box: boxOf(layer), x: stage.valueOf(layer, "x", desk.now - layer.start), y: stage.valueOf(layer, "y", desk.now - layer.start) })).filter((each) => each.box);
+  if (!starts.length) return;
+  const left = Math.min(...starts.map(({ box }) => box.x - box.width / 2));
+  const right = Math.max(...starts.map(({ box }) => box.x + box.width / 2));
+  const top = Math.min(...starts.map(({ box }) => box.y - box.height / 2));
+  const bottom = Math.max(...starts.map(({ box }) => box.y + box.height / 2));
+  const moved = new Set(ids);
+  const targets = { x: lines("x", moved), y: lines("y", moved) };
+  const work = gesture();
+  return { move(dx, dy, next) {
+    let across = dx / scale;
+    let down = dy / scale;
+    if (next.shiftKey) {
+      if (Math.abs(across) > Math.abs(down)) down = 0;
+      else across = 0;
+    }
+    guides = [];
+    if (desk.snapping && !next.metaKey) {
+      const x = pull([left + across, (left + right) / 2 + across, right + across], targets.x);
+      const y = pull([top + down, (top + bottom) / 2 + down, bottom + down], targets.y);
+      if (x) { across += x.away; guides.push(["x", x.target]); }
+      if (y) { down += y.away; guides.push(["y", y.target]); }
+    }
+    work.set(starts.map(({ layer, x, y }) => ({ do: "layer", id: layer.id, set: { ...valued(stage, layer, "x", x + across), ...valued(stage, layer, "y", y + down) } })));
+  }, end() {
+    guides = [];
+    work.done();
+  } };
+}
+
+function sizeLayer(across, down, layer) {
+  const first = structuredClone(layer);
+  const box = boxOf(layer);
+  const size = stage.sizeOf(layer.id);
+  const t = desk.now - layer.start;
+  const own = { x: stage.valueOf(first, "x", t), y: stage.valueOf(first, "y", t), scale: stage.valueOf(first, "scale", t) };
+  const [ax, ay] = corner(box, -across, -down);
+  const written = layer.type === "text" || layer.type === "captions";
+  const byScale = Boolean(across && down && (first.keys?.scale || desk.recording));
+  const work = gesture();
+  return { move(_dx, _dy, next) {
+    const [x, y] = spot(next);
+    const [wide, high] = turned(x - ax, y - ay, -box.turn);
+    let width = across ? Math.max(8, (across * wide) / box.scale) : size.width;
+    let height = down ? Math.max(8, (down * high) / box.scale) : size.height;
+    const both = across && down;
+    const free = layer.type === "shape" || layer.type === "html";
+    if (both && (written || byScale || free === next.shiftKey)) {
+      const grow = Math.max(width / size.width, height / size.height);
+      width = size.width * grow;
+      height = size.height * grow;
+    }
+    const grow = width / size.width;
+    const set = {};
+    if (byScale) {
+      Object.assign(set, valued(stage, first, "scale", own.scale * grow));
+    } else if (written) {
+      set["style.width"] = Math.round(width);
+      if (both) {
+        set["style.size"] = short(within((first.style.size ?? 96) * grow, 4, 2000));
+        for (const name of ["padding", "radius", "stroke_width"]) if (first.style[name]) set[`style.${name}`] = short(first.style[name] * grow);
+      }
+    } else {
+      set["style.width"] = Math.round(width);
+      set["style.height"] = Math.round(height);
+    }
+    const [mx, my] = turned((across * width * box.scale) / 2, (down * height * box.scale) / 2, box.turn);
+    Object.assign(set, valued(stage, first, "x", own.x + ax + mx - box.x), valued(stage, first, "y", own.y + ay + my - box.y));
+    work.set([{ do: "layer", id: layer.id, set }]);
+  }, end: () => work.done() };
+}
+
+function turnLayer(layer) {
+  const first = structuredClone(layer);
+  const box = boxOf(layer);
+  const own = stage.valueOf(first, "rotation", desk.now - layer.start);
+  const work = gesture();
+  return { move(_dx, _dy, next) {
+    const [x, y] = spot(next);
+    let angle = (Math.atan2(y - box.y, x - box.x) * 180) / Math.PI + 90 - box.turn + own;
+    const round = next.shiftKey ? 15 : 90;
+    const near = Math.round(angle / round) * round;
+    if (next.shiftKey || Math.abs(angle - near) < 3) angle = near;
+    angle = own + ((((angle - own) % 360) + 540) % 360) - 180;
+    work.set([{ do: "layer", id: layer.id, set: valued(stage, first, "rotation", angle) }]);
+  }, end: () => work.done() };
+}
+
+hand.addEventListener("pointerdown", (event) => {
+  if (!desk.film || !stage || event.button) return;
+  event.preventDefault();
+  if (document.activeElement !== document.body) document.activeElement?.blur();
+  pause();
+  const [one] = pickedLayers();
+  if (event.target.dataset?.side) {
+    const [across, down] = event.target.dataset.side.split(" ").map(Number);
+    return drag(event, sizeLayer(across, down, one));
+  }
+  if (event.target.dataset?.turn !== undefined) return drag(event, turnLayer(one));
+  const point = spot(event);
+  const top = under(point);
+  // The frame is drawn again at every press, so the browser's own double click never comes.
+  const again = top && last.id === top.id && event.timeStamp - last.at < TWICE_MS;
+  last = { id: top?.id, at: again ? 0 : event.timeStamp };
+  if (again && top.type === "text") return addEventListener("pointerup", () => type(top.id), { once: true });
+  if (event.shiftKey) {
+    if (top) pick(desk.picked.includes(top.id) ? desk.picked.filter((id) => id !== top.id) : [...desk.picked, top.id]);
+    return;
+  }
+  const kept = pickedLayers().find((layer) => seenAt(layer) && !layer.locked && holds(layer, point));
+  if (!kept) pick(top ? [top.id] : []);
+  if (!top && !kept) return;
+  const moves = dragLayers(event, desk.picked);
+  if (moves) drag(event, { ...moves, still: () => { moves.end(); if (top) pick([top.id]); } });
+});
+hand.addEventListener("pointermove", (event) => {
+  if (event.buttons || !desk.film || !stage || desk.playing) return;
+  const next = under(spot(event))?.id ?? null;
+  if (next === over) return;
+  over = next;
+  drawHand();
+});
+hand.addEventListener("pointerleave", () => {
+  over = null;
+  drawHand();
+});
+/* Typing on the frame itself. */
+export function type(id) {
+  const layer = layerOf(id);
+  if (!layer || desk.typing || !stage) return;
+  pause();
+  if (!seenAt(layer)) seek(layer.start + Math.min((layer.in?.seconds ?? 0) + 0.05, (layer.end - layer.start) / 2));
+  desk.typing = true;
+  const node = stage.open(id);
+  const inside = $("film").contentDocument;
+  node.contentEditable = "plaintext-only";
+  Object.assign(node.style, { outline: "none", opacity: 1, clipPath: "", filter: "", cursor: "text" });
+  $("board").classList.add("typing");
+  $("film").contentWindow.focus();
+  node.focus();
+  inside.getSelection().selectAllChildren(node);
+  drawHand();
+  const finish = () => {
+    if (!desk.typing) return;
+    desk.typing = false;
+    inside.removeEventListener("pointerdown", away, true);
+    removeEventListener("pointerdown", finish, true);
+    $("board").classList.remove("typing");
+    node.contentEditable = "false";
+    node.style.cursor = "";
+    const text = node.innerText.replace(/\n$/, "");
+    window.focus();
+    if (text !== layer.text) change([{ do: "layer", id, set: { text } }]);
+    else remount();
+    settle();
+  };
+  const away = (event) => !node.contains(event.target) && finish();
+  inside.addEventListener("pointerdown", away, true);
+  addEventListener("pointerdown", finish, true);
+  node.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) finish();
+  });
+}
+
+/* ---- adding */
+const middle = () => {
+  const { width, height, shape: name } = desk.film;
+  const { safe } = desk.choices.shapes[name];
+  return { x: (safe.left + width - safe.right) / 2, y: Math.round((safe.top + height - safe.bottom) / 2), width: width - safe.left - safe.right, height: height - safe.top - safe.bottom };
+};
+const LASTS = 3;
+function span(seconds = LASTS) {
+  if (isPoster()) return { start: Math.floor(desk.now), end: Math.floor(desk.now) + 1 };
+  const start = short(Math.min(toFrame(desk.now), Math.max(0, desk.film.duration - 0.5)));
+  return { start, end: short(Math.max(start + 0.2, Math.min(desk.film.duration, start + seconds))) };
+}
+function dark() {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(desk.film.background.slice(at, at + 2), 16));
+  return 0.3 * r + 0.59 * g + 0.11 * b < 128;
+}
+
+export function add(layer, more = []) {
+  change([...more, { do: "add", at: layer.type === "audio" ? desk.film.layers.length : 0, layer }]);
+  pick([layer.id]);
+}
+export function addText() {
+  const place = middle();
+  const id = freeId("text");
+  add({ id, name: "Text", type: "text", ...span(), x: place.x, y: place.y, text: "Your text", style: { size: Math.round(desk.film.width / 11), weight: 800, width: place.width, color: dark() ? "#ffffff" : "#111111" }, ...(isPoster() ? {} : { in: { kind: "rise", seconds: 0.5 } }) });
+  type(id);
+}
+export function addShape(form) {
+  const place = middle();
+  const side = Math.round(desk.film.width / 3);
+  add({ id: freeId(form === "ellipse" ? "circle" : "box"), name: form === "ellipse" ? "Circle" : "Box", type: "shape", ...span(), x: place.x, y: place.y, style: { form, width: side, height: side, fill: dark() ? "#ffffff" : "#111111", ...(form === "rect" ? { radius: Math.round(side / 12) } : {}) } });
+}
+export function addCaptions() {
+  const place = middle();
+  const { start, end } = span(desk.film.duration);
+  add({ id: freeId("captions"), name: "Captions", type: "captions", start, end, x: place.x, y: Math.round(place.y + place.height * 0.36), lines: [{ start: 0, end: short(Math.min(2, end - start)), text: "Your first caption" }], style: { size: Math.round(desk.film.width / 17), weight: 800, width: place.width, color: "#ffffff", stroke: "#000000", stroke_width: 10 } });
+}
+export function addHtml() {
+  const place = middle();
+  add({ id: freeId("html"), name: "HTML", type: "html", ...span(), x: place.x, y: place.y, html: "<div class=\"note\">HTML</div>", css: ".note { font: 700 90px \"Inter Variable\"; color: #888888; }", motion: "", style: { width: place.width, height: Math.round(place.width / 2) } });
+}
+export function addVoice(made, text) {
+  const start = short(toFrame(desk.now));
+  const end = short(start + made.duration);
+  const more = end > desk.film.duration ? [{ do: "film", set: { duration: short(Math.ceil(end * 2) / 2) } }] : [];
+  add({ id: freeId("voice"), name: text.slice(0, 40), type: "audio", src: made.src, voice: true, start, end }, more);
+}
+
+export async function addFiles(files, at) {
+  for (const file of files) {
+    toast(`Adding ${file.name || "picture"}…`);
+    try {
+      const made = await upload(file);
+      const place = middle();
+      const name = (file.name || "Picture").replace(/\.[^.]+$/, "").slice(0, 60);
+      if (made.kind === "font") {
+        const [layer] = pickedLayers().filter((each) => each.type === "text" || each.type === "captions");
+        if (layer) change([{ do: "layer", id: layer.id, set: { "style.font": made.src } }]);
+        toast(layer ? "Font set." : "Choose a text layer first, then drop the font again.");
+        continue;
+      }
+      if (isPoster() && made.kind !== "image") {
+        toast("A poster takes pictures and fonts.");
+        continue;
+      }
+      const lasting = span(made.kind === "image" ? LASTS : made.duration);
+      const more = [];
+      if (made.kind === "video" && lasting.start + made.duration > desk.film.duration) {
+        const until = Math.min(600, lasting.start + made.duration);
+        lasting.end = short(until);
+        more.push({ do: "film", set: { duration: short(until) } });
+      }
+      const layer = { id: freeId(made.kind), name, type: made.kind, src: made.src, ...lasting };
+      if (made.kind === "audio") {
+        layer.voice = undefined;
+      } else {
+        const wide = made.width || 800;
+        const high = made.height || 800;
+        const whole = made.kind === "video" && Math.abs(wide / high - desk.film.width / desk.film.height) < 0.25;
+        const grow = whole ? Math.max(desk.film.width / wide, desk.film.height / high) : Math.min(place.width / wide, (desk.film.height * 0.6) / high);
+        Object.assign(layer, { x: whole ? desk.film.width / 2 : at?.[0] ?? place.x, y: whole ? desk.film.height / 2 : at?.[1] ?? place.y, style: { width: Math.round(wide * grow), height: Math.round(high * grow) } });
+        if (whole) Object.assign(layer.style, { width: desk.film.width, height: desk.film.height });
+        if (made.kind === "video") layer.volume = made.sound ? 1 : 0;
+      }
+      add(layer, more);
+      $("toast").hidden = true;
+    } catch (reason) {
+      toast(reason.message);
+    }
+  }
+}
+$("file").addEventListener("change", () => {
+  addFiles([...$("file").files]);
+  $("file").value = "";
+});
+export const choose = () => $("file").click();
+$("scene").addEventListener("dragover", (event) => {
+  event.preventDefault();
+  $("board").classList.add("drop");
+});
+for (const kind of ["dragleave", "drop"]) $("scene").addEventListener(kind, () => $("board").classList.remove("drop"));
+$("scene").addEventListener("drop", (event) => {
+  event.preventDefault();
+  if (desk.film) addFiles([...event.dataTransfer.files], spot(event));
+});
+
+/* ---- changing what is chosen */
+export function removePicked() {
+  change(desk.picked.map((id) => ({ do: "remove", id })));
+  pick([]);
+}
+let copied = [];
+export const copy = () => (copied = structuredClone(pickedLayers()));
+export function paste(layers = copied) {
+  if (!layers.length) return;
+  const edits = [];
+  const ids = [];
+  const shift = isPoster() ? Math.floor(desk.now) - layers[0].start : toFrame(desk.now) - Math.min(...layers.map((layer) => layer.start));
+  for (const layer of layers.toReversed()) {
+    const id = freeId(layer.id.replace(/-\d+$/, ""));
+    const fresh = { ...structuredClone(layer), id: ids.includes(id) ? `${id}-${ids.length + 1}` : id, start: short(layer.start + shift), end: short(layer.end + shift) };
+    ids.push(fresh.id);
+    edits.push({ do: "add", at: 0, layer: fresh });
+  }
+  change(edits);
+  pick(ids);
+}
+export function duplicate() {
+  const edits = [];
+  const ids = [];
+  for (const layer of pickedLayers()) {
+    const id = freeId(layer.id.replace(/-\d+$/, ""));
+    const fresh = { ...structuredClone(layer), id };
+    const step = Math.round(desk.film.width / 36);
+    for (const name of ["x", "y"]) if (fresh[name] !== undefined) fresh[name] += step;
+    ids.push(id);
+    edits.push({ do: "add", at: desk.film.layers.indexOf(layer), layer: fresh });
+  }
+  change(edits);
+  pick(ids);
+}
+
+/* A layer from another start or end, with everything timed inside it kept at its place in the film. */
+export function retimed(layer, start, end) {
+  const set = { start: short(start), end: short(end) };
+  const shift = start - layer.start;
+  if (!shift) return set;
+  if (layer.from !== undefined) set.from = short(Math.max(0, layer.from + shift));
+  if (layer.keys) {
+    set.keys = {};
+    for (const [name, keys] of Object.entries(layer.keys)) set.keys[name] = keys.map((key) => ({ ...key, t: short(key.t - shift) }));
+  }
+  if (layer.lines) {
+    set.lines = [];
+    for (const line of layer.lines) if (line.end - shift > 0) set.lines.push({ ...line, start: short(Math.max(0, line.start - shift)), end: short(line.end - shift) });
+  }
+  return set;
+}
+export function split() {
+  const at = toFrame(desk.now);
+  const edits = [];
+  const ids = [];
+  const within = (layer) => at > layer.start + 0.01 && at < layer.end - 0.01;
+  const layers = (desk.picked.length ? pickedLayers() : desk.film.layers).filter((layer) => within(layer) && !layer.locked);
+  if (!layers.length) return toast("Move the playhead inside a layer to split it.");
+  for (const layer of layers) {
+    const second = { ...structuredClone(layer), id: freeId(layer.id.replace(/-\d+$/, "")) };
+    Object.assign(second, retimed(layer, at, layer.end));
+    delete second.in;
+    ids.push(second.id);
+    edits.push({ do: "layer", id: layer.id, set: { end: short(at), out: null } }, { do: "add", at: desk.film.layers.indexOf(layer), layer: second });
+  }
+  change(edits);
+  pick(ids);
+}
+export function trimTo(edge) {
+  const at = toFrame(desk.now);
+  const edits = [];
+  for (const layer of pickedLayers()) {
+    if (edge === "start" && at < layer.end) edits.push({ do: "layer", id: layer.id, set: retimed(layer, at, layer.end) });
+    if (edge === "end" && at > layer.start) edits.push({ do: "layer", id: layer.id, set: { end: short(at) } });
+  }
+  change(edits);
+}
+export function nudge(across, down) {
+  change(pickedLayers().filter((layer) => layer.type !== "audio" && !layer.locked).map((layer) => {
+    const t = desk.now - layer.start;
+    const set = {};
+    if (across) Object.assign(set, valued(stage, layer, "x", stage.valueOf(layer, "x", t) + across));
+    if (down) Object.assign(set, valued(stage, layer, "y", stage.valueOf(layer, "y", t) + down));
+    return { do: "layer", id: layer.id, set };
+  }));
+}
+/* A keyframe now for each of these properties, at the value it has. */
+export function addKeys(layer, names) {
+  const t = short(toFrame(desk.now) - layer.start);
+  const set = {};
+  for (const name of names) {
+    const near = 0.5 / desk.film.fps;
+    const keys = (layer.keys?.[name] ?? []).filter((key) => Math.abs(key.t - t) > near);
+    keys.push({ t, v: short(stage.valueOf(layer, name, t)) });
+    keys.sort((a, b) => a.t - b.t);
+    set[`keys.${name}`] = keys;
+  }
+  change([{ do: "layer", id: layer.id, set }]);
+}
+
+export function drawTools(askClaude) {
+  const poster = isPoster();
+  const guidesOn = document.body.dataset.guides === "on";
+  $("tools").replaceChildren(el("div", { class: "pill matte", role: "toolbar", "aria-label": "Add" },
+    iconButton("text", "Text (T)", addText),
+    iconButton("box", "Box", () => addShape("rect")),
+    iconButton("circle", "Circle", () => addShape("ellipse")),
+    iconButton("image", poster ? "Picture" : "Picture, video or sound", choose),
+    poster ? "" : iconButton("captions", "Captions", addCaptions),
+    iconButton("code", "HTML", addHtml),
+    el("i", { class: "divider" }),
+    iconButton("frame", "Room the apps leave free", () => {
+      document.body.dataset.guides = guidesOn ? "off" : "on";
+      drawTools(askClaude);
+      drawHand();
+    }, { "aria-pressed": guidesOn }),
+    word("Ask Claude", askClaude, { icon: "chat" }),
+  ), el("div", { id: "progress" }));
+  tell("tools");
+}
+
+onChange((what) => {
+  if (what === "film") {
+    remount();
+    hear();
+  }
+  if (what === "picked") drawHand();
+  if (what === "playing") drawHand();
+});

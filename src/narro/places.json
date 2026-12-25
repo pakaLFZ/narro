@@ -1,0 +1,144 @@
+{
+ "shapes": {
+  "vertical": {
+   "label": "Vertical 9:16",
+   "width": 1080,
+   "height": 1920,
+   "safe": {
+    "top": 288,
+    "right": 192,
+    "bottom": 672,
+    "left": 120
+   },
+   "kinds": [
+    "video",
+    "poster"
+   ]
+  },
+  "portrait": {
+   "label": "Portrait 3:4",
+   "width": 1080,
+   "height": 1440,
+   "safe": {
+    "top": 96,
+    "right": 84,
+    "bottom": 180,
+    "left": 84
+   },
+   "kinds": [
+    "video",
+    "poster"
+   ]
+  },
+  "square": {
+   "label": "Square 1:1",
+   "width": 1080,
+   "height": 1080,
+   "safe": {
+    "top": 72,
+    "right": 72,
+    "bottom": 96,
+    "left": 72
+   },
+   "kinds": [
+    "video",
+    "poster"
+   ]
+  },
+  "wide": {
+   "label": "Wide 16:9",
+   "width": 1920,
+   "height": 1080,
+   "safe": {
+    "top": 72,
+    "right": 120,
+    "bottom": 108,
+    "left": 120
+   },
+   "kinds": [
+    "video",
+    "poster"
+   ]
+  },
+  "feed": {
+   "label": "Feed 4:5",
+   "width": 1080,
+   "height": 1350,
+   "kinds": [
+    "video",
+    "poster"
+   ],
+   "safe": {
+    "top": 72,
+    "right": 72,
+    "bottom": 72,
+    "left": 72
+   }
+  },
+  "a4": {
+   "label": "A4 print",
+   "width": 1240,
+   "height": 1754,
+   "kinds": [
+    "poster"
+   ],
+   "millimetres": [
+    210,
+    297
+   ],
+   "safe": {
+    "top": 88,
+    "right": 88,
+    "bottom": 88,
+    "left": 88
+   }
+  },
+  "a3": {
+   "label": "A3 print",
+   "width": 1754,
+   "height": 2480,
+   "kinds": [
+    "poster"
+   ],
+   "millimetres": [
+    297,
+    420
+   ],
+   "safe": {
+    "top": 118,
+    "right": 118,
+    "bottom": 118,
+    "left": 118
+   }
+  }
+ },
+ "places": {
+  "rednote": {
+   "label": "RedNote",
+   "shapes": [
+    "vertical",
+    "portrait"
+   ]
+  },
+  "instagram": {
+   "label": "Instagram",
+   "shapes": [
+    "vertical"
+   ],
+   "seconds": 180,
+   "why": "Reels over 3 minutes are not recommended to new viewers"
+  },
+  "x": {
+   "label": "X",
+   "shapes": [
+    "vertical",
+    "square",
+    "wide",
+    "portrait"
+   ],
+   "seconds": 140,
+   "megabytes": 512,
+   "why": "a free account takes 2:20 and 512 MB"
+  }
+ }
+}

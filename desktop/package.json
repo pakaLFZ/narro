@@ -1,0 +1,8 @@
+{
+  "name": "narro-desktop",
+  "private": true,
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "sharp": "^0.34"
+  }
+}

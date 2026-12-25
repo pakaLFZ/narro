@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>narro</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #fafafa; color: #4d4d4d; font: 13px/1.5 -apple-system, system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+#said { max-width: 60ch; padding: 0 24px; white-space: pre-wrap; text-align: center; -webkit-user-select: text; user-select: text; }
+button { font: inherit; font-weight: 500; padding: 6px 14px; border: 0; border-radius: 6px; background: #000000; color: #ffffff; }
+@media (prefers-color-scheme: dark) { body { background: #181818; color: #bdbdbd; } button { background: #f2f2f2; color: #111111; } }
+</style>
+</head>
+<body data-tauri-drag-region>
+<div id="said">Opening narro…</div>
+<button id="again" hidden>Try again</button>
+<script>
+const { invoke } = window.__TAURI__.core;
+const said = document.getElementById("said");
+const again = document.getElementById("again");
+async function open() {
+  again.hidden = true;
+  said.textContent = "Opening narro…";
+  try {
+    await invoke("open_editor");
+  } catch (reason) {
+    said.textContent = reason;
+    again.hidden = false;
+  }
+}
+again.addEventListener("click", open);
+open();
+</script>
+</body>
+</html>

@@ -5,9 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "narro"
 version = "0.1.0"
-description = "Videos written as scripts by an agent, reviewed frame by frame by a person."
+description = "Short videos made by a person and an agent on one film of layers, with keyframes, motion and music."
 requires-python = ">=3.10"
-dependencies = ["pillow"]
+dependencies = ["numpy", "pillow"]
+
+[project.optional-dependencies]
+voice = ["kokoro-onnx", "soundfile"]
 
 [project.scripts]
 narro = "narro.cli:main"
@@ -16,4 +19,4 @@ narro = "narro.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-narro = ["web/*", "template/*"]
+narro = ["web/*", "places.json"]

@@ -1,10 +1,7 @@
 """The whole loop in a real browser: a note drawn on a frame reaches the agent, and the agent's fix comes back. Works in a temporary studio with a synthetic clip, so it needs ffmpeg and Chromium but no render."""
-import json
 import os
 import re
-import socket
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -15,8 +12,7 @@ from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
 from narro import render as engine
-from narro.config import load
-from narro.store import Studio, now, write_json
+from narro.store import now, write_json
 
 SHOTS = os.environ.get("NARRO_SHOTS")
 
@@ -38,36 +34,6 @@ def add_version(settings, studio, slug, number, shade):
     } | facts)
 
 
-@pytest.fixture
-def desk(tmp_path):
-    settings = load()
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    settings |= {
-        "studio": str(tmp_path / "studio"),
-        "port": port,
-    }
-    config = tmp_path / "config.json"
-    config.write_text(json.dumps(settings))
-    environment = os.environ | {"NARRO_CONFIG": str(config)}
-    studio = Studio(settings["studio"])
-    studio.create("clip", "A clip")
-    add_version(settings, studio, "clip", 1, "white")
-    server = subprocess.Popen([sys.executable, "-m", "narro.cli", "serve"], env=environment, stdout=subprocess.PIPE, text=True)
-    url = server.stdout.readline().strip()
-
-    def narro(*words):
-        return subprocess.run([sys.executable, "-m", "narro.cli", *words], env=environment, capture_output=True, text=True, check=True, timeout=30).stdout
-
-    def wait():
-        return subprocess.Popen([sys.executable, "-m", "narro.cli", "wait", "clip"], env=environment, stdout=subprocess.PIPE, text=True)
-
-    yield settings, studio, url, narro, wait
-    server.kill()
-    server.wait()
-
-
 def shown_frame(page):
     grey = page.evaluate("""() => { const c = document.createElement("canvas"); c.width = 640; c.height = 360; const g = c.getContext("2d"); g.drawImage(document.getElementById("video"), 0, 0); return g.getImageData(320, 180, 1, 1).data[0]; }""")
     return grey
@@ -80,6 +46,8 @@ def shot(page, name):
 
 def test_loop(desk):
     settings, studio, url, narro, wait = desk
+    studio.create("clip", "A clip")
+    add_version(settings, studio, "clip", 1, "white")
     with sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=settings["chrome"])
         page = browser.new_page(viewport={"width": 1280, "height": 800})

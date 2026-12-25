@@ -1,4 +1,5 @@
-"""Script to MP4 through HyperFrames, and pictures of frames through ffmpeg."""
+"""Script to MP4: the picture through HyperFrames, the sound through sound.py, and pictures of frames through ffmpeg."""
+import hashlib
 import json
 import os
 import re
@@ -10,10 +11,13 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from . import film as films
 from .store import Refused, Studio, now, write_json
 
 STRIP_PICTURES = 24
 PROGRESS = "@hf-progress "
+SOUND_FILES = {"music.json", "music"}
+AAC_RATE = "256k"
 
 
 def environment(settings: dict) -> dict:
@@ -79,27 +83,71 @@ def make_strip(settings: dict, video: Path, facts: dict, target: Path) -> None:
     subprocess.run([tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(video), "-vf", filters, "-frames:v", "1", "-q:v", "4", str(target)], check=True)
 
 
-def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool = False, progress=lambda percent: None) -> dict:
-    folder = studio.folder(slug)
-    script = folder / "script"
-    if not (script / "index.html").exists():
-        raise Refused(f"{script}/index.html is missing.")
-    lint = subprocess.run([engine_command(settings), "lint", str(script)], env=environment(settings), capture_output=True, text=True)
-    if lint.returncode:
-        raise Refused(f"The script has errors:\n{lint.stdout}{lint.stderr}")
-    versions = studio.versions(slug)
-    number = versions[-1]["v"] + 1 if versions else 1
-    target = studio.version_folder(slug, number)
-    if target.exists():
-        raise Refused(f"{target} exists without a finished version: another render is running, or one was killed. Delete that folder if none is running.")
-    target.mkdir()
+def lay_out(settings: dict, film: dict, slug: str, script: Path, target: Path, copy=shutil.copy2) -> None:
+    """The film as a folder the engine can render: its page, what draws it, and the media its layers use."""
+    modules = Path(settings["engine"]) / "node_modules"
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "index.html").write_text(films.page(film, slug))
+    shutil.copy(films.STAGE, target / "stage.js")
+    shutil.copy(modules / "gsap" / "dist" / "gsap.min.js", target)
+    shutil.copy(modules / "@fontsource-variable" / "inter" / "files" / "inter-latin-wght-normal.woff2", target / "inter.woff2")
+    for name in used_media(film, script):
+        (target / name).parent.mkdir(exist_ok=True)
+        copy(script / name, target / name)
+
+
+def used_media(film: dict, script: Path) -> list:
+    names = set()
+    for layer in film["layers"]:
+        if "src" in layer:
+            names.add(layer["src"])
+        font = layer.get("style", {}).get("font", "")
+        if font.startswith("media/"):
+            names.add(font)
+        for text in (layer.get("html", ""), layer.get("css", "")):
+            names.update(re.findall(r"media/[A-Za-z0-9][A-Za-z0-9._-]*", text))
+    for name in names:
+        if not (script / name).exists():
+            raise Refused(f"{name} is used by the film but missing from {script}.")
+    return sorted(names)
+
+
+def picture_digest(folder: Path, film) -> str:
+    """The same for the same picture. When it matches an earlier version's, only the sound is made again."""
+    digest = hashlib.sha256()
+    if film:
+        layers = []
+        for layer in film["layers"]:
+            if layer["type"] != "audio" and not layer.get("hidden"):
+                seen = dict(layer)
+                for name in ("name", "locked", "volume", "fade"):
+                    seen.pop(name, None)
+                layers.append(seen)
+        film = film | {
+            "layers": layers,
+            "scenes": [],
+        }
+        digest.update(json.dumps(film, sort_keys=True).encode())
+        paths = [folder / "stage.js"]
+        for name in used_media(film, folder):
+            paths.append(folder / name)
+    else:
+        paths = []
+        for path in sorted(folder.rglob("*")):
+            if path.is_file() and path.relative_to(folder).parts[0] not in SOUND_FILES:
+                paths.append(path)
+    for path in paths:
+        digest.update(path.name.encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def run_engine(settings: dict, script: Path, target: Path, draft: bool, progress) -> None:
+    command = ["nice", "-n", "5", engine_command(settings), "render", str(script), "-o", str(target), "--workers", str(settings["workers"]), "--quality", "draft" if draft else "looks", "--keyframe-interval", "0.5", "--no-best-effort"]
+    process = subprocess.Popen(command, env=environment(settings), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    log = []
+    shown = -1
     try:
-        shutil.copytree(script, target / "script", ignore=shutil.ignore_patterns(".hyperframes", "renders"))
-        video = target / "video.mp4"
-        command = ["nice", "-n", "10", engine_command(settings), "render", str(target / "script"), "-o", str(video), "--workers", str(settings["workers"]), "--quality", "draft" if draft else "looks", "--keyframe-interval", "0.5", "--no-best-effort"]
-        process = subprocess.Popen(command, env=environment(settings), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        log = []
-        shown = -1
         for line in process.stdout:
             log.append(line)
             if line.startswith(PROGRESS):
@@ -107,23 +155,252 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
                 if percent != shown:
                     shown = percent
                     progress(percent)
-        if process.wait() or not video.exists():
-            raise Refused("The render failed:\n" + "".join(log[-30:]))
-        shutil.rmtree(target / "script" / ".hyperframes", ignore_errors=True)
-        facts = probe(settings, video)
-        make_strip(settings, video, facts, target / "strip.jpg")
+    except BaseException:
+        process.terminate()
+        process.wait()
+        raise
+    if process.wait() or not target.exists():
+        raise Refused("The render failed:\n" + "".join(log[-30:]))
+
+
+def has_sound(settings: dict, video: Path) -> bool:
+    command = [tool(settings, "ffprobe"), "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(video)]
+    return bool(subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip())
+
+
+def join(settings: dict, picture: Path, sound: bytes, target: Path) -> None:
+    """The picture as it is, with the mix beside it; nothing of the picture is encoded again."""
+    command = [tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(picture)]
+    if sound:
+        command += ["-i", "-", "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", AAC_RATE]
+    else:
+        command += ["-map", "0:v:0"]
+    subprocess.run([*command, "-c:v", "copy", "-movflags", "+faststart", str(target)], input=sound, check=True)
+
+
+def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool = False, progress=lambda percent: None) -> dict:
+    from . import sound as sounds
+    folder = studio.folder(slug)
+    script = folder / "script"
+    revision = studio.revision(slug)
+    film = studio.film(slug)
+    if film and film["kind"] == "poster":
+        raise Refused("A poster has no versions to render. `narro export` makes its pictures and PDF.")
+    if not film:
+        if not (script / "index.html").exists():
+            raise Refused(f"{script} has neither film.json nor index.html.")
+        lint = subprocess.run([engine_command(settings), "lint", str(script)], env=environment(settings), capture_output=True, text=True)
+        if lint.returncode:
+            raise Refused(f"The script has errors:\n{lint.stdout}{lint.stderr}")
+    versions = studio.versions(slug)
+    number = versions[-1]["v"] + 1 if versions else 1
+    target = studio.version_folder(slug, number)
+    try:
+        target.mkdir(parents=True)
+    except FileExistsError:
+        raise Refused(f"{target} exists without a finished version: another render is running, or one was killed. Delete that folder if none is running.")
+    try:
+        kept = target / "script"
+        if film:
+            lay_out(settings, film, slug, script, kept)
+            write_json(kept / "film.json", film)
+            for name in ("music.json", "music"):
+                if (script / name).is_dir():
+                    shutil.copytree(script / name, kept / name)
+                elif (script / name).exists():
+                    shutil.copy2(script / name, kept / name)
+        else:
+            shutil.copytree(script, kept, ignore=shutil.ignore_patterns(".hyperframes", "renders"))
+        digest = picture_digest(kept, film)
+        score = sounds.read_score(kept)
+        earlier = None
+        for version in versions:
+            if version.get("picture") == digest and (draft or not version["draft"]):
+                earlier = version
+        picture, engine_sound = target / "picture.mp4", None
+        if earlier:
+            source = studio.version_folder(slug, earlier["v"])
+            picture = source / "video.mp4"
+            engine_sound = source / "engine.m4a"
+            draft = earlier["draft"]
+        else:
+            run_engine(settings, kept, picture, draft, progress)
+            shutil.rmtree(kept / ".hyperframes", ignore_errors=True)
+            engine_sound = target / "engine.m4a"
+            if not film and has_sound(settings, picture):
+                subprocess.run([tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(picture), "-map", "0:a:0", "-c", "copy", str(engine_sound)], check=True)
+        facts = probe(settings, picture)
+        scenes = films.scenes_of(film) if film else read_scenes(kept)
+        resolved = sounds.resolve(score, facts["duration"], scenes)
+        sound_digest = sounds.digest(kept, film, resolved, facts["duration"])
+        if film:
+            mixed = sounds.mix(settings, kept, film, resolved, facts["duration"])
+        else:
+            mixed = sounds.mix(settings, kept, None, resolved, facts["duration"], engine_sound if engine_sound.exists() else None)
+        join(settings, picture, b"" if mixed is None else sounds.wav(mixed), target / "video.mp4")
+        if earlier:
+            shutil.copy2(source / "strip.jpg", target / "strip.jpg")
+            if engine_sound.exists():
+                shutil.copy2(engine_sound, target / "engine.m4a")
+        else:
+            make_strip(settings, picture, facts, target / "strip.jpg")
+            picture.unlink()
         version = {
             "v": number,
             "summary": summary,
             "draft": draft,
             "created": now(),
-            "scenes": read_scenes(target / "script"),
+            "scenes": scenes,
+            "revision": revision,
+            "picture": digest,
+            "sound": sound_digest,
+            "wave": sounds.heard(mixed),
+            "reused": earlier["v"] if earlier else None,
         } | facts
         write_json(target / "version.json", version)
         return version
     except BaseException:
         shutil.rmtree(target)
         raise
+
+
+def glimpse(settings: dict, studio: Studio, slug: str, moments: list, target: Path) -> list:
+    """The script as it is now at some moments, without a render."""
+    folder = studio.folder(slug)
+    film = studio.film(slug)
+    room = target / "script"
+    if film:
+        lay_out(settings, film, slug, folder / "script", room, os.link)
+    else:
+        shutil.copytree(folder / "script", room)
+    asked = ",".join(f"{moment:g}" for moment in moments)
+    command = [engine_command(settings), "snapshot", str(room), "--at", asked, "--no-end", "--keep", "-o", str(target / "stills")]
+    result = subprocess.run(command, env=environment(settings), stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    pictures = []
+    for moment in moments:
+        path = target / "stills" / f"at-{moment:g}s.png"
+        if not path.exists():
+            raise Refused(f"No picture of {moment:g} s:\n{(result.stdout + result.stderr)[-1500:]}")
+        pictures.append(path)
+    return pictures
+
+
+def photograph(settings: dict, page: Path, target: Path, *options) -> None:
+    command = [settings["chrome"], "--headless", "--hide-scrollbars", "--allow-file-access-from-files", "--virtual-time-budget=4000", "--run-all-compositor-stages-before-draw", *options, page]
+    result = subprocess.run([str(part) for part in command], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    if not target.exists():
+        raise Refused(f"{target.name} was not made:\n{result.stderr[-800:]}")
+
+
+def export_poster(settings: dict, studio: Studio, slug: str, film: dict) -> dict:
+    """Each page as a picture at twice its size, and all of them as one PDF."""
+    folder = exports_folder(settings, studio, slug)
+    room = studio.folder(slug) / ".cache" / f"print-{os.getpid()}"
+    shutil.rmtree(room, ignore_errors=True)
+    try:
+        lay_out(settings, film, slug, studio.folder(slug) / "script", room, os.link)
+        page = room / "print.html"
+        page.write_text(films.print_page(film))
+        pictures = []
+        for index in range(film["duration"]):
+            picture = folder / (f"{slug}.png" if film["duration"] == 1 else f"{slug}-{index + 1}.png")
+            picture.unlink(missing_ok=True)
+            photograph(settings, f"{page.as_uri()}?page={index}", picture, f"--window-size={film['width']},{film['height']}", "--force-device-scale-factor=2", f"--screenshot={picture}")
+            pictures.append(str(picture))
+        document = folder / f"{slug}.pdf"
+        document.unlink(missing_ok=True)
+        photograph(settings, page.as_uri(), document, "--no-pdf-header-footer", f"--print-to-pdf={document}")
+    finally:
+        shutil.rmtree(room, ignore_errors=True)
+    return {
+        "video": pictures[0],
+        "files": [*pictures, str(document)],
+        "checks": [],
+        "draft": False,
+    }
+
+
+def exports_folder(settings: dict, studio: Studio, slug: str) -> Path:
+    folder = Path(settings["exports"]) if settings.get("exports") else studio.folder(slug) / "exports"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def export(settings: dict, studio: Studio, slug: str, number=None, cover: float = 0) -> dict:
+    """The files to upload, and what each app will make of them."""
+    film = studio.film(slug)
+    if film and film["kind"] == "poster":
+        return export_poster(settings, studio, slug, film)
+    version = studio.version(slug, number)
+    source = studio.version_folder(slug, version["v"]) / "video.mp4"
+    folder = exports_folder(settings, studio, slug)
+    video = folder / f"{slug}-v{version['v']}.mp4"
+    shutil.copy2(source, video)
+    picture = folder / f"{slug}-v{version['v']}-cover.jpg"
+    seconds = max(0, (min(version["frames"] - 1, round(cover * version["fps"])) - 0.5) / version["fps"])
+    subprocess.run([tool(settings, "ffmpeg"), "-v", "error", "-y", "-ss", f"{seconds:.4f}", "-i", str(source), "-frames:v", "1", "-q:v", "2", str(picture)], check=True)
+    shape = None
+    for name, size in films.PLACES["shapes"].items():
+        if abs(size["width"] / size["height"] - version["width"] / version["height"]) < 0.01:
+            shape = name
+    checks = []
+    for name, place in films.PLACES["places"].items():
+        said = []
+        if shape not in place["shapes"]:
+            better = films.PLACES["shapes"][place["shapes"][0]]["label"]
+            said.append(f"shown smaller or cropped; {better} fills the screen")
+        if version["duration"] > place.get("seconds", 1e9) or video.stat().st_size / 1e6 > place.get("megabytes", 1e9):
+            said.append(place["why"])
+        checks.append({
+            "place": place["label"],
+            "fits": not said,
+            "says": "; ".join(said) or "ready",
+        })
+    return {
+        "video": str(video),
+        "files": [str(video), str(picture)],
+        "checks": checks,
+        "draft": version["draft"],
+    }
+
+
+def media_facts(settings: dict, path: Path) -> dict:
+    command = [tool(settings, "ffprobe"), "-v", "error", "-show_entries", "stream=codec_type,width,height,disposition:stream_side_data=rotation:format=duration", "-of", "json", str(path)]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode:
+        raise Refused(f"{path.name} is not a picture, video or sound narro can read.")
+    found = json.loads(result.stdout)
+    facts = {
+        "duration": float(found.get("format", {}).get("duration") or 0),
+        "sound": False,
+    }
+    for stream in found.get("streams", []):
+        if stream["codec_type"] == "audio":
+            facts["sound"] = True
+        if stream["codec_type"] == "video" and not stream.get("disposition", {}).get("attached_pic"):
+            facts["width"], facts["height"] = stream["width"], stream["height"]
+            for side in stream.get("side_data_list", []):
+                if abs(side.get("rotation", 0)) % 180 == 90:
+                    facts["width"], facts["height"] = stream["height"], stream["width"]
+    return facts
+
+
+def speak(settings: dict, text: str, voice: str, target: Path) -> None:
+    """A voice made on this machine (Kokoro, through the engine)."""
+    import sys
+    if not re.fullmatch(r"[a-z]{2}_[a-z]+", voice):
+        raise Refused("A voice is named like af_heart or zf_xiaobei. `narro voice --list` shows them.")
+    environ = environment(settings) | {
+        "HYPERFRAMES_PYTHON": sys.executable,
+    }
+    with open(target.with_suffix(".txt"), "w") as words:
+        words.write(text)
+    try:
+        result = subprocess.run([engine_command(settings), "tts", "--text-file", words.name, "-v", voice, "-o", str(target)], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    finally:
+        Path(words.name).unlink()
+    if result.returncode or not target.exists():
+        raise Refused(f"No voice was made:\n{(result.stdout + result.stderr)[-800:]}\nIt needs: pip install 'narro[voice]'")
 
 
 def still(settings: dict, video: Path, facts: dict, frame: int, target: Path, drawing=()) -> Path:
@@ -172,14 +449,3 @@ def sheet(pictures: list, target: Path, columns: int = 3, width: int = 640) -> P
         pen.text((x + 4, y + cell - 15), f"{seconds:.2f} s", fill="black")
     page.save(target)
     return target
-
-
-def new_script(settings: dict, folder: Path, title: str) -> Path:
-    here = Path(__file__).parent / "template"
-    modules = Path(settings["engine"]) / "node_modules"
-    script = folder / "script"
-    safe_title = re.sub(r"[<>&\"]", "", title)
-    (script / "index.html").write_text((here / "index.html").read_text().replace("{{title}}", safe_title).replace("{{id}}", folder.name))
-    shutil.copy(modules / "gsap" / "dist" / "gsap.min.js", script)
-    shutil.copy(modules / "@fontsource-variable" / "inter" / "files" / "inter-latin-wght-normal.woff2", script / "inter.woff2")
-    return script / "index.html"

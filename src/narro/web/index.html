@@ -9,28 +9,53 @@
 <link rel="icon" href="data:,">
 <script>try { if (localStorage.getItem("narro.theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch {}</script>
 <link rel="stylesheet" href="app.css">
+<link rel="modulepreload" href="ui.js">
+<link rel="modulepreload" href="edit.js">
+<script src="gsap.min.js" defer></script>
+<script src="stage.js" defer></script>
 </head>
 <body>
-<header class="matte" id="top"></header>
+<div id="grab" data-tauri-drag-region></div>
+<header id="top">
+  <div id="left-tools" class="corner"></div>
+  <div id="tools"></div>
+  <div id="right-tools" class="corner"></div>
+</header>
 <main id="main">
-  <section id="watch">
+  <nav id="rail" class="pane" aria-label="Videos and posters"><div class="pane-header" data-tauri-drag-region></div><div id="videos"></div></nav>
+  <section id="watch" hidden>
     <div id="stage"><div id="screen"><video id="video" playsinline preload="auto"></video><canvas id="hold" hidden></canvas><canvas id="ink"></canvas></div></div>
-    <div id="transport"></div>
-    <div id="timeline" role="slider" tabindex="0" aria-label="Position in the video" aria-valuemin="0">
-      <div id="scenes"></div>
-      <div id="strip"></div>
-      <div id="marks"></div>
-      <div id="range"></div>
-      <div id="playhead"></div>
+    <div id="review-dock" class="pane">
+      <div id="transport"></div>
+      <div id="timeline" role="slider" tabindex="0" aria-label="Position in the video" aria-valuemin="0">
+        <div id="scenes"></div>
+        <div id="strip"></div>
+        <div id="wave"></div>
+        <div id="marks"></div>
+        <div id="range"></div>
+        <div id="playhead"></div>
+      </div>
     </div>
   </section>
-  <aside id="talk">
+  <section id="edit" hidden>
+    <div id="scene"><div id="board"><iframe id="film" tabindex="-1" aria-label="The picture"></iframe><div id="hand"></div></div></div>
+    <div id="dock" class="pane"><div id="dock-top"></div><div id="tracks"></div></div>
+  </section>
+  <aside id="talk" class="pane">
+    <div id="panel-head" class="pane-header" data-tauri-drag-region></div>
+    <div id="tabs"></div>
+    <div id="design" class="tab" hidden></div>
+    <div id="music" class="tab" hidden></div>
     <div id="notes"></div>
     <div id="composer"></div>
   </aside>
 </main>
-<div id="menu" class="glass" hidden></div>
+<div class="resizer" data-side="rail" role="separator" aria-orientation="vertical" aria-label="Width of the list"></div>
+<div class="resizer" data-side="panel" role="separator" aria-orientation="vertical" aria-label="Width of the panel"></div>
+<div id="menu" class="glass" role="menu" hidden></div>
 <div id="toast" class="glass" role="status" hidden></div>
+<dialog id="dialog"></dialog>
+<input id="file" type="file" multiple hidden>
 <script type="module" src="app.js"></script>
 </body>
 </html>

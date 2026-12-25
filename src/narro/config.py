@@ -8,6 +8,8 @@ DEFAULTS = {
     "port": 4340,
     "workers": 4,
     "open_command": [],
+    "reveal_command": [],
+    "exports": None,
 }
 
 

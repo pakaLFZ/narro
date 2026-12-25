@@ -1,22 +1,10 @@
-const ICONS = {
-  play: '<path d="M6 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L7.5 3.64A1 1 0 0 0 6 4.5z"/>',
-  pause: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
-  back: '<path d="M18 5 8 12l10 7z"/><path d="M5 5v14"/>',
-  next: '<path d="m6 5 10 7-10 7z"/><path d="M19 5v14"/>',
-  pen: '<path d="M13 21h8"/><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>',
-  box: '<rect width="18" height="18" x="3" y="3" rx="2"/>',
-  arrow: '<path d="M13 5h6v6"/><path d="M19 5 5 19"/>',
-  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
-  check: '<path d="M20 6 9 17l-5-5"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
-  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
-  down: '<path d="m6 9 6 6 6-6"/>',
-  sound: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/>',
-  mute: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 5 6M21 9l-5 6"/>',
-  x: '<path d="M18 6 6 18M6 6l12 12"/>',
-  loop: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
-  swap: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
-};
+/* The page around the picture: videos on the left, notes and settings on the right, and the review of rendered versions. */
+import { $, api, clock, el, icon, iconButton, id, keep, openMenu, post, read, toast, within, word } from "./ui.js";
+import { adopt, desk, enterFilm, isPoster, onChange, pending, pick, redo, undo } from "./film.js";
+import { addText, addFiles, copy, drag, drawTools, duplicate, fit, nudge, pause, paste, play, removePicked, seek, split, stageFor, trimTo, type, addKeys } from "./edit.js";
+import { drawTracks, drawDockTop, dropKeyChoice, keyedOr, removeKey, rename } from "./tracks.js";
+import { drawDesign, drawMusic, newVideo, showExport } from "./design.js";
+
 const COLORS = {
   "#ff5a7a": "Pink",
   "#f5d90a": "Yellow",
@@ -30,11 +18,8 @@ const TOOLS = {
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
 const RETRY_MS = 2000;
 const STRIP_PICTURES = 24;
-const $ = (id) => document.getElementById(id);
 const video = $("video");
 const ink = $("ink");
-const base = new URL(document.baseURI);
-const api = (path) => new URL(path, base).href;
 
 let slug = null;
 let server = null;
@@ -51,56 +36,13 @@ let replying = null;
 let replyText = "";
 let wanted = null;
 let live = null;
+let mode = "review";
+let tab = "design";
+let videos = [];
+let exporting = false;
 
 function emptyDraft() {
   return { frame: null, end: null, whole: false, text: "", drawing: [], v: null };
-}
-
-function read(key, fallback) {
-  try {
-    return JSON.parse(localStorage.getItem(key)) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function keep(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* a private window keeps nothing */
-  }
-}
-
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [name, value] of Object.entries(props)) {
-    if (value === undefined || value === null || value === false) continue;
-    if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
-    else if (name === "class") node.className = value;
-    else node.setAttribute(name, value === true ? "" : value);
-  }
-  node.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
-  return node;
-}
-
-function icon(name, size = 16) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  for (const [key, value] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(key, value);
-  svg.innerHTML = ICONS[name];
-  return svg;
-}
-
-const iconButton = (name, label, onclick, extra = {}) => el("button", { type: "button", class: "icon", "aria-label": label, "data-tip": label, onclick, ...extra }, icon(name));
-const word = (label, onclick, extra = {}) => el("button", { type: "button", class: `word ${extra.kind ?? ""}`, onclick, disabled: extra.disabled, "aria-haspopup": extra.menu ? "menu" : undefined }, extra.icon ? icon(extra.icon, 14) : null, el("span", {}, label), extra.menu ? icon("down", 14) : null);
-const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-
-let toastTimer;
-function toast(text) {
-  $("toast").textContent = text;
-  $("toast").hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ($("toast").hidden = true), 5000);
 }
 
 /* Actions are kept in the browser and shown at once; they travel to the server in order, behind the screen. */
@@ -110,7 +52,7 @@ let sending = false;
 function applyTo(view, op) {
   const note = view.notes.find((each) => each.id === op.note);
   if (op.kind === "note" && !view.notes.some((each) => each.id === op.id)) {
-    view.notes.push({ id: op.id, by: "person", v: op.v, frame: op.frame, end: op.end, text: op.text, drawing: op.drawing, status: "open", fixed_in: null, replies: [], sent: false });
+    view.notes.push({ id: op.id, by: "person", v: op.v, frame: op.frame, end: op.end, text: op.text, drawing: op.drawing, layer: op.layer, status: "open", fixed_in: null, replies: [], sent: false });
   } else if (op.kind === "reply" && note && !note.replies.some((each) => each.id === op.id)) {
     note.replies.push({ id: op.id, by: "person", text: op.text });
     note.status = "open";
@@ -174,23 +116,24 @@ async function load() {
     const newestBefore = server?.versions.at(-1)?.v;
     server = fresh;
     overlay();
+    adopt(fresh);
+    if (newestBefore === undefined) setMode(fresh.film ? "edit" : "review", false);
     const newest = state.versions.at(-1);
-    if (newest && (!current || (newest.v !== newestBefore && current.v === newestBefore && !busy()))) showVersion(newest.v);
-    else if (newest && newestBefore && newest.v !== newestBefore) toast(`Version ${newest.v} is ready.`);
+    if (newest && (!current || (newest.v !== newestBefore && current.v === newestBefore && !busy() && mode === "review"))) showVersion(newest.v);
+    else if (newest && newestBefore && newest.v !== newestBefore && !exporting) toast(`Version ${newest.v} is ready.`, { label: "Watch", pick: () => { setMode("review"); showVersion(newest.v); draw(); } });
     draw();
   } catch {
     /* the event stream reconnects and loads again */
   }
 }
 
+/* Version 0 is the film as it is being worked on, so a note can be about it before any render. */
+const versionOf = (number) => (number === 0 && desk.film ? { v: 0, fps: desk.film.fps, frames: Math.round(desk.film.duration * desk.film.fps), summary: "" } : state.versions.find((each) => each.v === number) ?? state.versions.at(-1) ?? { v: number, fps: 30, frames: 1 });
+const editing = () => mode === "edit" && Boolean(desk.film);
 const busy = () => Boolean(draft.text.trim() || draft.drawing.length || replyText.trim());
 
 /* Frames. A seek lands in the middle of a frame, so the frame shown is the frame named. */
 const frameNow = () => (current ? Math.min(current.frames - 1, Math.floor((wanted ?? video.currentTime) * current.fps + 1e-3)) : 0);
-const clock = (frame, fps) => {
-  const seconds = frame / fps;
-  return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, "0")}`;
-};
 
 function seekFrame(frame) {
   if (!current) return;
@@ -262,8 +205,13 @@ function togglePlay() {
 
 /* The note being written belongs to the frame on screen when it was begun. */
 function begin() {
-  video.pause();
   if (draft.whole || draft.frame !== null) return;
+  if (editing()) {
+    pause();
+    Object.assign(draft, { frame: Math.round(desk.now * desk.film.fps), v: 0, layer: desk.picked[0] ?? null });
+    return drawComposer();
+  }
+  video.pause();
   draft.frame = frameNow();
   draft.v = current.v;
   drawComposer();
@@ -271,6 +219,11 @@ function begin() {
 }
 
 function markRange(edge) {
+  if (editing()) {
+    const now = Math.round(desk.now * desk.film.fps);
+    draft.end = now > draft.frame ? now : null;
+    return drawComposer();
+  }
   const frame = frameNow();
   if (edge === "start" || draft.frame === null || draft.whole) {
     const end = edge === "start" && draft.v === current.v && draft.end > frame ? draft.end : null;
@@ -285,7 +238,7 @@ function markRange(edge) {
 function saveNote() {
   const text = draft.text.trim();
   if (!text) return $("write").focus();
-  const op = { kind: "note", id: id(), v: draft.v ?? current.v, frame: draft.whole ? null : draft.frame, end: draft.end, text, drawing: draft.whole ? [] : draft.drawing };
+  const op = { kind: "note", id: id(), v: draft.v ?? (editing() ? 0 : current.v), layer: draft.layer ?? null, frame: draft.whole ? null : draft.frame, end: draft.end, text, drawing: draft.whole ? [] : draft.drawing };
   draft = emptyDraft();
   tool = null;
   selected = op.id;
@@ -301,7 +254,12 @@ function clearDraft() {
 
 function open(note) {
   selected = note.id;
-  if (note.frame !== null) {
+  if (note.v === 0 && note.frame !== null && desk.film) {
+    setMode("edit");
+    seek(note.frame / desk.film.fps);
+    if (note.layer) pick([note.layer]);
+  } else if (note.frame !== null && note.v) {
+    setMode("review");
     video.pause();
     showVersion(note.v, note.frame);
   }
@@ -357,8 +315,7 @@ function paint() {
 let stroke = null;
 const place = (event) => {
   const box = ink.getBoundingClientRect();
-  const within = (value) => Math.min(1, Math.max(0, value));
-  return [within((event.clientX - box.left) / box.width), within((event.clientY - box.top) / box.height)];
+  return [within((event.clientX - box.left) / box.width, 0, 1), within((event.clientY - box.top) / box.height, 0, 1)];
 };
 ink.addEventListener("pointerdown", (event) => {
   if (!tool || !current || event.button) return;
@@ -397,28 +354,190 @@ function choose(name) {
 }
 
 /* The screen */
-function openMenu(anchor, rows) {
-  const menu = $("menu");
-  menu.replaceChildren(...rows.map((row) => el("button", { type: "button", onclick: () => { menu.hidden = true; row.pick(); } }, el("span", {}, row.label), row.on ? icon("check", 14) : null)));
-  menu.hidden = false;
-  const box = anchor.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - menu.offsetWidth - 8))}px`;
-  const below = box.bottom + 6;
-  menu.style.top = `${below + menu.offsetHeight > innerHeight - 8 ? Math.max(8, box.top - 6 - menu.offsetHeight) : below}px`;
-  menu.querySelector("button")?.focus();
+const stored = (name, fallback) => read(`narro.${name}`, fallback);
+function setPane(name, open) {
+  keep(`narro.${name}`, open);
+  document.body.classList.toggle(`no-${name}`, !open);
+  drawTop();
+  fit();
 }
-addEventListener("pointerdown", (event) => {
-  document.documentElement.dataset.input = "pointer";
-  if (!$("menu").contains(event.target)) $("menu").hidden = true;
-}, true);
 
-async function videoMenu(event) {
-  const anchor = event.currentTarget;
+/* A pane's inner edge is its grip; double-click puts the width back. */
+const WIDTHS = { rail: { low: 140, high: 400, first: 196 }, panel: { low: 280, high: 560, first: 328 } };
+function setWidth(side, width) {
+  const { low, high } = WIDTHS[side];
+  const next = Math.round(within(width, low, Math.min(high, innerWidth * 0.4)));
+  keep(`narro.${side}-w`, next);
+  document.documentElement.style.setProperty(`--${side}-w`, `${next}px`);
+}
+for (const grip of document.querySelectorAll(".resizer")) {
+  const { side } = grip.dataset;
+  setWidth(side, stored(`${side}-w`, WIDTHS[side].first));
+  grip.addEventListener("dblclick", () => setWidth(side, WIDTHS[side].first));
+  grip.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    const from = stored(`${side}-w`, WIDTHS[side].first);
+    document.body.classList.add("resizing");
+    drag(event, { move: (dx) => setWidth(side, from + (side === "rail" ? dx : -dx)), end: () => document.body.classList.remove("resizing"), still: () => document.body.classList.remove("resizing") });
+  });
+}
+
+async function loadVideos() {
+  videos = await fetch(api("api/videos")).then((answer) => answer.json()).catch(() => videos);
+  drawRail();
+}
+
+/* A film's own picture, drawn small by the same code as the frame, so it is never out of date. */
+const pictures = new Map();
+function pictureOf(each) {
+  const shown = each.slug === slug && desk.film ? desk.film : each.film;
+  const shape = shown ? shown.width / shown.height : each.v ? each.width / each.height : 0.5625;
+  if (!shown) return el("span", { class: "thumb", style: each.v ? `--shape:${shape};background-image:url('${api(`media/${each.slug}/${each.v}/strip.jpg`)}')` : `--shape:${shape}` });
+  const kept = pictures.get(each.slug) ?? { node: el("span", { class: "thumb" }, el("span", { class: "small" })), drawn: window.Stage.create() };
+  pictures.set(each.slug, kept);
+  const mark = JSON.stringify(shown);
+  if (kept.mark !== mark) {
+    kept.mark = mark;
+    const film = structuredClone(shown);
+    film.layers = film.layers.filter((layer) => layer.type !== "audio");
+    for (const layer of film.layers) {
+      delete layer.motion;
+      if (layer.src) layer.src = api(`stage/${each.slug}/${layer.src}`);
+    }
+    kept.node.style.setProperty("--shape", shape);
+    kept.node.style.setProperty("--full", `${film.width}px`);
+    kept.drawn.mount(kept.node.firstChild, film);
+    kept.drawn.paint(film.kind === "poster" ? 0.5 : Math.min(1.2, film.duration / 2));
+    kept.drawn.follow(false);
+  }
+  return kept.node;
+}
+new ResizeObserver(() => {
+  for (const { node } of pictures.values()) node.style.setProperty("--wide", node.clientWidth);
+}).observe($("rail"));
+
+function drawRail() {
+  const rows = videos.map((each) => {
+    const picture = pictureOf(each);
+    const long = each.film ? (each.kind === "poster" ? (each.film.duration > 1 ? `${each.film.duration} pages` : "Poster") : clock(Math.round(each.film.duration * each.film.fps), each.film.fps).slice(0, -3)) : each.v ? clock(Math.round(each.duration * 30), 30).slice(0, -3) : "";
+    return el("div", { class: `video ${each.slug === slug ? "on" : ""}` },
+      el("button", { type: "button", class: "enter", "aria-label": each.title, "aria-current": each.slug === slug ? "page" : undefined, onclick: () => each.slug !== slug && go(each.slug) }, el("span", { class: "sheet-of" }, picture, long ? el("span", { class: "long" }, long) : null), el("span", { class: "name" }, each.title)),
+      iconButton("more", `Options for ${each.title}`, (event) => openMenu(event.currentTarget, [
+        { label: "Rename", icon: "pen", pick: () => rename(each.title, (title) => work(each.slug, "rename", { title })) },
+        { label: "Duplicate", icon: "copy", pick: () => work(each.slug, "duplicate", {}) },
+        { label: "Move to the bin", icon: "trash", pick: () => work(each.slug, "discard", {}) },
+      ]), { "data-tip": undefined }));
+  });
+  $("videos").replaceChildren(...rows);
+  for (const { node } of pictures.values()) node.style.setProperty("--wide", node.clientWidth);
+}
+
+async function work(target, verb, body) {
   try {
-    const videos = await (await fetch(api("api/videos"))).json();
-    openMenu(anchor, videos.map((each) => ({ label: each.title, on: each.slug === slug, pick: () => go(each.slug) })));
-  } catch {
-    toast("The list did not load. Try again.");
+    const made = await post(`api/v/${target}/${verb}`, body);
+    if (verb === "duplicate") go(made.slug);
+    if (verb === "discard") {
+      toast("Moved to the studio's bin.");
+      if (target === slug) go("");
+    }
+    if (verb === "rename" && target === slug) load();
+  } catch (reason) {
+    toast(reason.message);
+  }
+  loadVideos();
+}
+
+function setMode(next, drawn = true) {
+  if (next === "edit" && !desk.film) next = "review";
+  if (next === "review" && desk.film && !state?.versions.length) next = "edit";
+  mode = next;
+  document.body.dataset.mode = mode;
+  $("edit").hidden = mode !== "edit";
+  $("watch").hidden = mode !== "review";
+  if (mode === "edit") {
+    video.pause();
+    stageFor(slug);
+    drawTracks();
+    drawDockTop();
+    requestAnimationFrame(fit);
+  } else {
+    pause();
+    drawStrip();
+  }
+  setTab(mode === "edit" ? tab : "notes", false);
+  if (drawn) draw();
+}
+
+function setTab(next, kept = true) {
+  if (next === "music" && isPoster()) next = "design";
+  if (kept) tab = next;
+  $("design").hidden = next !== "design";
+  $("music").hidden = next !== "music";
+  $("notes").hidden = $("composer").hidden = next !== "notes";
+  drawPanelHead(next);
+  if (next === "design") drawDesign();
+  if (next === "music") drawMusic();
+}
+document.addEventListener("tab", (event) => {
+  setPane("panel", true);
+  setTab(event.detail);
+});
+
+function askClaude() {
+  setPane("panel", true);
+  setTab("notes");
+  drawComposer();
+  $("write").focus();
+}
+
+const MODES = {
+  edit: { label: "Edit", icon: "pen", about: "Change the film, by hand or with Claude" },
+  review: { label: "Review", icon: "eye", about: "Watch a rendered version and leave notes on it" },
+};
+const TABS = {
+  design: { label: "Design", icon: "layers" },
+  music: { label: "Music", icon: "music" },
+  notes: { label: "Claude", icon: "chat" },
+};
+function drawPanelHead(shown = mode === "edit" ? tab : "notes") {
+  const waiting = state?.notes.filter((note) => note.status === "fixed" || (note.by === "agent" && note.status === "open")).length ?? 0;
+  const both = Boolean(desk.film && state?.versions.length);
+  const now = MODES[mode];
+  $("panel-head").replaceChildren(el("button", { type: "button", class: "mode", "aria-haspopup": "menu", "aria-label": `Mode: ${now.label}`, disabled: !both, onclick: (event) => openMenu(event.currentTarget, Object.entries(MODES).map(([name, each]) => ({ ...each, on: name === mode, pick: () => setMode(name) }))) }, icon(now.icon), el("span", {}, now.label), both ? icon("down", 14) : null), el("span", { class: `presence ${listening ? "on" : ""}` }, listening ? "Claude is here" : ""));
+  const names = mode !== "edit" ? [] : isPoster() ? ["design", "notes"] : ["design", "music", "notes"];
+  $("tabs").hidden = !names.length;
+  $("tabs").replaceChildren(...names.map((name) => el("button", { type: "button", "aria-label": TABS[name].label, "aria-pressed": name === shown, onclick: () => setTab(name) }, icon(TABS[name].icon), name === shown ? el("span", {}, TABS[name].label) : null, name === "notes" && waiting ? el("i", { class: "num" }, String(waiting)) : null)));
+}
+
+const stale = () => {
+  const newest = state?.versions.at(-1);
+  return Boolean(desk.film && !isPoster() && (!newest || newest.draft || newest.revision !== desk.revision));
+};
+async function startRender() {
+  try {
+    while (pending()) await new Promise((resolve) => setTimeout(resolve, 60));
+    await post(`api/v/${slug}/render`, {});
+    rendering = 0;
+    drawTop();
+  } catch (reason) {
+    exporting = false;
+    toast(reason.message);
+  }
+}
+async function exportNow() {
+  if (stale()) {
+    exporting = true;
+    return startRender();
+  }
+  exporting = false;
+  try {
+    while (pending()) await new Promise((resolve) => setTimeout(resolve, 60));
+    toast("Exporting…");
+    const made = await post(`api/v/${slug}/export`, { v: mode === "review" && current ? current.v : null });
+    $("toast").hidden = true;
+    showExport(made);
+  } catch (reason) {
+    toast(reason.message);
   }
 }
 
@@ -426,19 +545,36 @@ function drawTop() {
   const dark = document.documentElement.dataset.theme === "dark";
   const versions = state?.versions ?? [];
   const approved = current && state.approved === current.v;
-  $("top").replaceChildren(
-    word(state?.title ?? "Videos", videoMenu, { menu: true }),
-    current ? word(`Version ${current.v}`, (event) => openMenu(event.currentTarget, versions.toReversed().map((each) => ({ label: `Version ${each.v}: ${each.summary}`, on: each.v === current.v, pick: () => { showVersion(each.v); draw(); } }))), { menu: true, kind: "quiet" }) : "",
-    el("div", { class: "space" }),
-    rendering !== null ? el("span", { class: "word quiet" }, `Rendering, ${rendering}%`) : "",
-    current ? word(approved ? "Approved" : "Approve", () => act({ kind: "approve", v: approved ? null : current.v }), { icon: approved ? "check" : undefined }) : "",
+  const rail = stored("rail", true);
+  const panel = stored("panel", true);
+  const review = mode === "review";
+  $("left-tools").className = `corner ${rail ? "" : "matte"}`;
+  $("right-tools").className = `corner ${panel ? "" : "matte"}`;
+  $("left-tools").replaceChildren(
+    iconButton("left", rail ? "Hide the list" : "Show the list", () => setPane("rail", !rail), { "aria-expanded": rail }),
+    iconButton("plus", "New", () => desk.choices && newVideo(go)));
+  if (review) {
+    $("tools").replaceChildren(current ? el("div", { class: "pill matte" },
+      word(`Version ${current.v}`, (event) => openMenu(event.currentTarget, versions.toReversed().map((each) => ({ label: `Version ${each.v}: ${each.summary}`, on: each.v === current.v, pick: () => { showVersion(each.v); draw(); } }))), { menu: true }),
+      el("i", { class: "divider" }),
+      word(approved ? "Approved" : "Approve", () => act({ kind: "approve", v: approved ? null : current.v }), { icon: approved ? "check" : undefined })) : "", el("div", { id: "progress" }));
+  } else if ($("tools").dataset.kind !== `${desk.film?.kind}`) {
+    drawTools(askClaude);
+  }
+  $("tools").dataset.kind = review ? "review" : `${desk.film?.kind}`;
+  $("progress")?.replaceChildren(rendering !== null ? el("span", { class: "chip matte rendering", style: `--done:${rendering}%` }, `Rendering ${rendering}%`) : "");
+  $("right-tools").replaceChildren(
+    desk.film && !isPoster() ? iconButton("film", "Render a version", startRender, { disabled: !stale() || rendering !== null }) : "",
+    iconButton("download", "Export", exportNow, { disabled: rendering !== null || !(desk.film || current) }),
     iconButton(dark ? "sun" : "moon", dark ? "Light theme" : "Dark theme", () => {
       if (dark) delete document.documentElement.dataset.theme;
       else document.documentElement.dataset.theme = "dark";
       try { localStorage.setItem("narro.theme", dark ? "light" : "dark"); } catch { /* not kept */ }
       drawTop();
+      drawTracks();
     }),
-  );
+    el("i", { class: "divider" }),
+    iconButton("right", panel ? "Hide the panel" : "Show the panel", () => setPane("panel", !panel), { "aria-expanded": panel }));
 }
 
 function drawTransport() {
@@ -462,7 +598,7 @@ function drawTransport() {
 }
 
 function drawTime() {
-  if (!current) return;
+  if (!current || mode !== "review") return;
   const frame = frameNow();
   $("time")?.replaceChildren(el("b", {}, clock(frame, current.fps)), ` / ${clock(current.frames, current.fps)}`);
   $("playhead").style.left = `${(frame / Math.max(1, current.frames - 1)) * 100}%`;
@@ -484,9 +620,9 @@ function drawTime() {
 function drawTimeline() {
   if (!current) return;
   $("scenes").replaceChildren(...current.scenes.map((scene) => el("div", { class: "scene", style: `left:${(scene.start / current.duration) * 100}%;width:${(scene.duration / current.duration) * 100}%` }, scene.name)));
-  const marks = state.notes.filter((note) => note.frame !== null && (note.v === current.v || note.status !== "done"));
+  const marks = state.notes.filter((note) => note.frame !== null && (note.v === current.v || (note.v && note.status !== "done")));
   $("marks").replaceChildren(...marks.map((note) => {
-    const from = state.versions.find((version) => version.v === note.v);
+    const from = versionOf(note.v);
     const left = Math.min(1, note.frame / from.fps / current.duration);
     const width = note.end ? Math.min(1 - left, (note.end - note.frame) / from.fps / current.duration) : 0;
     return el("button", { type: "button", class: `mark ${note.status} ${note.id === selected ? "on" : ""}`, style: `left:${left * 100}%;width:calc(${width * 100}% + 24px)`, "aria-label": `Note: ${note.text}`, onpointerdown: (event) => event.stopPropagation(), onclick: () => open(note) });
@@ -494,15 +630,15 @@ function drawTimeline() {
 }
 
 function card(note) {
-  const version = state.versions.find((each) => each.v === note.v);
+  const version = versionOf(note.v);
   const where = note.frame === null ? "Whole video" : clock(note.frame, version.fps) + (note.end ? ` – ${clock(note.end, version.fps)}` : "");
-  const status = note.status === "fixed" ? `Fixed in version ${note.fixed_in}` : note.status === "done" ? "Done" : note.sent ? "" : "Not sent";
+  const status = note.status === "fixed" ? (note.fixed_in && note.v ? `Fixed in version ${note.fixed_in}` : "Fixed") : note.status === "done" ? "Done" : note.sent ? "" : "Not sent";
   const stop = (action) => (event) => { event.stopPropagation(); action(); };
   const on = note.id === selected;
   const before = current?.v === note.v;
   const acts = [];
   if (on && replying !== note.id) {
-    if (note.status === "fixed" && note.frame !== null) {
+    if (note.status === "fixed" && note.frame !== null && note.v) {
       acts.push(word(before ? "See the fix" : "See before", stop(() => {
         const target = before ? state.versions.find((each) => each.v === note.fixed_in) : version;
         showVersion(target.v, Math.round((note.frame / version.fps) * target.fps));
@@ -544,10 +680,10 @@ function drawNotes() {
   const top = list.scrollTop;
   const typing = document.activeElement?.id === "reply" ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   const rank = { open: 0, fixed: 0, done: 1 };
-  const time = (note) => (note.frame === null ? -1 : note.frame / state.versions.find((each) => each.v === note.v).fps);
+  const time = (note) => (note.frame === null ? -1 : note.frame / versionOf(note.v).fps);
   const notes = [...(state?.notes ?? [])].sort((a, b) => rank[a.status] - rank[b.status] || time(a) - time(b));
   list.replaceChildren(
-    current ? el("div", { class: "version" }, el("b", {}, `Version ${current.v}. `), current.summary) : el("div", { class: "empty" }, state ? "Claude has not rendered this video yet." : "Choose a video."),
+    editing() ? (notes.length ? "" : el("div", { class: "empty" }, "Ask Claude for anything here: a note keeps the moment and the layer you are on.")) : current ? el("div", { class: "version" }, el("b", {}, `Version ${current.v}. `), current.summary) : el("div", { class: "empty" }, state ? "Not rendered yet." : "Press New to start a video or a poster."),
     ...notes.map(card),
   );
   list.scrollTop = top;
@@ -559,7 +695,7 @@ function drawNotes() {
 
 function drawComposer() {
   const holder = $("composer");
-  if (!current) return holder.replaceChildren();
+  if (!current && !editing()) return holder.replaceChildren();
   let area = $("write");
   if (!area) {
     area = el("textarea", { id: "write", placeholder: "What should change?", "aria-label": "What should change?", onfocus: begin, oninput: (event) => { draft.text = event.target.value; }, onkeydown: (event) => {
@@ -569,11 +705,12 @@ function drawComposer() {
     holder.replaceChildren(el("div", { class: "box" }, area, el("div", { class: "row", id: "where" })), el("div", { id: "sender" }));
   }
   if (area.value !== draft.text) area.value = draft.text;
-  const fps = state.versions.find((each) => each.v === draft.v)?.fps ?? current.fps;
+  const { fps } = versionOf(draft.v ?? (editing() ? 0 : current.v));
   const pinned = draft.frame !== null && !draft.whole;
   const where = draft.whole ? "Whole video" : pinned ? clock(draft.frame, fps) + (draft.end ? ` – ${clock(draft.end, fps)}` : "") : null;
   $("where").replaceChildren(
-    where ? el("span", { class: "chip" }, where) : "",
+    where ? el("span", { class: "chip" }, isPoster() && !draft.whole ? `Page ${Math.floor(desk.now) + 1}` : where) : "",
+    draft.layer ? el("span", { class: "chip" }, draft.layer) : "",
     pinned ? iconButton("x", "Unpin from this moment", clearDraft) : "",
     pinned ? word("Until here", () => markRange("end"), { kind: "quiet" }) : draft.whole ? "" : word("Whole video", () => { draft.whole = true; drawComposer(); area.focus(); }, { kind: "quiet" }),
     draft.whole ? iconButton("x", "Pin to a moment instead", clearDraft) : "",
@@ -595,6 +732,8 @@ function draw() {
   drawComposer();
   drawTime();
   document.title = state?.title ?? "narro";
+  drawRail();
+  drawPanelHead();
 }
 
 /* Scrubbing: one seek at a time, always to the newest place asked for. */
@@ -654,7 +793,9 @@ addEventListener("keydown", (event) => {
     $("menu").hidden = true;
     if (tool) choose(tool);
   }
-  if (event.target.closest?.("textarea") || event.metaKey || event.ctrlKey || event.altKey || !current) return;
+  if ($("dialog").open || event.target.closest?.("textarea, input")) return;
+  if (editing()) return editKeys(event);
+  if (event.metaKey || event.ctrlKey || event.altKey || !current) return;
   if (event.key === " " && event.target.closest?.("button")) return;
   const second = Math.round(current.fps);
   const keys = {
@@ -673,25 +814,90 @@ addEventListener("keydown", (event) => {
   key();
 });
 
+function editKeys(event) {
+  const pressed = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (pressed === " " && event.target.closest?.("button")) event.target.blur();
+  const [one] = desk.picked;
+  const layer = desk.film.layers.find((each) => each.id === one);
+  const second = desk.film.fps;
+  const step = (frames) => {
+    pause();
+    seek(isPoster() ? desk.now + Math.sign(frames) : desk.now + frames / desk.film.fps);
+  };
+  const push = event.shiftKey ? 10 : 1;
+  const command = event.metaKey || event.ctrlKey;
+  const keys = command ? {
+    z: () => (event.shiftKey ? redo() : undo()),
+    d: duplicate,
+    c: copy,
+    x: () => { copy(); removePicked(); },
+    a: () => pick(desk.film.layers.filter((each) => !each.locked && !each.hidden && (!isPoster() || each.start === Math.floor(desk.now))).map((each) => each.id)),
+  } : {
+    " ": play,
+    ArrowLeft: () => (one ? nudge(-push, 0) : step(event.shiftKey ? -second : -1)),
+    ArrowRight: () => (one ? nudge(push, 0) : step(event.shiftKey ? second : 1)),
+    ArrowUp: () => one && nudge(0, -push),
+    ArrowDown: () => one && nudge(0, push),
+    ",": () => step(-1),
+    ".": () => step(1),
+    Home: () => seek(0),
+    End: () => seek(desk.film.duration),
+    Backspace: () => removeKey() || removePicked(),
+    Delete: () => removeKey() || removePicked(),
+    Escape: () => { dropKeyChoice(); pick([]); },
+    Enter: () => layer?.type === "text" && type(one),
+    t: addText,
+    s: () => !isPoster() && split(),
+    k: () => layer && layer.type !== "audio" && !isPoster() && addKeys(layer, keyedOr(layer)),
+    l: () => { desk.looping = !desk.looping; drawDockTop(); },
+    "[": () => !isPoster() && trimTo("start"),
+    "]": () => !isPoster() && trimTo("end"),
+  };
+  if (!keys[pressed] || (command && pressed === "c" && getSelection().toString())) return;
+  event.preventDefault();
+  keys[pressed]();
+}
+addEventListener("paste", (event) => {
+  if (!editing() || event.target.closest?.("textarea, input") || $("dialog").open) return;
+  const files = [...event.clipboardData.files];
+  if (files.length) addFiles(files);
+  else paste();
+});
+
 function listen() {
   live = new EventSource(api("events"));
   live.onopen = () => {
     if (slug) flush();
+    loadVideos();
   };
   live.onmessage = (message) => {
     const event = JSON.parse(message.data);
-    if (event.type === "presence") listening = event.listening;
+    if (event.type === "presence") {
+      listening = event.listening;
+      drawPanelHead($("design").hidden ? ($("music").hidden ? "notes" : "music") : "design");
+    }
+    if (event.type === "videos" || event.type === "changed") loadVideos();
     if (event.slug !== slug) return;
-    if (event.type === "changed" && !read(outboxKey(), []).length) load();
+    if (event.type === "film" && !pending()) load();
     if (event.type === "render") {
       rendering = event.percent;
       drawTop();
+    }
+    if (event.type === "changed" && !read(outboxKey(), []).length) {
+      load().then(() => {
+        if (event.failure) {
+          exporting = false;
+          toast(event.failure);
+        } else if (event.rendered && exporting) {
+          exportNow();
+        }
+      });
     }
   };
 }
 
 function go(next) {
-  history.pushState(null, "", api(`v/${next}`));
+  history.pushState(null, "", api(next ? `v/${next}` : ""));
   enter();
 }
 
@@ -704,9 +910,11 @@ async function enter() {
   draft = emptyDraft();
   tool = null;
   replyText = "";
+  pause();
+  enterFilm(slug);
   if (!slug) {
-    const videos = await fetch(api("api/videos")).then((answer) => answer.json()).catch(() => []);
-    const first = videos.find((each) => each.ready) ?? videos[0];
+    await loadVideos();
+    const [first] = videos;
     if (first) {
       history.replaceState(null, "", api(`v/${first.slug}`));
       return enter();
@@ -719,5 +927,25 @@ async function enter() {
   }
 }
 addEventListener("popstate", enter);
+let railTimer;
+const railSoon = () => {
+  clearTimeout(railTimer);
+  railTimer = setTimeout(drawRail, 400);
+};
+onChange((what) => {
+  if (what === "film" || what === "music") {
+    drawTop();
+    railSoon();
+  }
+  if (what === "picked" && editing()) {
+    if (draft.v === 0 && !draft.text) draft.layer = desk.picked[0] ?? null;
+    if (tab === "music" && desk.picked.length) setTab("design");
+  }
+});
+for (const name of ["rail", "panel"]) document.body.classList.toggle(`no-${name}`, !stored(name, true));
+if (window.__TAURI_INTERNALS__) document.documentElement.dataset.app = "mac";
+document.body.dataset.guides = "off";
+document.body.dataset.mode = mode;
+desk.choices = await fetch(api("api/choices")).then((answer) => answer.json());
 listen();
 enter();

@@ -1,0 +1,131 @@
+/* Small pieces every part of the page is made of. */
+const ICONS = {
+  play: '<path d="M6 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L7.5 3.64A1 1 0 0 0 6 4.5z"/>',
+  pause: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
+  back: '<path d="M18 5 8 12l10 7z"/><path d="M5 5v14"/>',
+  next: '<path d="m6 5 10 7-10 7z"/><path d="M19 5v14"/>',
+  pen: '<path d="M13 21h8"/><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>',
+  box: '<rect width="18" height="18" x="3" y="3" rx="2"/>',
+  arrow: '<path d="M13 5h6v6"/><path d="M19 5 5 19"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  sound: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/>',
+  mute: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 5 6M21 9l-5 6"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  loop: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  swap: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
+  select: '<path d="M4 4l6.5 16 2.3-7.2L20 10.5z"/>',
+  text: '<path d="M4 7V5h16v2"/><path d="M12 5v14"/><path d="M9 19h6"/>',
+  circle: '<circle cx="12" cy="12" r="9"/>',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+  film: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 12h18M3 16h4M17 8h4M17 16h4"/>',
+  wave: '<path d="M2 12h2M6 8v8M10 4v16M14 8v8M18 6v12M22 12h0"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  captions: '<rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/>',
+  code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  closed: '<path d="M10.7 5.1A10.7 10.7 0 0 1 12 5c6.500 0 10 7 10 7a17.600 17.600 0 0 1-2.200 3.200M6.600 6.600A17.400 17.400 0 0 0 2 12s3.500 7 10 7a10 10 0 0 0 5.400-1.600M2 2l20 20"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  unlock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.900-1"/>',
+  key: '<path d="M12 3l9 9-9 9-9-9z"/>',
+  split: '<path d="M12 3v18"/><path d="M8 8H4v8h4M16 8h4v8h-4"/>',
+  copy: '<rect width="13" height="13" x="8" y="8" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>',
+  trash: '<path d="M3 6h18M19 6v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/>',
+  redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.500a5.500 5.500 0 0 0 0 11H13"/>',
+  left: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+  right: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  minus: '<path d="M5 12h14"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  download: '<path d="M12 15V3M7 10l5 5 5-5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
+  frame: '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/>',
+  record: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+  poster: '<rect width="14" height="18" x="5" y="3" rx="2"/><path d="M9 8h6M9 12h3"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  magnet: '<path d="M6 3v8a6 6 0 0 0 12 0V3h-4v8a2 2 0 0 1-4 0V3zM6 7h4M14 7h4"/>',
+};
+
+export const $ = (id) => document.getElementById(id);
+const base = new URL(document.baseURI);
+export const api = (path) => new URL(path, base).href;
+export const within = (value, low, high) => Math.min(high, Math.max(low, value));
+
+export async function post(path, body) {
+  const answer = await fetch(api(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const said = await answer.json().catch(() => ({ error: `The server answered ${answer.status}.` }));
+  if (!answer.ok) throw new Error(said.error);
+  return said;
+}
+
+export function read(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function keep(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* a private window keeps nothing */
+  }
+}
+
+export function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (value === undefined || value === null || (value === false && !name.startsWith("aria-"))) continue;
+    if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else if (name === "class") node.className = value;
+    else node.setAttribute(name, value === true && !name.startsWith("aria-") ? "" : value);
+  }
+  node.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
+  return node;
+}
+
+export function icon(name, size = 16) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [key, value] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(key, value);
+  svg.innerHTML = ICONS[name];
+  return svg;
+}
+
+export const iconButton = (name, label, onclick, extra = {}) => el("button", { type: "button", class: "icon", "aria-label": label, "data-tip": label, onclick, ...extra }, icon(name));
+export const word = (label, onclick, extra = {}) => el("button", { type: "button", class: `word ${extra.kind ?? ""}`, onclick, disabled: extra.disabled, "aria-haspopup": extra.menu ? "menu" : undefined }, extra.icon ? icon(extra.icon, 14) : null, el("span", {}, label), extra.menu ? icon("down", 14) : null);
+export const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+let toastTimer;
+/* A line at the foot of the page; `then` gives it a button. */
+export function toast(text, then) {
+  $("toast").replaceChildren(el("span", {}, text), then ? word(then.label, () => { $("toast").hidden = true; then.pick(); }, { kind: "solid" }) : "");
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), then ? 9000 : 5000);
+}
+
+export function openMenu(anchor, rows) {
+  const menu = $("menu");
+  menu.replaceChildren(...rows.map((row) => el("button", { type: "button", role: "menuitem", onclick: () => { menu.hidden = true; row.pick(); } }, row.icon ? icon(row.icon, 15) : null, el("span", {}, row.label, row.about ? el("small", {}, row.about) : null), row.on ? icon("check", 14) : null)));
+  menu.hidden = false;
+  const box = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - menu.offsetWidth - 8))}px`;
+  const below = box.bottom + 6;
+  menu.style.top = `${below + menu.offsetHeight > innerHeight - 8 ? Math.max(8, box.top - 6 - menu.offsetHeight) : below}px`;
+  menu.querySelector("button")?.focus();
+}
+addEventListener("pointerdown", (event) => {
+  document.documentElement.dataset.input = "pointer";
+  if (!$("menu").contains(event.target)) $("menu").hidden = true;
+}, true);
+
+export const clock = (frame, fps) => {
+  const seconds = frame / fps;
+  return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, "0")}`;
+};

@@ -1,6 +1,8 @@
-"""narro: write a video as a script, render it, and work through the person's notes on it."""
+"""narro: make a video as a film of layers with the person, render it, and work through their notes on it."""
 import argparse
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -9,19 +11,21 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import render as engine
-from . import server as reviewer
 from .config import ConfigError, load
 from .store import Refused, Studio, new_id, now
 
 START_SECONDS = 10
 
 
+def kept_server(settings: dict) -> dict:
+    path = Path(settings["studio"]) / ".server.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
 def address(settings: dict):
-    path = reviewer.server_file(settings["studio"])
-    if not path.exists():
+    kept = kept_server(settings)
+    if not kept:
         return None
-    kept = json.loads(path.read_text())
     return f"http://127.0.0.1:{kept['port']}/{kept['secret']}/"
 
 
@@ -60,9 +64,19 @@ def changed(settings: dict, slug: str) -> None:
 
 
 def start(settings: dict) -> str:
+    from .server import build_mark
     url = running(settings)
     if url:
-        return url
+        kept = kept_server(settings)
+        if kept.get("build") == build_mark():
+            return url
+        # The server that answered to its own secret is from before an update; the page reconnects to the new one by itself.
+        os.kill(kept["pid"], signal.SIGTERM)
+        deadline = time.monotonic() + START_SECONDS
+        while running(settings):
+            if time.monotonic() > deadline:
+                raise Refused(f"The old server, process {kept['pid']}, did not stop.")
+            time.sleep(0.05)
     log = open(Path(settings["studio"]) / ".server.log", "a")
     process = subprocess.Popen([sys.executable, "-m", "narro.cli", "serve"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     deadline = time.monotonic() + START_SECONDS
@@ -79,6 +93,7 @@ def clock(seconds: float) -> str:
 
 
 def print_notes(settings: dict, studio: Studio, slug: str, everything: bool) -> None:
+    from . import render as engine
     with studio.talk(slug) as talk:
         talk["read"] = now()
     if talk["approved"]:
@@ -89,7 +104,9 @@ def print_notes(settings: dict, studio: Studio, slug: str, everything: bool) -> 
             continue
         shown += 1
         version = studio.version(slug, note["v"])
-        print(f"\n[{note['id'][:8]}] {note['status']}, by {note['by']}, on version {note['v']}")
+        print(f"\n[{note['id'][:8]}] {note['status']}, by {note['by']}, on {'version ' + str(note['v']) if note['v'] else 'the film in the editor'}")
+        if note.get("layer"):
+            print(f"  layer: {note['layer']}")
         if note["frame"] is None:
             print("  about the whole video")
         else:
@@ -101,7 +118,12 @@ def print_notes(settings: dict, studio: Studio, slug: str, everything: bool) -> 
                     print(f"  scene: {scene['name']}")
             folder = studio.version_folder(slug, note["v"])
             picture = studio.folder(slug) / "stills" / f"note-{note['id'][:8]}.png"
-            if not picture.exists():
+            if not note["v"]:
+                with tempfile.TemporaryDirectory(dir=studio.root) as temporary:
+                    [seen] = engine.glimpse(settings, studio, slug, [round(min(seconds, (version["frames"] - 1) / version["fps"]), 3)], Path(temporary))
+                    picture.parent.mkdir(exist_ok=True)
+                    seen.replace(picture)
+            elif not picture.exists():
                 engine.still(settings, folder / "video.mp4", version, note["frame"], picture, note["drawing"])
             print(f"  frame{' with their drawing' if note['drawing'] else ''}: {picture}")
         print(f"  {note['text']}")
@@ -131,6 +153,7 @@ def wait(settings: dict, studio: Studio, slug) -> None:
 
 
 def doctor(settings: dict) -> None:
+    from . import render as engine
     checks = {
         "engine": Path(engine.engine_command(settings)),
         "node": Path(settings["node_bin"]) / "node",
@@ -151,9 +174,30 @@ def doctor(settings: dict) -> None:
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="narro", description=__doc__)
     verbs = top.add_subparsers(dest="verb", required=True)
-    verb = verbs.add_parser("new", help="start a video from the starter script")
+    verb = verbs.add_parser("new", help="start a video from the starter film")
     verb.add_argument("slug")
     verb.add_argument("--title", required=True)
+    verb.add_argument("--shape", default="vertical", help="vertical (RedNote, Instagram, X), portrait, feed, square or wide; for a poster also a4 and a3")
+    verb.add_argument("--poster", action="store_true", help="a poster, or several pages of one, instead of a video")
+    verbs.add_parser("check", help="read film.json and music.json and say what is wrong").add_argument("slug")
+    verb = verbs.add_parser("music", help="give the video music: a style composed to fit it, or a track of your own")
+    verb.add_argument("slug")
+    verb.add_argument("--style", help="bright, calm, lofi, drive, bold or playful")
+    verb.add_argument("--take", type=int, default=1, help="another number, another tune")
+    verb.add_argument("--file", help="a track to use instead")
+    verb.add_argument("--from", dest="begin", type=float, default=0, help="seconds into the track to start at")
+    verb.add_argument("--level", type=float, default=0, help="decibels louder or softer")
+    verb.add_argument("--write", action="store_true", help="write every section out, to change its chords, layers and melody")
+    verb.add_argument("--off", action="store_true")
+    verb = verbs.add_parser("voice", help="speak a line and put it in the film as a voice layer")
+    verb.add_argument("slug")
+    verb.add_argument("text")
+    verb.add_argument("--at", type=float, default=0)
+    verb.add_argument("--voice", default="af_heart", help="af_heart, am_michael, bf_emma, zf_xiaobei and others of Kokoro's")
+    verb = verbs.add_parser("export", help="the files to upload, checked for each app")
+    verb.add_argument("slug")
+    verb.add_argument("--version", type=int)
+    verb.add_argument("--cover", type=float, default=0, help="the second to take the cover picture from")
     verb = verbs.add_parser("render", help="render the script as the next version")
     verb.add_argument("slug")
     verb.add_argument("--summary", required=True, help="what this version changes, shown to the person")
@@ -161,7 +205,7 @@ def parser() -> argparse.ArgumentParser:
     verb = verbs.add_parser("look", help="frames of a version in one picture, for the agent's own check")
     verb.add_argument("slug")
     verb.add_argument("--at", required=True, help="seconds, separated by commas")
-    verb.add_argument("--version", type=int)
+    verb.add_argument("--version", type=int, help="a rendered version; left out, the film as it is now, without a render")
     verb = verbs.add_parser("notes", help="the person's open notes, each with its frame as a picture")
     verb.add_argument("slug")
     verb.add_argument("--all", action="store_true")
@@ -184,11 +228,90 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
+def set_music(args, settings: dict, studio: Studio) -> None:
+    from . import film as films
+    from . import sound
+    script = studio.folder(args.slug) / "script"
+    film = studio.film(args.slug)
+    if args.off:
+        score = None
+    elif args.file:
+        source = Path(args.file)
+        (script / "music").mkdir(exist_ok=True)
+        target = script / "music" / source.name
+        if source.resolve() != target.resolve():
+            target.write_bytes(source.read_bytes())
+        score = {
+            "file": f"music/{source.name}",
+            "start": args.begin,
+            "level": args.level,
+        }
+    else:
+        score = {
+            "style": args.style or "bright",
+            "seed": args.take,
+            "level": args.level,
+        }
+    before = sound.read_score(script)
+    if score and before and before.get("hits"):
+        score["hits"] = before["hits"]
+    if score and args.write and "style" in score:
+        newest = film or studio.version(args.slug)
+        score = sound.resolve(score, newest["duration"], films.scenes_of(film) if film else newest["scenes"])
+    studio.set_music(args.slug, score)
+    changed(settings, args.slug)
+    print("No music." if score is None else script / "music.json")
+
+
 def run(args, settings: dict) -> None:
+    from . import render as engine
     studio = Studio(settings["studio"])
     if args.verb == "new":
-        folder = studio.create(args.slug, args.title)
-        print(engine.new_script(settings, folder, args.title))
+        print(studio.start(args.slug, args.title, args.shape, "poster" if args.poster else "video"))
+    elif args.verb == "check":
+        from . import film as films
+        from . import sound
+        film = studio.film(args.slug)
+        if film is None:
+            raise Refused(f"{args.slug} is a page of its own; `narro render` checks it.")
+        engine.used_media(film, studio.folder(args.slug) / "script")
+        score = sound.resolve(sound.read_score(studio.folder(args.slug) / "script"), film["duration"], films.scenes_of(film))
+        for scene in films.scenes_of(film):
+            print(f"{scene['start']:6.2f} s  {scene['name']}, {scene['duration']:g} s")
+        for layer in film["layers"]:
+            print(f"  {layer['start']:6.2f} to {layer['end']:.2f}  {layer['type']:8} {layer['id']}{'  hidden' if layer.get('hidden') else ''}{'  past the end' if layer['start'] >= film['duration'] else ''}")
+        if score and "bpm" in score:
+            print(f"music: {score['style']}, {score['bpm']:g} bpm, {score['key']}, a beat every {60 / score['bpm']:.3f} s")
+    elif args.verb == "music":
+        set_music(args, settings, studio)
+    elif args.verb == "voice":
+        media = studio.folder(args.slug) / "script" / "media"
+        media.mkdir(exist_ok=True)
+        name = f"voice-{new_id()[:6]}"
+        engine.speak(settings, args.text, args.voice, media / f"{name}.wav")
+        length = engine.media_facts(settings, media / f"{name}.wav")["duration"]
+        layer = {
+            "id": name,
+            "name": args.text[:40],
+            "type": "audio",
+            "start": args.at,
+            "end": round(args.at + length, 3),
+            "src": f"media/{name}.wav",
+            "voice": True,
+        }
+        edit = {
+            "do": "add",
+            "layer": layer,
+            "at": len(studio.film(args.slug)["layers"]),
+        }
+        studio.edit(args.slug, [edit])
+        print(f"{name}: {args.at:g} to {layer['end']:g} s")
+    elif args.verb == "export":
+        made = engine.export(settings, studio, args.slug, args.version, args.cover)
+        for check in made["checks"]:
+            print(f"{check['place']}: {check['says']}")
+        for path in made["files"]:
+            print(path)
     elif args.verb == "render":
         def progress(percent):
             tell(settings, {
@@ -201,18 +324,23 @@ def run(args, settings: dict) -> None:
         finally:
             progress(None)
         changed(settings, args.slug)
+        if version["reused"]:
+            print(f"Only the sound changed, so the picture is version {version['reused']}'s.")
         print(f"Version {version['v']}: {version['duration']:.2f} s, {version['frames']} frames at {version['fps']:g} fps, {version['width']}x{version['height']}")
         print(studio.version_folder(args.slug, version["v"]) / "video.mp4")
     elif args.verb == "look":
-        version = studio.version(args.slug, args.version)
-        video = studio.version_folder(args.slug, version["v"]) / "video.mp4"
-        target = studio.folder(args.slug) / "stills" / f"look-v{version['v']:03d}.png"
-        with tempfile.TemporaryDirectory() as temporary:
+        moments = [float(moment) for moment in args.at.split(",")]
+        target = studio.folder(args.slug) / "stills" / f"look-{'v' + format(args.version, '03d') if args.version else 'now'}.png"
+        with tempfile.TemporaryDirectory(dir=studio.root) as temporary:
             pictures = []
-            for index, moment in enumerate(args.at.split(",")):
-                seconds = float(moment)
-                path = engine.still(settings, video, version, round(seconds * version["fps"]), Path(temporary) / f"{index}.png")
-                pictures.append((seconds, path))
+            if args.version:
+                version = studio.version(args.slug, args.version)
+                video = studio.version_folder(args.slug, version["v"]) / "video.mp4"
+                for index, seconds in enumerate(moments):
+                    path = engine.still(settings, video, version, round(seconds * version["fps"]), Path(temporary) / f"{index}.png")
+                    pictures.append((seconds, path))
+            else:
+                pictures = list(zip(moments, engine.glimpse(settings, studio, args.slug, moments, Path(temporary))))
             target.parent.mkdir(exist_ok=True)
             print(engine.sheet(pictures, target))
     elif args.verb == "notes":
@@ -226,14 +354,14 @@ def run(args, settings: dict) -> None:
                 "text": args.text,
             })
             if args.fixed:
-                newest = studio.version(args.slug)["v"]
-                if newest <= note["v"]:
+                newest = studio.version(args.slug)["v"] if note["v"] else (studio.versions(args.slug) or [{"v": 0}])[-1]["v"]
+                if note["v"] and newest <= note["v"]:
                     raise Refused(f"The note is on version {note['v']}, the newest. Render the fix first, then mark it fixed.")
                 note["status"] = "fixed"
                 note["fixed_in"] = newest
         changed(settings, args.slug)
     elif args.verb == "ask":
-        version = studio.version(args.slug)
+        version = studio.version(args.slug, None if studio.versions(args.slug) else 0)
         with studio.talk(args.slug) as talk:
             studio.add_note(talk, args.slug, "agent", {
                 "id": new_id(),
@@ -256,7 +384,8 @@ def run(args, settings: dict) -> None:
         else:
             sys.exit(subprocess.run([*settings["open_command"], url]).returncode)
     elif args.verb == "serve":
-        reviewer.serve(settings)
+        from .server import serve
+        serve(settings)
     elif args.verb == "doctor":
         doctor(settings)
 
