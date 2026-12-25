@@ -1,4 +1,4 @@
-"""rushes: write a video as a script, render it, and work through the person's notes on it."""
+"""narro: write a video as a script, render it, and work through the person's notes on it."""
 import argparse
 import json
 import subprocess
@@ -64,7 +64,7 @@ def start(settings: dict) -> str:
     if url:
         return url
     log = open(Path(settings["studio"]) / ".server.log", "a")
-    process = subprocess.Popen([sys.executable, "-m", "rushes.cli", "serve"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    process = subprocess.Popen([sys.executable, "-m", "narro.cli", "serve"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     deadline = time.monotonic() + START_SECONDS
     while time.monotonic() < deadline and process.poll() is None:
         url = running(settings)
@@ -118,16 +118,16 @@ def wait(settings: dict, studio: Studio, slug) -> None:
     with request(url + "wait", timeout=None) as stream:
         for name in names:
             if studio.unread(name):
-                print(f"{name}: the person sent notes. Read them with: rushes notes {name}")
+                print(f"{name}: the person sent notes. Read them with: narro notes {name}")
                 return
         for line in stream:
             if not line.startswith(b"data: "):
                 continue
             event = json.loads(line[6:])
             if event.get("type") == "sent" and slug in {None, event["slug"]}:
-                print(f"{event['slug']}: the person sent notes. Read them with: rushes notes {event['slug']}")
+                print(f"{event['slug']}: the person sent notes. Read them with: narro notes {event['slug']}")
                 return
-    raise Refused("The reviewer stopped while waiting. `rushes wait` starts it again.")
+    raise Refused("The reviewer stopped while waiting. `narro wait` starts it again.")
 
 
 def doctor(settings: dict) -> None:
@@ -149,7 +149,7 @@ def doctor(settings: dict) -> None:
 
 
 def parser() -> argparse.ArgumentParser:
-    top = argparse.ArgumentParser(prog="rushes", description=__doc__)
+    top = argparse.ArgumentParser(prog="narro", description=__doc__)
     verbs = top.add_subparsers(dest="verb", required=True)
     verb = verbs.add_parser("new", help="start a video from the starter script")
     verb.add_argument("slug")

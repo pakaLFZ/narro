@@ -1,4 +1,4 @@
-"""Where things are on this machine. Read from $RUSHES_CONFIG, then ./rushes.json, then ~/.config/rushes/config.json; the package itself names no path."""
+"""Where things are on this machine. Read from $NARRO_CONFIG, then ./narro.json, then ~/.config/narro/config.json; the package itself names no path."""
 import json
 import os
 from pathlib import Path
@@ -16,13 +16,13 @@ class ConfigError(Exception):
 
 
 def config_path() -> Path:
-    named = os.environ.get("RUSHES_CONFIG")
+    named = os.environ.get("NARRO_CONFIG")
     if named:
         return Path(named)
-    here = Path("rushes.json")
+    here = Path("narro.json")
     if here.exists():
         return here
-    return Path.home() / ".config" / "rushes" / "config.json"
+    return Path.home() / ".config" / "narro" / "config.json"
 
 
 def load() -> dict:

@@ -3,17 +3,17 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "rushes"
+name = "narro"
 version = "0.1.0"
 description = "Videos written as scripts by an agent, reviewed frame by frame by a person."
 requires-python = ">=3.10"
 dependencies = ["pillow"]
 
 [project.scripts]
-rushes = "rushes.cli:main"
+narro = "narro.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-rushes = ["web/*", "template/*"]
+narro = ["web/*", "template/*"]

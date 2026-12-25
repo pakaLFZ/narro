@@ -104,7 +104,7 @@ function toast(text) {
 }
 
 /* Actions are kept in the browser and shown at once; they travel to the server in order, behind the screen. */
-const outboxKey = () => `rushes.outbox.${slug}`;
+const outboxKey = () => `narro.outbox.${slug}`;
 let sending = false;
 
 function applyTo(view, op) {
@@ -435,7 +435,7 @@ function drawTop() {
     iconButton(dark ? "sun" : "moon", dark ? "Light theme" : "Dark theme", () => {
       if (dark) delete document.documentElement.dataset.theme;
       else document.documentElement.dataset.theme = "dark";
-      try { localStorage.setItem("rushes.theme", dark ? "light" : "dark"); } catch { /* not kept */ }
+      try { localStorage.setItem("narro.theme", dark ? "light" : "dark"); } catch { /* not kept */ }
       drawTop();
     }),
   );
@@ -594,7 +594,7 @@ function draw() {
   drawNotes();
   drawComposer();
   drawTime();
-  document.title = state?.title ?? "rushes";
+  document.title = state?.title ?? "narro";
 }
 
 /* Scrubbing: one seek at a time, always to the newest place asked for. */

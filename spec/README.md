@@ -14,7 +14,7 @@ Asked for by the user, 2026-12-26: "make a module on fornax that allows u to mak
 - A note belongs to a frame, a range of frames, or the whole video, of one version. Its drawing is kept as fractions of the picture.
 - open → fixed (the agent, naming the version) → done (the person only). A reply by the person opens it again. The agent cannot fix a note in the version it was written on.
 - The agent can pin a question to a moment.
-- Notes reach the agent together, when the person presses Send. `rushes wait` blocks on the server's event stream and does not poll. The page says whether an agent is listening.
+- Notes reach the agent together, when the person presses Send. `narro wait` blocks on the server's event stream and does not poll. The page says whether an agent is listening.
 
 ## Reviewer
 

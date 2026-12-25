@@ -101,7 +101,7 @@ class Studio:
             raise Refused("A video's name is lower-case letters, digits and hyphens.")
         folder = self.root / slug
         if not (folder / "video.json").exists():
-            raise Refused(f"No video named {slug}. `rushes list` shows them; `rushes new {slug}` starts one.")
+            raise Refused(f"No video named {slug}. `narro list` shows them; `narro new {slug}` starts one.")
         return folder
 
     def create(self, slug: str, title: str) -> Path:
@@ -127,7 +127,7 @@ class Studio:
     def version(self, slug: str, number: int | None = None) -> dict:
         versions = self.versions(slug)
         if not versions:
-            raise Refused(f"{slug} has no version yet. `rushes render {slug}` makes one.")
+            raise Refused(f"{slug} has no version yet. `narro render {slug}` makes one.")
         if number is None:
             return versions[-1]
         for version in versions:
@@ -190,7 +190,7 @@ class Studio:
             if note["id"].startswith(note_id):
                 matches.append(note)
         if len(matches) != 1:
-            raise Refused(f"{len(matches)} notes start with {note_id}. `rushes notes` prints each note's id.")
+            raise Refused(f"{len(matches)} notes start with {note_id}. `narro notes` prints each note's id.")
         return matches[0]
 
     def add_note(self, talk: dict, slug: str, by: str, op: dict) -> None:

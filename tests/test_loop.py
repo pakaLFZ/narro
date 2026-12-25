@@ -14,11 +14,11 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-from rushes import render as engine
-from rushes.config import load
-from rushes.store import Studio, now, write_json
+from narro import render as engine
+from narro.config import load
+from narro.store import Studio, now, write_json
 
-SHOTS = os.environ.get("RUSHES_SHOTS")
+SHOTS = os.environ.get("NARRO_SHOTS")
 
 
 def add_version(settings, studio, slug, number, shade):
@@ -50,20 +50,20 @@ def desk(tmp_path):
     }
     config = tmp_path / "config.json"
     config.write_text(json.dumps(settings))
-    environment = os.environ | {"RUSHES_CONFIG": str(config)}
+    environment = os.environ | {"NARRO_CONFIG": str(config)}
     studio = Studio(settings["studio"])
     studio.create("clip", "A clip")
     add_version(settings, studio, "clip", 1, "white")
-    server = subprocess.Popen([sys.executable, "-m", "rushes.cli", "serve"], env=environment, stdout=subprocess.PIPE, text=True)
+    server = subprocess.Popen([sys.executable, "-m", "narro.cli", "serve"], env=environment, stdout=subprocess.PIPE, text=True)
     url = server.stdout.readline().strip()
 
-    def rushes(*words):
-        return subprocess.run([sys.executable, "-m", "rushes.cli", *words], env=environment, capture_output=True, text=True, check=True, timeout=30).stdout
+    def narro(*words):
+        return subprocess.run([sys.executable, "-m", "narro.cli", *words], env=environment, capture_output=True, text=True, check=True, timeout=30).stdout
 
     def wait():
-        return subprocess.Popen([sys.executable, "-m", "rushes.cli", "wait", "clip"], env=environment, stdout=subprocess.PIPE, text=True)
+        return subprocess.Popen([sys.executable, "-m", "narro.cli", "wait", "clip"], env=environment, stdout=subprocess.PIPE, text=True)
 
-    yield settings, studio, url, rushes, wait
+    yield settings, studio, url, narro, wait
     server.kill()
     server.wait()
 
@@ -79,7 +79,7 @@ def shot(page, name):
 
 
 def test_loop(desk):
-    settings, studio, url, rushes, wait = desk
+    settings, studio, url, narro, wait = desk
     with sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=settings["chrome"])
         page = browser.new_page(viewport={"width": 1280, "height": 800})
@@ -117,16 +117,16 @@ def test_loop(desk):
         expect(page.locator(".card .say")).to_have_text("Make <b>this</b> bigger", timeout=300)
         page.unroute("**/op")
         page.get_by_role("button", name="Send to Claude").click()
-        assert "rushes notes clip" in agent.communicate(timeout=15)[0]
+        assert "narro notes clip" in agent.communicate(timeout=15)[0]
 
-        told = rushes("notes", "clip")
+        told = narro("notes", "clip")
         assert "frame 37" in told and "scene: First" in told and "Make <b>this</b> bigger" in told
         picture = Image.open(re.search(r"drawing: (\S+)", told)[1])
         assert picture.getpixel((320, 90))[0] > 200 and picture.getpixel((320, 90))[1] < 130
         note = re.search(r"\[(\w+)\]", told)[1]
 
         add_version(settings, studio, "clip", 2, "black")
-        rushes("reply", "clip", note, "It is twice as big.", "--fixed")
+        narro("reply", "clip", note, "It is twice as big.", "--fixed")
         expect(page.locator(".card")).to_contain_text("Fixed in version 2")
         expect(page.locator("header")).to_contain_text("Version 2")
         page.locator(".card").click()
