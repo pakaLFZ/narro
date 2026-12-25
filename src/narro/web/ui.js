@@ -38,6 +38,7 @@ const ICONS = {
   redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.500a5.500 5.500 0 0 0 0 11H13"/>',
   left: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
   right: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+  bottom: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/>',
   plus: '<path d="M5 12h14M12 5v14"/>',
   minus: '<path d="M5 12h14"/>',
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
