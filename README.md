@@ -30,16 +30,23 @@ narro ask intro "Is this pause too long?" --at 3.2
 
 ## Set up on a Mac
 
+Needs Node 22.19 or newer and Python 3.10 or newer. No Homebrew and no sudo. Run in the repo's folder, with `PY` the path of that Python:
+
 ```
-brew install node ffmpeg
-python3 -m venv .venv && .venv/bin/pip install -e .
-mkdir -p ~/narro-engine && cd ~/narro-engine && npm init -y
+"$PY" -m venv .venv && .venv/bin/pip install -e . pytest playwright
+mkdir -p toolchain/engine toolchain/ffmpeg
+cd toolchain/ffmpeg
+for tool in ffmpeg ffprobe; do
+  curl -fL -o $tool.zip https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/$tool.zip
+  unzip -o $tool.zip $tool && rm $tool.zip && ./$tool -version | head -1
+done
+cd ../engine && npm init -y
 npm install --save-exact hyperframes@0.10.72 gsap @fontsource-variable/inter
-export HYPERFRAMES_NO_TELEMETRY=1
+export HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1
 npx hyperframes browser ensure && npx hyperframes browser path
 ```
 
-Then write `~/.config/narro/config.json` with full paths: `engine` is that folder, `node_bin` and `ffmpeg_bin` are Homebrew's `bin` (`brew --prefix`), `chrome` is the printed path, and `open_command` is `["open"]`. End with `narro doctor`. Not yet run on a Mac.
+Then write `~/.config/narro/config.json` with full paths: `studio`, `engine` (that folder), `node_bin` (the folder of `node`), `ffmpeg_bin` (`toolchain/ffmpeg`), `chrome` (the printed path) and `"open_command": ["open"]`. End with `.venv/bin/narro doctor`.
 
 ## Built on
 
