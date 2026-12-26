@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import film as films
-from . import library, music, render, sound, voice
+from . import comments, library, music, render, sound, voice
 from .clips import Clips
 from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
 
@@ -401,7 +401,7 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                     else:
                         voice.forget_key()
                     return self.answer_json(voice.offered(settings))
-                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|voice|rename|duplicate|discard|template|move|record)", rest)
+                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|comments|voice|rename|duplicate|discard|template|move|record)", rest)
                 if match:
                     return self.answer_json(self.work(match[1], match[2], body))
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)/op", rest)
@@ -501,6 +501,11 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 made = render.export(settings, studio, slug, body.get("v"), float(body.get("cover") or 0))
                 if settings["reveal_command"]:
                     subprocess.Popen([*settings["reveal_command"], made["video"]])
+                return made
+            if verb == "comments":
+                made = comments.export(settings, studio, slug, body.get("v"))
+                if settings["reveal_command"]:
+                    subprocess.Popen([*settings["reveal_command"], made["files"][0]])
                 return made
             if verb == "voice":
                 folder = studio.folder(slug) / "script" / "media"

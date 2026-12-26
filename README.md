@@ -67,6 +67,8 @@ To work on one part, mark it with I and O (or hold Shift and drag on the ruler) 
 
 To animate by hand, press the record button, move the playhead, then move the layer: each move becomes a keyframe. Things snap to the middle, to edges, to the free area, to cuts and to beats; hold Cmd to stop that.
 
+`narro comments NAME` writes the comments on the newest version as a table for a spreadsheet and as markers for DaVinci Resolve and Premiere Pro.
+
 ## Keys
 
 | Key | In the editor |
