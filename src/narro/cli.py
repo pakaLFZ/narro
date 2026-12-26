@@ -265,6 +265,7 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("slug")
     verb.add_argument("--summary", required=True, help="what this version changes, shown to the person")
     verb.add_argument("--draft", action="store_true", help="faster, lower quality")
+    verb.add_argument("--whole", action="store_true", help="draw every frame again, also those an earlier version has")
     verb = verbs.add_parser("look", help="frames of a version in one picture, for the agent's own check")
     verb.add_argument("slug")
     verb.add_argument("--at", required=True, help="seconds, separated by commas")
@@ -542,6 +543,7 @@ def run(args, settings: dict) -> None:
         if film and film["kind"] == "video" and args.version is None and studio.version(args.slug).get("revision") != studio.revision(args.slug):
             print(f"The film has changed since that version. `narro render {args.slug}` makes a new one to export.")
     elif args.verb == "render":
+        from . import film as films
         def progress(percent):
             tell(settings, {
                 "type": "render",
@@ -549,12 +551,17 @@ def run(args, settings: dict) -> None:
                 "percent": percent,
             })
         try:
-            version = engine.render(settings, studio, args.slug, args.summary, args.draft, progress)
+            version = engine.render(settings, studio, args.slug, args.summary, args.draft, progress, args.whole)
         finally:
             progress(None)
         changed(settings, args.slug)
         if version["reused"]:
             print(f"Only the sound changed, so the picture is version {version['reused']}'s.")
+        elif version["whole"]:
+            print(f"The whole film was drawn, because {version['whole']}.")
+        for scene, drawn in zip(version["scenes"], version["drawn"]):
+            frames = films.frame_at(version, scene["start"] + scene["duration"]) - films.frame_at(version, scene["start"])
+            print(f"{scene['name']}: {f'drew {drawn} of {frames} frames' if drawn else 'as before'}")
         print(f"Version {version['v']}: {version['duration']:.2f} s, {version['frames']} frames at {version['fps']:g} fps, {version['width']}x{version['height']}")
         print(studio.version_folder(args.slug, version["v"]) / "video.mp4")
     elif args.verb == "look":
