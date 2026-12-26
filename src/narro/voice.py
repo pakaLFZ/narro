@@ -1,5 +1,6 @@
 """Voices: Kokoro's, spoken on this machine, and the person's own from ElevenLabs, a clone of their voice among them. The key stays in the system's keychain; only the words to speak are sent, and only for an ElevenLabs voice."""
 import base64
+import importlib.util
 import json
 import os
 import re
@@ -110,7 +111,8 @@ def offered(settings: dict) -> dict:
         except Refused as reason:
             trouble = str(reason)
     local = []
-    for name, label in LOCAL.items():
+    here = LOCAL if importlib.util.find_spec("kokoro_onnx") else {}
+    for name, label in here.items():
         local.append({
             "id": name,
             "name": label,

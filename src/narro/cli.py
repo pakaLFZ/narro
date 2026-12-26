@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -166,6 +167,34 @@ def wait(settings: dict, studio: Studio, slug) -> None:
     raise Refused("The reviewer stopped while waiting. `narro wait` starts it again.")
 
 
+def set_up(settings: dict) -> None:
+    """Gets the browser that draws the frames, for the app that holds everything else. What stands at "chrome" is a line that starts it, so its place stays the same when the browser is a newer one."""
+    from . import render as engine
+    place = Path(settings["chrome"])
+    if place.is_file():
+        return
+    environ = os.environ | {
+        "PATH": f"{settings['node_bin']}:{os.environ['PATH']}",
+        "HYPERFRAMES_NO_TELEMETRY": "1",
+        "DO_NOT_TRACK": "1",
+    }
+    command = [engine.engine_command(settings), "browser"]
+    got = subprocess.run([*command, "ensure"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    told = subprocess.run([*command, "path"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    browser = Path(told.stdout.strip().split("\n")[-1])
+    if told.returncode or not browser.is_file():
+        raise Refused(f"The browser that draws the frames did not come:\n{(got.stdout + got.stderr)[-800:]}")
+    part = place.with_suffix(".part")
+    part.write_text(f"#!/bin/sh\nexec {shlex.quote(str(browser))} \"$@\"\n")
+    part.chmod(0o755)
+    part.replace(place)
+
+
+def stop(settings: dict) -> None:
+    if running(settings):
+        os.kill(kept_server(settings)["pid"], signal.SIGTERM)
+
+
 def doctor(settings: dict) -> None:
     from . import render as engine
     checks = {
@@ -319,6 +348,8 @@ def parser() -> argparse.ArgumentParser:
     verbs.add_parser("open", help="open the reviewer on the person's screen").add_argument("slug", nargs="?")
     verbs.add_parser("link", help="print the reviewer's address").add_argument("slug", nargs="?")
     verbs.add_parser("serve", help="run the reviewer in the foreground")
+    verbs.add_parser("setup", help="get the browser that draws the frames")
+    verbs.add_parser("stop", help="stop the reviewer")
     verbs.add_parser("doctor", help="check the paths in the config")
     return top
 
@@ -766,6 +797,10 @@ def run(args, settings: dict) -> None:
     elif args.verb == "serve":
         from .server import serve
         serve(settings)
+    elif args.verb == "setup":
+        set_up(settings)
+    elif args.verb == "stop":
+        stop(settings)
     elif args.verb == "doctor":
         doctor(settings)
 

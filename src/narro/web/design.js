@@ -472,7 +472,7 @@ export function drawMusic() {
   if (!desk.film || !desk.choices) return panel.replaceChildren();
   const top = panel.scrollTop;
   const { music, score } = desk;
-  const shows = [folded(), music, score?.bpm, score?.key, voices, voiceNow().id, speaking, spoken];
+  const shows = [folded(), music, score?.bpm, score?.key, voices, voiceNow()?.id, speaking, spoken];
   kept.music.draw(() => fill(panel, kept.music.keep("music", shows, musicPanel)));
   panel.scrollTop = top;
 }
@@ -521,7 +521,7 @@ async function loadVoices() {
   drawMusic();
 }
 const everyVoice = () => [...voices.mine, ...voices.eleven, ...voices.local];
-const voiceNow = () => everyVoice().find((voice) => voice.id === read("narro.voice", "af_heart")) ?? voices.mine[0] ?? voices.local[0];
+const voiceNow = () => everyVoice().find((voice) => voice.id === read("narro.voice", "af_heart")) ?? voices.mine[0] ?? voices.local[0] ?? voices.eleven[0];
 
 function chooseVoice(anchor) {
   const now = voiceNow();
@@ -550,15 +550,18 @@ function voiceSection() {
     speaking = false;
     drawMusic();
   };
+  const trouble = voices.trouble ? el("div", { class: "hint" }, voices.trouble) : null;
+  const connection = voices.connected
+    ? line("ElevenLabs", word("Clone a voice", (event) => cloneForm(event.currentTarget), { kind: "quiet" }), word("Disconnect", async () => { voices = await post("api/voices", { do: "disconnect" }); drawMusic(); }, { kind: "quiet" }))
+    : line("Your own voice", word("Connect ElevenLabs", (event) => connectForm(event.currentTarget), { kind: "outline" }));
+  if (!now) return section("Voice", [], trouble, connection);
   const away = now.id.startsWith("eleven:");
   return section("Voice", [], words,
     line("Voice", el("button", { type: "button", class: "picker", "aria-haspopup": "menu", "aria-expanded": false, "aria-label": `Voice: ${now.name}`, onclick: (event) => chooseVoice(event.currentTarget) }, el("span", {}, now.name), icon("down", 14))),
     away ? el("div", { class: "hint" }, "These words are sent to ElevenLabs, and count against your plan there.") : null,
-    voices.trouble ? el("div", { class: "hint" }, voices.trouble) : null,
+    trouble,
     el("div", { class: "row end" }, word(speaking ? "Speaking…" : "Speak at the playhead", say, { kind: "outline", disabled: speaking })),
-    voices.connected
-      ? line("ElevenLabs", word("Clone a voice", (event) => cloneForm(event.currentTarget), { kind: "quiet" }), word("Disconnect", async () => { voices = await post("api/voices", { do: "disconnect" }); drawMusic(); }, { kind: "quiet" }))
-      : line("Your own voice", word("Connect ElevenLabs", (event) => connectForm(event.currentTarget), { kind: "outline" })));
+    connection);
 }
 
 function connectForm(anchor) {
@@ -570,7 +573,7 @@ function connectForm(anchor) {
     try {
       voices = await post("api/voices", { do: "connect", key: field.value });
       dialog.close();
-      keep("narro.voice", voices.mine[0]?.id ?? voiceNow().id);
+      keep("narro.voice", voices.mine[0]?.id ?? voiceNow()?.id);
       drawMusic();
     } catch (reason) {
       refused.hidden = false;

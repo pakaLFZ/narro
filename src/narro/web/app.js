@@ -1333,6 +1333,7 @@ function listen() {
   live.onopen = () => {
     clearTimeout(missing);
     missing = null;
+    if ($("toast").textContent === AWAY) $("toast").hidden = true;
     if (slug) flush();
     loadVideos();
     loadLibrary();

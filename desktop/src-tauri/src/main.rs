@@ -1,47 +1,140 @@
-//! narro in its own window: it asks the installed `narro` command for the editor's address and shows it.
-//! The command's place is "command" in narro's config file, because an app opened from the Dock has no shell PATH.
-use std::path::PathBuf;
+//! narro in its own window: it asks the `narro` command for the editor's address and shows it.
+//! On a Mac where narro was set up by hand, the command is "command" in narro's config file, because an app opened from the Dock has no shell PATH. On any other Mac it is the one inside the app, with all that it runs on.
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
-use tauri::{webview::NewWindowResponse, AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use std::time::Duration;
+use tauri::{webview::NewWindowResponse, AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
 /// The traffic lights stand on the centre line of the editor's top row, over the list (src/narro/web/app.css, --lights).
 const TRAFFIC_LIGHTS: (f64, f64) = (13.0, 22.0);
+const LOOK_EVERY: Duration = Duration::from_secs(3);
+const ANSWER_WITHIN: Duration = Duration::from_secs(1);
+const MOST_MISSES: u32 = 3;
 
 struct Editor(Arc<Mutex<Option<Url>>>);
 
-fn config_path() -> PathBuf {
-    match std::env::var_os("NARRO_CONFIG") {
-        Some(path) => PathBuf::from(path),
-        None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/narro/config.json"),
+#[derive(Clone)]
+struct Narro {
+    command: PathBuf,
+    config: PathBuf,
+    /// The one inside the app, which stops with it.
+    own: bool,
+}
+
+impl Narro {
+    fn run(&self, verb: &str) -> Result<String, String> {
+        let output = Command::new(&self.command).arg(verb).env("NARRO_CONFIG", &self.config).output().map_err(|reason| format!("{} did not start: {reason}", self.command.display()))?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    fn address(&self) -> Result<Url, String> {
+        let said = self.run("link")?;
+        let last = said.lines().last().unwrap_or_default();
+        let url = Url::parse(last).map_err(|_| format!("narro answered: {last}"))?;
+        if url.host_str() != Some("127.0.0.1") {
+            return Err("narro's address is not on this Mac.".into());
+        }
+        Ok(url)
     }
 }
 
-fn editor_address() -> Result<Url, String> {
-    let path = config_path();
-    let text = std::fs::read_to_string(&path).map_err(|_| format!("narro is not set up yet: {} is missing.", path.display()))?;
-    let config: serde_json::Value = serde_json::from_str(&text).map_err(|reason| format!("{} is not JSON: {reason}", path.display()))?;
-    let command = config["command"].as_str().ok_or_else(|| format!("Add \"command\" to {}: the full path of the narro command.", path.display()))?;
-    let output = Command::new(command).arg("link").output().map_err(|reason| format!("{command} did not start: {reason}"))?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+fn read_config(path: &Path) -> Result<serde_json::Value, String> {
+    let text = std::fs::read_to_string(path).map_err(|reason| format!("{} could not be read: {reason}", path.display()))?;
+    serde_json::from_str(&text).map_err(|reason| format!("{} is not JSON: {reason}", path.display()))
+}
+
+fn find_narro(app: &AppHandle) -> Result<Narro, String> {
+    let named = std::env::var_os("NARRO_CONFIG").map(PathBuf::from);
+    let home = app.path().home_dir().map_err(|reason| reason.to_string())?;
+    let config = named.clone().unwrap_or_else(|| home.join(".config/narro/config.json"));
+    if named.is_none() && !config.exists() {
+        return own_narro(app, &home);
     }
-    let said = String::from_utf8_lossy(&output.stdout);
-    let last = said.lines().last().unwrap_or_default().trim();
-    let url = Url::parse(last).map_err(|_| format!("narro answered: {last}"))?;
-    if url.host_str() != Some("127.0.0.1") {
-        return Err("narro's address is not on this Mac.".into());
+    let command = read_config(&config)?["command"].as_str().map(PathBuf::from).ok_or_else(|| format!("Add \"command\" to {}: the full path of the narro command.", config.display()))?;
+    Ok(Narro { command, config, own: false })
+}
+
+/// The app may have been moved since it was last open, so the places inside it are written each time. What the person set stays.
+fn own_narro(app: &AppHandle, home: &Path) -> Result<Narro, String> {
+    let inside = app.path().resource_dir().map_err(|reason| reason.to_string())?;
+    let kept = app.path().app_config_dir().map_err(|reason| reason.to_string())?;
+    let parts = inside.join("narro");
+    if !parts.exists() {
+        return Err(format!("narro is not set up yet: {} is missing.", home.join(".config/narro/config.json").display()));
+    }
+    let path = kept.join("config.json");
+    let mut config = if path.exists() { read_config(&path)? } else { serde_json::json!({}) };
+    let settings = config.as_object_mut().ok_or_else(|| format!("{} is not a JSON object.", path.display()))?;
+    settings.entry("studio").or_insert_with(|| serde_json::json!(home.join("Movies/narro")));
+    settings.entry("workers").or_insert_with(|| serde_json::json!(2));
+    let command = parts.join("bin/narro");
+    let places = serde_json::json!({
+        "command": command,
+        "engine": parts.join("engine"),
+        "node_bin": parts.join("node/bin"),
+        "ffmpeg_bin": parts.join("ffmpeg"),
+        "recorder": inside.join("narro recorder.app"),
+        "chrome": kept.join("chrome"),
+        "open_command": ["open"],
+        "reveal_command": ["open", "-R"],
+    });
+    for (name, place) in places.as_object().unwrap() {
+        settings.insert(name.clone(), place.clone());
+    }
+    let studio = PathBuf::from(settings["studio"].as_str().unwrap_or_default());
+    let write = || -> std::io::Result<()> {
+        std::fs::create_dir_all(&studio)?;
+        std::fs::create_dir_all(&kept)?;
+        std::fs::write(&path, serde_json::to_string_pretty(&config)?)
+    };
+    write().map_err(|reason| format!("narro could not set itself up: {reason}"))?;
+    Ok(Narro { command, config: path, own: true })
+}
+
+#[tauri::command]
+async fn open_editor(app: AppHandle) -> Result<Url, String> {
+    let narro = find_narro(&app)?;
+    let url = narro.address()?;
+    *app.state::<Editor>().0.lock().unwrap() = Some(url.clone());
+    if app.manage(narro.clone()) {
+        if narro.own {
+            let getting = narro.clone();
+            std::thread::spawn(move || getting.run("setup"));
+        }
+        std::thread::spawn(move || keep_answering(app, narro));
     }
     Ok(url)
 }
 
-#[tauri::command]
-async fn open_editor(app: AppHandle) -> Result<(), String> {
-    let url = editor_address()?;
+fn show(app: &AppHandle, url: &Url) -> Result<(), String> {
     *app.state::<Editor>().0.lock().unwrap() = Some(url.clone());
     let window = app.get_webview_window("main").ok_or("The window is gone.")?;
-    window.navigate(url).map_err(|reason| reason.to_string())
+    window.navigate(url.clone()).map_err(|reason| reason.to_string())
+}
+
+/// A server that has stopped is started again. The page finds it by itself, as the address stays the same.
+fn keep_answering(app: AppHandle, narro: Narro) {
+    let mut misses = 0;
+    loop {
+        std::thread::sleep(LOOK_EVERY);
+        let Some(url) = app.state::<Editor>().0.lock().unwrap().clone() else { continue };
+        let answers = url.socket_addrs(|| None).ok().and_then(|places| TcpStream::connect_timeout(&places[0], ANSWER_WITHIN).ok()).is_some();
+        misses = if answers { 0 } else { misses + 1 };
+        if misses < MOST_MISSES {
+            continue;
+        }
+        misses = 0;
+        match narro.address() {
+            Ok(now) if now != url => drop(show(&app, &now)),
+            _ => {}
+        }
+    }
 }
 
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
@@ -89,6 +182,13 @@ fn main() {
         .manage(Editor(Arc::new(Mutex::new(None))))
         .invoke_handler(tauri::generate_handler![open_editor])
         .setup(|app| Ok(open_window(app.handle())?))
-        .run(tauri::generate_context!())
-        .expect("narro's window did not open");
+        .build(tauri::generate_context!())
+        .expect("narro's window did not open")
+        .run(|app, event| {
+            if let (RunEvent::Exit, Some(narro)) = (event, app.try_state::<Narro>()) {
+                if narro.own {
+                    let _ = narro.run("stop");
+                }
+            }
+        });
 }

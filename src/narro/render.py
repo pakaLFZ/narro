@@ -22,12 +22,18 @@ AAC_RATE = "256k"
 BT709 = "out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 
+def browser(settings: dict) -> str:
+    if not Path(settings["chrome"]).is_file():
+        raise Refused("The part that draws videos, Chrome Headless Shell from Google, is not on this Mac yet. The app gets it when it opens and is online; try again in a few minutes.")
+    return settings["chrome"]
+
+
 def environment(settings: dict) -> dict:
     return os.environ | {
         "PATH": f"{settings['node_bin']}:{settings['ffmpeg_bin']}:{os.environ['PATH']}",
         "HYPERFRAMES_FFMPEG_PATH": tool(settings, "ffmpeg"),
         "HYPERFRAMES_FFPROBE_PATH": tool(settings, "ffprobe"),
-        "HYPERFRAMES_BROWSER_PATH": settings["chrome"],
+        "HYPERFRAMES_BROWSER_PATH": browser(settings),
         "PRODUCER_HEADLESS_SHELL_PATH": settings["chrome"],
         "HYPERFRAMES_NO_TELEMETRY": "1",
         "DO_NOT_TRACK": "1",
@@ -350,7 +356,7 @@ def glimpse(settings: dict, studio: Studio, slug: str, moments: list, target: Pa
 
 
 def photograph(settings: dict, page: Path, target: Path, *options) -> None:
-    command = [settings["chrome"], "--headless", "--hide-scrollbars", "--allow-file-access-from-files", "--virtual-time-budget=4000", "--run-all-compositor-stages-before-draw", *options, page]
+    command = [browser(settings), "--headless", "--hide-scrollbars", "--allow-file-access-from-files", "--virtual-time-budget=4000", "--run-all-compositor-stages-before-draw", *options, page]
     result = subprocess.run([str(part) for part in command], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
     if not target.exists():
         raise Refused(f"{target.name} was not made:\n{result.stderr[-800:]}")

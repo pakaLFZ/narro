@@ -22,7 +22,7 @@ async function open() {
   again.hidden = true;
   said.textContent = "Opening narro…";
   try {
-    await invoke("open_editor");
+    location.replace(await invoke("open_editor"));
   } catch (reason) {
     said.textContent = reason;
     again.hidden = false;

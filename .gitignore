@@ -4,3 +4,4 @@ build/
 .venv/
 /toolchain/
 /studio/
+/desktop/published/

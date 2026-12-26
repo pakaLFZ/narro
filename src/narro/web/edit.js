@@ -224,7 +224,7 @@ function openPicture(slug, patience) {
 }
 
 function remount() {
-  if (!stage || !desk.film || desk.typing) return;
+  if (!stage || !desk.film || desk.typing || shownSlug !== desk.slug) return;
   stage.mount($("film").contentDocument.getElementById("stage"), desk.film);
   if (!desk.playing) desk.now = isPoster() ? Math.min(Math.floor(desk.now), desk.film.duration - 1) + 0.5 : Math.min(desk.now, lastFrame());
   fit();

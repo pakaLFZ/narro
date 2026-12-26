@@ -288,6 +288,14 @@ The source is folio at its commit of 2026-12-26 (`spec/comments/region-comments.
 
 - In full screen, where the traffic lights are away, the row begins at the edge. Back and Forward begin the row, as in folio.
 
+"make it so that its a proper mac app that can be published"
+
+- The published app holds Python, Node, ffmpeg and the engine, each signed, so a Mac with nothing on it can make a video. It sets itself up at each opening, as it may have been moved, and keeps what the person set in its config. A Mac that has a config made by hand goes on with that.
+- Chrome Headless Shell is fetched from Google at the first opening, behind the editor. Until it is there, a render says so.
+- A server that stops is started again within about ten seconds while the app is open. The published app's own server stops when the app quits.
+- Left out: the computer voices, because phonemizer, which they are spoken with, is under the GPL and would run inside narro. ffmpeg is under the GPL too, but is a program of its own; its licence and the place of its source are in the app's `licences`.
+- Sources: Apple on [notarizing](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and the [hardened runtime](https://developer.apple.com/documentation/security/hardened-runtime); [python-build-standalone](https://github.com/astral-sh/python-build-standalone).
+
 "damn why I cannot see the version button here"
 
 - The versions are in the top row while the film is edited too, under the newest one's number. Choosing one goes to Review and shows it.

@@ -42,7 +42,11 @@ narro reads `$NARRO_CONFIG`, else `./narro.json`, else `~/.config/narro/config.j
 
 ## The Mac app
 
-`desktop/build.sh --install` builds narro.app and puts it in `/Applications`. It needs [Bun](https://bun.sh) and [Rust](https://rustup.rs). Without the app, `narro open` shows the same editor in the browser.
+`desktop/publish.sh PROFILE` makes the app to give to others: a disk image in `desktop/published`, signed with the Developer ID in your keychain and checked by Apple. `PROFILE` is the name you gave `xcrun notarytool store-credentials`. The app holds all that narro runs on, so it needs no install; it is for Apple silicon and macOS 14 or newer. When it is opened for the first time it gets the browser that draws the frames from Google, about 100 MB. Videos are kept in `~/Movies/narro`. The computer voices are not in it; voices of ElevenLabs are. Claude's skill is inside: `ln -s /Applications/narro.app/Contents/Resources/narro/skill ~/.claude/skills/narro`, with the command at `/Applications/narro.app/Contents/Resources/narro/bin/narro`.
+
+`desktop/build.sh --install` builds the small app that uses the narro of this folder, and puts it in `/Applications`. On a Mac with the config above, both apps use that config.
+
+Both need [Bun](https://bun.sh), [Rust](https://rustup.rs) and, to publish, [uv](https://docs.astral.sh/uv/). Without the app, `narro open` shows the same editor in the browser.
 
 ## Make a video by hand
 
