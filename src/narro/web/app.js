@@ -897,6 +897,13 @@ function folded() {
   return rows;
 }
 
+/* The rendered versions, to watch one: from the film being edited as well as from another version. */
+const versionButton = (label) => word(label, (event) => openMenu(event.currentTarget, state.versions.toReversed().map((each) => ({ label: `Version ${each.v}`, about: each.summary, on: mode === "review" && each.v === current.v, pick: () => {
+  setMode("review", false);
+  showVersion(each.v);
+  draw();
+} }))), { menu: true });
+
 function drawTop() {
   drawOpening();
   document.body.classList.toggle("at-home", !slug);
@@ -928,7 +935,7 @@ function drawTop() {
     const [eraser] = comments.toolButtons(["eraser"]);
     $("tools").replaceChildren(...(current ? [select, hair(), ...marks, hair(),
       iconButton("undo", "Undo the last mark", comments.undoMark, { disabled: !comments.draft?.marks.length && !comments.draft?.region, "data-tool-button": "" }), eraser, hair(),
-      word(narrow.matches ? `v${current.v}` : `Version ${current.v}`, (event) => openMenu(event.currentTarget, versions.toReversed().map((each) => ({ label: `Version ${each.v}`, about: each.summary, on: each.v === current.v, pick: () => { showVersion(each.v); draw(); } }))), { menu: true }),
+      versionButton(narrow.matches ? `v${current.v}` : `Version ${current.v}`),
       narrow.matches ? iconButton("check", approved ? "Approved" : "Approve", approve, { "aria-pressed": approved }) : word(approved ? "Approved" : "Approve", approve, { icon: approved ? "check" : undefined }),
     ] : []));
   } else {
@@ -937,6 +944,7 @@ function drawTop() {
   $("right-tools").replaceChildren(
     rendering !== null ? el("span", { class: "chip rendering", style: `--done:${rendering}%` }, `Rendering ${rendering}%`) : "",
     recording ? el("button", { type: "button", class: "chip live", onclick: stopRecording }, recording.stopping ? "Finishing…" : `Stop recording ${clock(Math.floor((Date.now() - recording.since) / 1000), 1).slice(0, -3)}`) : "",
+    !review && versions.length && !narrow.matches ? versionButton(`v${versions.at(-1).v}`) : "",
     desk.film && !isPoster() && !narrow.matches ? iconButton("film", "Render a version", startRender, { disabled: !stale() || rendering !== null }) : "",
     isPoster() && !narrow.matches ? iconButton("expand", "Show full screen (F)", () => cinema()) : "",
     ...(narrow.matches ? [iconButton("more", "More", (event) => openMenu(event.currentTarget, folded()), { id: "export", class: `icon ${waiting() ? "dot" : ""}` })] : [

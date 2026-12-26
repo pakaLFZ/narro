@@ -129,3 +129,16 @@ def test_a_film_with_a_mistake_says_so_and_opens_once_it_is_mended(desk, window)
     time.sleep(1)
     path.write_text(whole)
     page.wait_for_function(OPENED)
+
+
+def test_a_version_is_chosen_while_editing(desk, window):
+    settings, studio, *_ = desk
+    page = window
+    add_version(settings, studio, "first", 1, "red")
+    add_version(settings, studio, "first", 2, "blue")
+    enter(page, "First")
+    page.get_by_role("button", name="v2", exact=True).click()
+    page.get_by_role("menuitem", name="Version 1").click()
+    expect(page.locator("#watch")).to_be_visible()
+    expect(page.get_by_role("button", name="Version 1", exact=True)).to_be_visible()
+    page.wait_for_function("document.getElementById('video').src.includes('/first/1/')")

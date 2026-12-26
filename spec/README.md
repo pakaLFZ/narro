@@ -288,6 +288,10 @@ The source is folio at its commit of 2026-12-26 (`spec/comments/region-comments.
 
 - In full screen, where the traffic lights are away, the row begins at the edge. Back and Forward begin the row, as in folio.
 
+"damn why I cannot see the version button here"
+
+- The versions are in the top row while the film is edited too, under the newest one's number. Choosing one goes to Review and shows it.
+
 "the narro app is like frozen"
 
 - Back and Forward always move the whole window. The page of the picture replaces the one before it and is never a place in the history; it used to be one, so that a Back put the picture's page back to an empty one, and from then on no film could be drawn.
