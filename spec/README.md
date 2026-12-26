@@ -74,13 +74,19 @@ Measured on an M1 with 16 GB:
 |---|---|
 | Render a 10 s film, 1080x1920 at 30 fps | 6.0 s |
 | Render again when only the sound changed | 0.5 s |
+| Render a 116 s film, 1920x1080 at 60 fps, while other work used the machine | 305 to 362 s |
+| Render it again with one caption changed, 240 of its 6946 frames | 25 to 44 s |
 | Live pictures of 6 moments, without a render | 2.6 s |
 | A poster's PNG and PDF | 0.9 s |
 | Compose and mix 30 s of music | 0.45 to 0.66 s, by style |
 
 - A version's picture has a digest. When it matches an earlier version's, only the sound is made again.
+- A picture is kept in cells, the frames from one keyframe to the next, half a second at most. A cell's digest covers what its frames show (the layers visible in it, timed from its own first frame), the content of their media and fonts, the film's shape, rate and background, the page that draws it, the engine, the browser, ffmpeg and the encoder's settings. A render copies the cells earlier versions have, draws the runs between them, and joins them without encoding anything again.
+- A scene that moved by a whole number of frames keeps its cells. A clip at another speed is entered only where the engine takes the same frames of it, so its run may start earlier than the change.
+- A film with an html layer or picture that may move by a clock of its own, or an html layer that may reach another, is drawn whole, and the command says why. A font that is only named, not kept in the film's media, is taken to be the same as before.
+- The engine itself holds a film's picture under the most megabits a second. If the joined picture goes over at a join, the film is drawn whole.
 - The editor draws the film in the browser, so a change needs no render to be seen. A mix is kept and made once.
-- Checked by hand with the times above. No test holds a time.
+- `tests/test_cells.py` compares a joined picture with a whole render, frame by frame. The times above were checked by hand; no test holds a time.
 
 ## Layers and keyframes
 

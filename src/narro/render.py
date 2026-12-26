@@ -89,11 +89,11 @@ def make_strip(settings: dict, video: Path, facts: dict, target: Path) -> None:
     subprocess.run([tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(video), "-vf", filters, "-frames:v", "1", "-q:v", "4", str(target)], check=True)
 
 
-def lay_out(settings: dict, film: dict, slug: str, script: Path, target: Path, copy=shutil.copy2) -> None:
-    """The film as a folder the engine can render: its page, what draws it, and the media its layers use."""
+def lay_out(settings: dict, film: dict, slug: str, script: Path, target: Path, copy=shutil.copy2, first: int = 0) -> None:
+    """The film, or a part of it from its first frame on, as a folder the engine can render: its page, what draws it, and the media its layers use."""
     modules = Path(settings["engine"]) / "node_modules"
     target.mkdir(parents=True, exist_ok=True)
-    (target / "index.html").write_text(films.page(film, slug))
+    (target / "index.html").write_text(films.page(film, slug, first))
     shutil.copy(films.STAGE, target / "stage.js")
     shutil.copy(modules / "gsap" / "dist" / "gsap.min.js", target)
     shutil.copy(modules / "@fontsource-variable" / "inter" / "files" / "inter-latin-wght-normal.woff2", target / "inter.woff2")
@@ -127,15 +127,8 @@ def picture_digest(folder: Path, film) -> str:
     """The same for the same picture. When it matches an earlier version's, only the sound is made again."""
     digest = hashlib.sha256()
     if film:
-        layers = []
-        for layer in film["layers"]:
-            if layer["type"] != "audio" and not layer.get("hidden"):
-                seen = dict(layer)
-                for name in ("name", "locked", "volume", "fade"):
-                    seen.pop(name, None)
-                layers.append(seen)
         film = film | {
-            "layers": layers,
+            "layers": films.seen(film),
             "scenes": [],
         }
         digest.update(json.dumps(film, sort_keys=True).encode())
@@ -153,8 +146,15 @@ def picture_digest(folder: Path, film) -> str:
     return digest.hexdigest()
 
 
-def run_engine(settings: dict, script: Path, target: Path, draft: bool, progress) -> None:
-    command = ["nice", "-n", "5", engine_command(settings), "render", str(script), "-o", str(target), "--workers", str(settings["workers"]), "--quality", "draft" if draft else "looks", "--keyframe-interval", "0.5", "--no-best-effort"]
+def engine_options(draft: bool, capped: bool) -> list:
+    options = ["--quality", "draft" if draft else "looks", "--keyframe-interval", "0.5", "--no-best-effort"]
+    if capped:
+        options += ["--max-bitrate", f"{MOST_MEGABITS * 0.75:g}M", "--buffer-size", f"{MOST_MEGABITS * 0.2:g}M"]
+    return options
+
+
+def run_engine(settings: dict, script: Path, target: Path, draft: bool, progress, capped: bool = False) -> None:
+    command = ["nice", "-n", "5", engine_command(settings), "render", str(script), "-o", str(target), "--workers", str(settings["workers"]), *engine_options(draft, capped)]
     process = subprocess.Popen(command, env=environment(settings), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     log = []
     shown = -1
@@ -200,15 +200,16 @@ def busiest_second(settings: dict, video: Path) -> float:
     return max(seconds.values(), default=0) * 8 / 1e6
 
 
-def ease_rate(settings: dict, video: Path) -> None:
+def ease_rate(settings: dict, video: Path) -> bool:
     """Fine detail that moves, such as a million atoms, can ask for more than players and apps read smoothly; such a picture is written again within MOST_MEGABITS."""
     if busiest_second(settings, video) <= MOST_MEGABITS:
-        return
+        return False
     eased = video.with_name("eased.mp4")
     command = [tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(video), "-map", "0", "-c", "copy", "-c:v", "libx264", "-preset", "slow", "-crf", "16"]
     command += ["-maxrate", f"{MOST_MEGABITS * 0.75:g}M", "-bufsize", f"{MOST_MEGABITS * 0.2:g}M", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(eased)]
     subprocess.run(command, check=True)
     eased.replace(video)
+    return True
 
 
 def light_copy(settings: dict, clip: Path, room: Path) -> Path:
@@ -246,7 +247,8 @@ def clear_abandoned(target: Path) -> None:
         pass
 
 
-def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool = False, progress=lambda percent: None) -> dict:
+def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool = False, progress=lambda percent: None, whole: bool = False) -> dict:
+    from . import cells as cell
     from . import sound as sounds
     folder = studio.folder(slug)
     script = folder / "script"
@@ -290,8 +292,9 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
         digest = picture_digest(kept, film)
         earlier = None
         for version in versions:
-            if version.get("picture") == digest and (draft or not version["draft"]):
+            if not whole and version.get("picture") == digest and (draft or not version["draft"]):
                 earlier = version
+        cells, apart, why = [], "", ""
         picture, engine_sound = target / "picture.mp4", None
         if earlier:
             source = studio.version_folder(slug, earlier["v"])
@@ -299,13 +302,17 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
             engine_sound = source / "engine.m4a"
             draft = earlier["draft"]
         else:
-            run_engine(settings, kept, picture, draft, progress)
+            if film:
+                apart = cell.why_whole(film, kept)
+                cells, why = cell.draw(settings, studio, slug, film, kept, picture, draft, [] if whole or apart else versions, progress)
+            else:
+                run_engine(settings, kept, picture, draft, progress)
             shutil.rmtree(kept / ".hyperframes", ignore_errors=True)
             engine_sound = target / "engine.m4a"
             if not film and has_sound(settings, picture):
                 subprocess.run([tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(picture), "-map", "0:a:0", "-c", "copy", str(engine_sound)], check=True)
-        if not earlier:
-            ease_rate(settings, picture)
+        if not earlier and (ease_rate(settings, picture) or apart):
+            cells = []
         facts = probe(settings, picture)
         scenes = films.scenes_of(film) if film else read_scenes(kept)
         resolved = sounds.resolve(score, facts["duration"], scenes)
@@ -317,11 +324,14 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
         join(settings, picture, b"" if mixed is None else sounds.wav(mixed), target / "video.mp4")
         if earlier:
             shutil.copy2(source / "strip.jpg", target / "strip.jpg")
-            if engine_sound.exists():
-                shutil.copy2(engine_sound, target / "engine.m4a")
+            for name in ("engine.m4a", "cells.json"):
+                if (source / name).exists():
+                    shutil.copy2(source / name, target / name)
         else:
             make_strip(settings, picture, facts, target / "strip.jpg")
             picture.unlink()
+        if cells:
+            write_json(target / "cells.json", cell.record(cells))
         version = {
             "v": number,
             "summary": summary,
@@ -333,6 +343,8 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
             "sound": sound_digest,
             "wave": sounds.heard(mixed),
             "reused": earlier["v"] if earlier else None,
+            "drawn": cell.drawn_in(film, scenes, cells),
+            "whole": apart or why,
         } | facts
         (target / "render.pid").unlink()
         write_json(target / "version.json", version)
