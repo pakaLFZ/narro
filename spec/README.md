@@ -143,6 +143,7 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 - Its top edge is dragged, and a double click puts the height back. The least is 148 px; the greatest leaves 160 px for the picture. A small window holds it lower without forgetting the height chosen in a large one. The other panes' edges have no keys, so this one has none.
 - The rows scroll between the ruler and scenes above and the music below, which stay in place. The scroll bar is always drawn, and the playhead is one line over all of it.
 - Zoom keeps the moment under the pointer in its place, else the playhead, else the middle. The closest look is 1200 px a second, 40 px a frame at 30 frames. Fit is a state: the film stays fitted when the window or its length changes.
+- An edit draws only the rows and the fields of the panel whose values changed. Places in the rows are told in seconds times one length, so a zoom changes that length and makes no row again.
 - While playing, the rows turn a page when the playhead reaches the edge. Someone who scrolled away is left there. A bar held at the edge of the rows scrolls them on.
 - Taking time out goes through every row, and so do the scenes and the sound effects, as one step to undo. A locked row stays. A sound or a video that runs across is cut in two there; anything else gets shorter. A music style fits itself to the scenes again; a track of your own is not cut.
 - Speed is a field of the layer, 0.5 to 8, kept at the same pitch. The editor, the mix and the render play it alike.

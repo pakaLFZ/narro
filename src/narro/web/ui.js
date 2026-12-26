@@ -122,6 +122,32 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+/* Puts these into the node and leaves alone what is there already, so it keeps its place, its focus and its scroll. */
+export function fill(node, children) {
+  const wanted = new Set(children);
+  for (const old of [...node.childNodes]) if (!wanted.has(old)) old.remove();
+  children.forEach((child, index) => {
+    if (node.childNodes[index] !== child) node.insertBefore(child, node.childNodes[index] ?? null);
+  });
+}
+
+/* Keeps what was made under a name until what it shows, or the object it was made for, is another. A drawing lets go of all it did not ask for. */
+export function keeper() {
+  let last = new Map();
+  let now = new Map();
+  return { keep(name, shows, make, owner = null) {
+    const shown = JSON.stringify(shows);
+    let one = last.get(name);
+    if (one?.shown !== shown || one.owner !== owner) one = { shown, owner, made: make() };
+    now.set(name, one);
+    return one.made;
+  }, draw(paint) {
+    now = new Map();
+    paint();
+    last = now;
+  }, forget: () => (last = new Map()) };
+}
+
 export function icon(name, size = 16) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   for (const [key, value] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(key, value);

@@ -207,6 +207,19 @@ function adoptLate() {
   if (late && !pending()) adopt(late, late.mine);
 }
 
+const same = (one, other) => {
+  if (one === other) return true;
+  if (!one || !other || typeof one !== "object" || typeof other !== "object" || Array.isArray(one) !== Array.isArray(other)) return false;
+  const names = Object.keys(one);
+  return names.length === Object.keys(other).length && names.every((name) => same(one[name], other[name]));
+};
+/* A layer the server holds as it is here stays the object it was, so what is drawn for it stays too. */
+function keepLayers(film) {
+  if (!film || !desk.film) return;
+  const here = new Map(desk.film.layers.map((layer) => [layer.id, layer]));
+  film.layers = film.layers.map((layer) => (same(here.get(layer.id), layer) ? here.get(layer.id) : layer));
+}
+
 /* What the server holds becomes what is shown, unless something here is still on its way there. */
 export function adopt(state, mine = false) {
   if (state.slug !== desk.slug) return;
@@ -230,6 +243,7 @@ export function adopt(state, mine = false) {
     return tell("wrong");
   }
   const other = !mine && before && state.film && desk.revision && state.revision !== desk.revision;
+  keepLayers(state.film);
   Object.assign(desk, { film: state.film, music: state.music, score: state.score, sound: state.sound, wrong: state.wrong, revision: state.revision });
   if (other) {
     const back = {};
@@ -239,7 +253,7 @@ export function adopt(state, mine = false) {
       go[name] = state.film[name];
     }
     if (JSON.stringify(back) !== JSON.stringify(go)) {
-      keepStep({ go: [{ do: "film", set: go }], back: [{ do: "film", set: back }] });
+      keepStep(structuredClone({ go: [{ do: "film", set: go }], back: [{ do: "film", set: back }] }));
       toast("Claude changed the film.", { label: "Undo", pick: undo });
     }
   }

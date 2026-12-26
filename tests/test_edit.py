@@ -1004,6 +1004,75 @@ def test_the_rows_go_along_with_the_playhead(desk):
         browser.close()
 
 
+def test_only_what_changed_is_drawn_again(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.locator(".track[data-id='hook'] .bar").click()
+        settled(page)
+
+        def known():
+            page.evaluate("for (const node of document.querySelectorAll('#tracks *, #design *, #music *, #strip *, #dock-top *')) node.known = true")
+
+        def made_again():
+            """The rows, the parts of the panel and the lines in them that are new since the last look."""
+            found = page.evaluate("""() => {
+              const names = new Set();
+              for (const node of document.querySelectorAll("#tracks *, #design *, #music *, #strip *, #dock-top *")) {
+                if (node.known) continue;
+                const place = node.closest(".track[data-id], .line, .section, .track, #music, #strip, #dock-top");
+                names.add(place.dataset.id ?? (place.id || place.querySelector("input, .fold")?.getAttribute("aria-label") || place.className));
+              }
+              return [...names].sort();
+            }""")
+            known()
+            return found
+
+        # Something moved on the picture makes only its own two numbers again, and the server's answer nothing.
+        known()
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowDown")
+        settled(page)
+        assert made_again() == ["X", "Y"]
+        assert page.get_by_label("X", exact=True).input_value() == str(round(layer_of(studio, "clip", "hook")["x"]))
+
+        # A bar dragged along the time makes its own row again, and no other.
+        x, y = middle(page.locator(".track[data-id='hook'] .bar"))
+        drag(page, (x, y), (x + 60, y))
+        settled(page)
+        assert made_again() == ["hook"]
+        assert layer_of(studio, "clip", "hook")["start"] > 0.1
+
+        # Another scale moves every row and makes none again; only the numbers on the ruler are new.
+        before = box_of(page.locator(".track[data-id='hook'] .bar"))["width"]
+        page.keyboard.press("Meta+=")
+        page.wait_for_timeout(100)
+        assert box_of(page.locator(".track[data-id='hook'] .bar"))["width"] == pytest.approx(before * 1.5, rel=0.01)
+        assert set(made_again()) <= {"track ruler"}
+
+        # A row in another place is the same row, lying still.
+        rows = page.locator(".track[data-id]")
+        order = rows.evaluate_all("rows => rows.map(row => row.dataset.id)")
+        x, y = middle(page.locator(".track[data-id='hook'] .head .name"))
+        way = 1 if order[0] == "hook" else -1
+        drag(page, (x, y), (x, y + 26 * way))
+        settled(page)
+        moved = rows.evaluate_all("rows => rows.map(row => row.dataset.id)")
+        assert moved.index("hook") == order.index("hook") + way
+        assert made_again() == []
+        assert rows.evaluate_all("rows => rows.every(row => !row.style.transform && row.className === 'track')")
+
+        # Words that are no number give way to the number again.
+        field = page.get_by_label("X", exact=True)
+        value = field.input_value()
+        field.fill("far")
+        field.press("Enter")
+        settled(page)
+        assert page.get_by_label("X", exact=True).input_value() == value
+        browser.close()
+
+
 def test_a_marked_stretch(desk):
     settings, studio, url, narro, wait = desk
     narro("new", "clip", "--title", "Clip")
