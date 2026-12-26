@@ -17,7 +17,7 @@ from .store import Refused, Studio, now, write_json
 STRIP_PICTURES = 24
 PROGRESS = "@hf-progress "
 SOUND_FILES = {"music.json", "music"}
-MOST_MEGABITS = 20
+MOST_MEGABITS = 50
 AAC_RATE = "256k"
 BT709 = "out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
