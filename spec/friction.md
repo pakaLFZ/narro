@@ -25,7 +25,7 @@ What got in the way while a real video was made, and what became of it. Add a ro
 | Getting a demo right | About 24 takes were needed for 6 shots. Each was recorded in full, 30 to 50 seconds, only to show that a step named the wrong thing or that something stood in front | unaddressed | `narro demo --try`: the steps played at full speed without recording, one picture of each step on a sheet, and every fault at once instead of the first |
 | Starting a long render from a script | The engine stops when the command that started it ends, and says so only in its own log | unaddressed | `narro render` could start it in a group of its own and wait |
 | Watching a million atoms ("currently the million atom view seems to be lagging") | No frame was missing: the picture asked for 153 megabits a second, players could not keep up, and the export still said it was ready | addressed | A render whose busiest second is over 50 megabits, what players decode at this size, is written again within that |
-| Recording a real app | A window at full Retina size gives about 38 new frames a second when the app draws 3D | in progress | Done by hand for VS Code: the page inside was slowed six times and played back at its true speed, and every frame was new. `narro` has no command for it yet |
+| Recording a real app | A window at full Retina size gives about 38 new frames a second when the app draws 3D | addressed | `narro record NAME steps.json --page PORT --slow 6`: the app's pages run slowed down while they are filmed, and every frame of the clip is new. Checked on a browser with a debugging port, not yet on VS Code itself |
 
 ## What the work costs
 
@@ -50,10 +50,10 @@ Counted for the cavitas video. "Rewritten" is how many times nearly the same scr
 | Draws an exported cavitas page one exact picture per frame, over a path of camera, step and settings | mdfilm, hopfilm, hopfilma to hopfilmd, peek, peek2, peek3, stills | 9 | `cavitas film PAGE PLAN.json`: a plan of passes, each with settings, an ease and seconds; it waits for each step, shares the work over several browsers and writes one clip | cavitas | unaddressed |
 | Waits until the page really shows a step between two images | inside all of the above | 4 | One call, `window.cavitas.place(step)`, that resolves when the picture shows it. `setPhase` answering true was not enough: 37 of 990 pictures were wrong | cavitas | unaddressed |
 | Finds frames that repeat, jump or do not fit between their neighbours | lag, badsteps, finalcheck, and three written in the shell | 6 | `narro review VIDEO`, which also lays each comment beside the same moment of the new version | narro | addressed |
-| Joins crossings with rests, holds and fades | hopjoin, hopjoina, hopjoinb | 3 | `narro clip` with several folders, `--hold` and `--fade` | narro | unaddressed |
-| Puts new takes in the film and moves every later scene along | film, film2 to film6 | 6 | `narro scene SLUG NAME --length S`: a scene grows or shrinks and what follows moves with it | narro | unaddressed |
+| Joins crossings with rests, holds and fades | hopjoin, hopjoina, hopjoinb | 3 | `narro clip` with several folders, `--rest`, `--hold`, `--fade`, `--crop` and `--turn`, and `--along` for a steady speed of the movement | narro | addressed |
+| Puts new takes in the film and moves every later scene along | film, film2 to film6 | 6 | `narro scene SLUG NAME --length S`: a scene grows or shrinks and what follows moves with it | narro | addressed |
 | Makes one sheet of pictures from settings to compare | peek, probe to probe4, look1, ui to ui4 | 11 | `cavitas shot` with several settings on one sheet | cavitas | unaddressed |
-| Filming a real app slowed down and played at true speed | vsslow, vsslowa, vscut, clock6 | 4 | `narro record --slow 6 --page PORT` | narro | unaddressed |
+| Filming a real app slowed down and played at true speed | vsslow, vsslowa, vscut, clock6 | 4 | `narro record SLUG STEPS --page PORT --slow 6`. One speed for each take: what runs outside the page is filmed apart with `--slow 1` | narro | addressed |
 | Blurs a quick zoom | blur | 1 | Stays a script: used once | | addressed |
 
 The first two are worth the most: the pictures of one hop were made four times today, and each time took a new script and two to nine minutes.

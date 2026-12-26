@@ -163,6 +163,7 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 - An edit draws only the rows and the fields of the panel whose values changed. Places in the rows are told in seconds times one length, so a zoom changes that length and makes no row again.
 - While playing, the rows turn a page when the playhead reaches the edge. Someone who scrolled away is left there. A bar held at the edge of the rows scrolls them on.
 - Taking time out goes through every row, and so do the scenes and the sound effects, as one step to undo. A locked row stays. A sound or a video that runs across is cut in two there; anything else gets shorter. A music style fits itself to the scenes again; a track of your own is not cut.
+- `narro scene` does the same from the command line, at the end of a scene, by the same rules; what is seen until that end is seen until the new one. `tests/test_scene.py` compares it with the editor on one film.
 - Speed is a field of the layer, 0.5 to 8, kept at the same pitch. The editor, the mix and the render play it alike.
 <<<<<<< HEAD
 - The picture comes back by itself: a clip that falls behind makes one jump at a time, so that it can land; a clip or the whole picture that did not load, as when the server started again, is asked for again. "this state is lag as fuck. when I use this app, I expect u to explore the full mac performance. right now i nthis satte the video is not palyable at all"
@@ -231,7 +232,9 @@ Left out as work for long films: linked picture and sound, sync locks, several c
 - A demo's recording is named after the path of its steps file, so doing it over finds the layer it made and fills it. The person's place, style, start and trims stay; the old recording goes when no layer uses it.
 - A folder that is opened is served on 127.0.0.1, on a free port, only while it is recorded.
 - `narro clip` joins pictures drawn one by one. It and the demos write H.264, yuv420p, converted to bt709 and marked so.
-- Checked by `tests/test_demo.py` and `tests/test_cli.py`.
+- "animation's speed should be normalized by reaction coordinate rather than number of datapoints": `narro clip --along` takes one number for each picture and picks, for every frame, the picture whose number is nearest to one that grows by equal steps, as in [tracing a curve at fixed distances](https://pomax.github.io/bezierinfo/#tracing). The speed comes up and goes down softly at the ends. Pictures are never mixed to make one that was not drawn. Steps of 2 and 3 pictures in turn show, so the command says when they differ, and names the length or the number of pictures that makes them one. A crop is written as [ImageMagick](https://imagemagick.org/script/command-line-processing.php#geometry) writes a geometry.
+- `narro record --page PORT` plays steps in an app that is running, by the [DevTools protocol](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-startScreencast) of its Chromium, and never moves the person's own pointer. Every page in it gets a clock that runs slower, as [timecut](https://github.com/tungs/timecut) takes a page's clocks over, and Chrome slows its CSS movements. Afterwards the clocks are right again. Only what is in the pages is slowed.
+- Checked by `tests/test_demo.py`, `tests/test_cli.py`, `tests/test_clip.py`, which measures where a bar stands in every frame, and `tests/test_live.py`, which films a page that needs 26 ms for a picture, and one that needs 40.
 - A hand's movement is drawn as a [minimum-jerk](https://www.jneurosci.org/content/5/7/1688) curve on a slight arc.
 
 ## The bank of other people's demos

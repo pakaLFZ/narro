@@ -75,6 +75,9 @@ Every layer has `id` (lower-case letters, digits, hyphens), `type`, `start` and 
 
 - `src` is `media/` and a file name of letters, digits, `.`, `_` and `-`. No web addresses.
 - Pictures you drew one by one become a clip with `narro clip NAME FOLDER --fps 60 --name walk`. It joins the PNG or JPEG files of a folder in the order of the last number in their names, drops any transparency, writes `media/walk.mp4` in place of one already there, and prints the path. All the pictures must have one size, even both ways.
+- When the pictures show something moving from one state to another, give its speed to the movement, not to the number of pictures: `--along way.txt --seconds 5.5`, a file with one number for each picture that says how far the movement is there. The number then grows by the same step in every frame, with a soft start and stop (`--soft 0.4`). A frame shows the nearest picture there is, so a step is off by at most the widest gap between two pictures: draw at least three times as many pictures as frames, close together in that number. Best of all, space them evenly in that number, with a whole number of pictures for each frame. The command says when the steps are uneven, and which `--seconds` or how many pictures make them one.
+- Several movements in one clip: name several folders, with `--rest 0.9` (the first picture stands), `--hold 1.2` (the last one stands) and `--fade 0.4`. `--crop 1080x1080+60+0` keeps a part and `--turn left` turns it a quarter.
+- To make a scene longer or shorter, run `narro scene NAME "Scene" --length 7.6`; do not move the later layers by hand. The time goes in or out at the scene's end. Layers, keyframes, scenes and the hits of the music after it move along, and the command lists what it stretched, cut in two or removed.
 - `font` is an installed font's name or a file such as `media/title.woff2`. The default is Inter, with the system's Chinese fonts behind it.
 - `"voice": true` marks speech: it is brought to an even loudness and the music dips under it.
 - Caption words light up in turn, each for as long as its share of letters. Match the lines to the speech; short lines stay close to it.
@@ -122,7 +125,8 @@ A demo is a `screen` layer: a picture or a recording without a pointer, in a win
 | What you have | What to do |
 |---|---|
 | A web page, local or public | Write the steps and run `narro demo NAME steps.json --into screen --captions`. It plays them in a hidden browser, records it, fills the template's `screen` layer, and moves what comes after |
-| A Mac app or the desktop | Ask the person to press Record in the editor's top row and do it once. You cannot do this part |
+| A running app whose page is Chromium, such as VS Code | Start it with `--remote-debugging-port=PORT --disable-renderer-backgrounding --disable-backgrounding-occluded-windows`, write the steps without `"open"`, and run `narro record NAME steps.json --page PORT --slow 6`. It films the app slowed down and gives a clip at true speed with a new picture in every frame, and the pointer's path |
+| Another Mac app or the desktop | Ask the person to press Record in the editor's top row and do it once. You cannot do this part |
 | Only screenshots | Put them in `media/`, one `screen` layer each, and write `path`, `clicks` and `zooms` yourself |
 
 Steps are a list of objects, each with one action: `{"open": "http://localhost:3000"}` `{"click": "text=New"}` `{"type": "Hello", "into": "#name"}` `{"press": "Enter"}` `{"drag": ".card", "to": "#done"}` `{"hover": …}` `{"scroll": 400}` `{"wait": 1}`. Any of them may have `"say"` (its caption), `"hold"` (seconds to rest after) and `"zoom"` (false, or a number). Never put a password or real personal data in a demo.
@@ -131,6 +135,8 @@ Steps are a list of objects, each with one action: `{"open": "http://localhost:3
 - A target is a label, a placeholder, visible text or a selector, and has to name one thing. What is off the page, has no size or lets the pointer through is left out, and so is what is covered when something else fits. A refusal gives each one's size and its left and top on the page.
 - To do a demo over, change the steps file and run the same command. The new recording takes the place of the one that file made before: the layer keeps its place, style, start, trims and whatever else was set on it, and the old recording is removed if no layer uses it. The pointer's path, the clicks and the zooms are made anew. Keep the steps file where it is: narro knows it by its path. `--into LAYER` fills another.
 - The page runs four times slower than the video while it is recorded, so a 10 second demo takes about a minute.
+- `narro record` slows only what runs in the app's pages. Work outside them, such as a kernel, a server or a terminal's program, keeps its own speed and looks `--slow` times too fast. Film that part as a take of its own with `--slow 1`; the app stays as it was between takes. When the app draws too slowly for the speed asked, frames repeat, and the command names the `--slow` to use instead.
+- A drag may have `"seconds"`, for a long turn of a 3D view.
 
 - `path` is `[[t, x, y], …]`, `x` and `y` from 0 to 1 over the picture, `t` in seconds from the recording's beginning (not the layer's). A fourth value of 1 makes the pointer glide there as a hand does: `[[0, 0.5, 0.9], [1, 0.9, 0.06, 1]]` is enough for one move. End a glide about 0.3 s before its click.
 - `clicks` are `[{"t": 1.2, "until": 1.3, "x": 0.9, "y": 0.06}]`. Held longer than 0.25 s it is a drag: the ring stays while the path moves on.

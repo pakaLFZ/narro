@@ -25,9 +25,10 @@ from .store import SLUG, Refused
 RATE = 60
 SLOW = 4
 BEAT = 1 / 60
-FRAME = SLOW / RATE
 STAMP_SLACK = 0.0004
 LONGEST = 180
+LONGEST_DRAG = 60
+SLEPT_SECONDS = 1
 FIND_SECONDS = 3
 MOST_NAMED = 8
 APPEAR_SECONDS = 20
@@ -50,8 +51,12 @@ VERBS = {
     "press": set(),
     "drag": {"to"},
     "hover": set(),
-    "scroll": {"over"},
+    "scroll": set(),
     "wait": set(),
+}
+MAY_HAVE = {
+    "scroll": {"over"},
+    "drag": {"seconds"},
 }
 ON_ANY = {"say", "zoom", "hold"}
 
@@ -157,9 +162,9 @@ def check_step(step, number: int) -> None:
     verb = verbs[0] if verbs else "say"
     needed = VERBS.get(verb, set())
     for key in step:
-        if key != verb and key not in needed | ON_ANY:
+        if key != verb and key not in needed | MAY_HAVE.get(verb, set()) | ON_ANY:
             raise Refused(f"{where} has \"{key}\", which does not go with \"{verb}\".")
-    for key in needed - {"over"}:
+    for key in needed:
         if key not in step:
             raise Refused(f"{where} has \"{verb}\" without \"{key}\".")
     for key in ("open", "click", "press", "drag", "hover", "into", "over", "say"):
@@ -173,6 +178,8 @@ def check_step(step, number: int) -> None:
         raise Refused(f"{where}: \"wait\" is seconds, or a target to appear.")
     if "hold" in step and not (is_number(step["hold"]) and 0 <= step["hold"] <= LONGEST):
         raise Refused(f"{where}: \"hold\" is the seconds to rest after it.")
+    if "seconds" in step and not (is_number(step["seconds"]) and 0.1 <= step["seconds"] <= LONGEST_DRAG):
+        raise Refused(f"{where}: \"seconds\" is how long the drag lasts, from 0.1 to {LONGEST_DRAG}.")
     zoom = step.get("zoom", False)
     if zoom is not False and not (is_number(zoom) and 1 <= zoom <= 8):
         raise Refused(f"{where}: \"zoom\" is false, or a scale from 1 to 8.")
@@ -182,16 +189,20 @@ def check_step(step, number: int) -> None:
         raise Refused(f"{where}: \"to\" is a target, or [dx, dy] in pixels.")
 
 
-def check_steps(steps) -> None:
+def check_steps(steps, opens: bool = True) -> None:
     if not isinstance(steps, list) or not steps:
         raise Refused("The steps are a list such as [{\"open\": \"http://localhost:3000\"}, {\"click\": \"Save\"}].")
     for index, step in enumerate(steps):
         check_step(step, index + 1)
-    if "open" not in steps[0]:
+    if not opens:
+        for index, step in enumerate(steps):
+            if "open" in step:
+                raise Refused(f"Step {index + 1} opens a page, but the app is running already: leave it out.")
+    elif "open" not in steps[0]:
         raise Refused("Step 1 has to open a page: {\"open\": \"http://localhost:3000\"}.")
 
 
-def read_steps(path) -> list:
+def read_steps(path, opens: bool = True) -> list:
     """The steps in a JSON file; a page it opens by a relative path is beside that file."""
     path = Path(path)
     if not path.is_file():
@@ -200,7 +211,7 @@ def read_steps(path) -> list:
         steps = json.loads(path.read_text(encoding="utf-8"))
     except ValueError as reason:
         raise Refused(f"{path.name} is not JSON: {reason}")
-    check_steps(steps)
+    check_steps(steps, opens)
     for step in steps:
         if "open" in step and "://" not in step["open"]:
             step["open"] = str(path.parent.resolve() / Path(step["open"]).expanduser())
@@ -237,10 +248,12 @@ def ease(p: float) -> float:
 
 
 class Take:
-    """One recording: the page, its frames and what the mouse did, all in the clock of time.time(). The page's own time and the mouse go SLOW times slower than in the video, so that Chrome has the time to draw every frame of it."""
+    """One recording: the page, its frames and what the mouse did, all in the clock of time.time(). The page's own time and the mouse go slow times slower than in the video, so that Chrome has the time to draw every frame of it."""
 
-    def __init__(self, page, size, room: Path, served: dict):
+    def __init__(self, page, size, room: Path, served: dict, slow: float = SLOW):
         self.page = page
+        self.slow = slow
+        self.frame = slow / RATE
         self.wide, self.high = size
         self.room = room
         self.cdp = page.context.new_cdp_session(page)
@@ -252,6 +265,7 @@ class Take:
         self.actions = []
         self.moments = []
         self.dice = random.Random(7)
+        self.traced = True
 
     def keep(self, event) -> None:
         stamps = event["metadata"]
@@ -260,7 +274,7 @@ class Take:
         self.frames.append({
             "picture": picture,
             "stamp": stamps["timestamp"],
-            "monotonic": stamps["monotonicTimestamp"],
+            "monotonic": stamps.get("monotonicTimestamp", math.inf),
         })
         received = {
             "sessionId": event["sessionId"],
@@ -270,14 +284,18 @@ class Take:
     def slow_down(self) -> None:
         """Movements made in CSS, and the beats a page draws on, have a clock of their own. It runs from each page's beginning, so the rate is set before the first page opens."""
         rate = {
-            "playbackRate": 1 / SLOW,
+            "playbackRate": 1 / self.slow,
         }
         self.cdp.send("Animation.setPlaybackRate", rate)
 
     def begin(self, scale: float) -> None:
+        from playwright.sync_api import Error
         self.x, self.y = RESTING_PLACE[0] * self.wide, RESTING_PLACE[1] * self.high
         self.page.mouse.move(self.x, self.y)
-        self.page.context.browser.start_tracing(page=self.page, categories=["-*", FRAME_TRACE])
+        try:
+            self.page.context.browser.start_tracing(page=self.page, categories=["-*", FRAME_TRACE])
+        except Error:
+            self.traced = False  # an app may offer no trace; drawn_times() then goes by the stamps alone
         self.cdp.on("Page.screencastFrame", self.keep)
         options = {
             "format": "jpeg",
@@ -293,7 +311,8 @@ class Take:
             self.page.wait_for_timeout(20)
         self.page.wait_for_timeout(200)
         self.page.mouse.move(self.x, self.y)
-        self.start = self.page.evaluate(BEAT_DRAWN)
+        self.start = self.beat_drawn()
+        self.awake = time.time() - time.monotonic()
         self.seen = self.x, self.y
         self.places[self.start] = self.seen
 
@@ -301,42 +320,47 @@ class Take:
         """The frames' trace, once the last frames are in."""
         self.rest(END_SECONDS)
         self.end = time.time()
+        if self.end - time.monotonic() - self.awake > SLEPT_SECONDS:
+            raise Refused("The computer slept while this was recorded. Keep it awake, and record it again.")
         self.page.wait_for_timeout(200)
         self.cdp.remove_listener("Page.screencastFrame", self.keep)
         self.cdp.send("Page.stopScreencast")
-        return json.loads(self.page.context.browser.stop_tracing())
+        return json.loads(self.page.context.browser.stop_tracing()) if self.traced else {"traceEvents": []}
 
     def rest(self, seconds: float) -> None:
         """Seconds of the video."""
-        self.pause(seconds * SLOW)
+        self.pause(seconds * self.slow)
 
     def pause(self, seconds: float) -> None:
-        if time.time() + seconds - self.start > LONGEST * SLOW:
+        if time.time() + seconds - self.start > LONGEST * self.slow:
             raise Refused(f"The demo is over {LONGEST} s; make it shorter or cut it in two.")
         if seconds > 0:
             self.page.wait_for_timeout(seconds * 1000)
 
     def shares(self, seconds: float):
         """How much of a movement is done, at each frame of the video. The page gets it just after the frame before, so that it has beats to spare to draw it."""
-        first = frame = math.floor((time.time() - self.start) / FRAME)
+        first = frame = math.floor((time.time() - self.start) / self.frame)
         done = 0
         while done < 1:
-            frame = max(frame + 1, math.floor((time.time() - self.start) / FRAME))
-            self.pause(self.start + frame * FRAME + BEAT / 2 - time.time())
+            frame = max(frame + 1, math.floor((time.time() - self.start) / self.frame))
+            self.pause(self.start + frame * self.frame + BEAT / 2 - time.time())
             done = min(1, (frame - first) / (seconds * RATE))
             yield ease(done)
+
+    def beat_drawn(self) -> float:
+        return self.page.evaluate(BEAT_DRAWN)
 
     def note(self) -> float:
         """The beat at which the page drew what the mouse last did. The pointer is there from the first video frame that shows it, and until then where it was."""
         from playwright.sync_api import Error
         try:
-            beat = self.page.evaluate(BEAT_DRAWN)
+            beat = self.beat_drawn()
         except Error:
             beat = time.time()
-        frame = math.ceil((beat - self.start - BEAT / 2) / FRAME)
-        self.places.setdefault(self.start + (frame - 1) * FRAME, self.seen)
+        frame = math.ceil((beat - self.start - BEAT / 2) / self.frame)
+        self.places.setdefault(self.start + (frame - 1) * self.frame, self.seen)
         self.seen = self.x, self.y
-        self.places[self.start + frame * FRAME] = self.seen
+        self.places[self.start + frame * self.frame] = self.seen
         return beat
 
     def move(self, x: float, y: float) -> None:
@@ -378,7 +402,7 @@ class Take:
         """The one element a target names, of those that can be reached: a field's label, its placeholder, visible text, a selector, then a part of a text. One that is covered counts only when it is alone."""
         from playwright.sync_api import Error
         page = self.page
-        until = time.time() + seconds * SLOW
+        until = time.time() + seconds * self.slow
         while True:
             missed = []
             for named in (
@@ -483,7 +507,7 @@ class Take:
             self.rest(self.dice.uniform(0.045, 0.1) + (0.05 if letter == " " else 0))
         return action
 
-    def drag(self, target: str, to) -> dict:
+    def drag(self, target: str, to, seconds: float = DRAG_SECONDS) -> dict:
         action = self.reach(target)
         from_x, from_y = self.x, self.y
         action["t"] = self.press()
@@ -494,13 +518,32 @@ class Take:
             x, y = self.middle(self.box(self.find(to, pointed=False)))
         if not (0 <= x < self.wide and 0 <= y < self.high):
             raise Refused("the drag ends outside the visible part of the page; scroll first.")
-        self.travel(x, y, DRAG_SECONDS)
+        self.travel(x, y, seconds)
         self.let_go()
         across, down = (x - from_x) / self.wide, (y - from_y) / self.high
         low, high = action["low"], action["high"]
         action["low"] = max(0, min(low[0], low[0] + across)), max(0, min(low[1], low[1] + down))
         action["high"] = min(1, max(high[0], high[0] + across)), min(1, max(high[1], high[1] + down))
         return action
+
+    def open(self, place: str) -> None:
+        self.page.goto(address_of(place, self.served), wait_until="load", timeout=OPEN_SECONDS * 1000)
+
+    def follow(self, steps: list, scale: float) -> None:
+        """Every step in turn, recorded from when the first page is open."""
+        from playwright.sync_api import Error
+        for index, step in enumerate(steps):
+            try:
+                if index == 0:
+                    step = dict(step)
+                    if "open" in step:
+                        self.open(step.pop("open"))
+                    self.begin(scale)
+                self.act(step)
+            except Refused as reason:
+                raise Refused(f"Step {index + 1}: {reason}")
+            except Error as reason:
+                raise Refused(f"Step {index + 1}: {str(reason).splitlines()[0]}")
 
     def act(self, step: dict) -> None:
         if "say" in step:
@@ -510,7 +553,7 @@ class Take:
             })
         action = None
         if "open" in step:
-            self.page.goto(address_of(step["open"], self.served), wait_until="load", timeout=OPEN_SECONDS * 1000)
+            self.open(step["open"])
         elif "click" in step:
             action = self.click(step["click"])
         elif "type" in step:
@@ -520,7 +563,7 @@ class Take:
                 self.keep_secrets()
             self.page.keyboard.press(step["press"])
         elif "drag" in step:
-            action = self.drag(step["drag"], step["to"])
+            action = self.drag(step["drag"], step["to"], step.get("seconds", DRAG_SECONDS))
         elif "hover" in step:
             self.reach(step["hover"])
         elif "scroll" in step:
@@ -647,15 +690,14 @@ def rounded(values: dict) -> dict:
     return kept
 
 
-def write_video(settings: dict, frames: list, times: list, start: float, count: int, target: Path) -> None:
+def write_video(settings: dict, frames: list, times: list, moments: list, size: tuple, target: Path) -> None:
     """Each video frame is the last picture the page had drawn by then."""
     command = [str(Path(settings["ffmpeg_bin"]) / "ffmpeg"), "-v", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(RATE), "-i", "-"]
-    command += ["-vf", f"scale=in_range=pc:in_color_matrix=bt601:{BT709}"]
+    command += ["-vf", f"scale={size[0]}:{size[1]}:in_range=pc:in_color_matrix=bt601:{BT709}"]
     command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-movflags", "+faststart", str(target)]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE) as maker:
         shown = 0
-        for index in range(count):
-            moment = start + index * FRAME + BEAT / 2
+        for moment in moments:
             while shown + 1 < len(frames) and times[shown + 1] <= moment:
                 shown += 1
             try:
@@ -672,6 +714,47 @@ def name_of(steps: Path) -> str:
     return f"demo-{hashlib.sha256(str(Path(steps).resolve()).encode()).hexdigest()[:8]}-"
 
 
+def develop(settings: dict, take: Take, trace: dict, room: Path, folder: Path, name: str, size: tuple) -> dict:
+    """A finished take as folder/<name>.mp4 at the page's true speed, and what a screen layer holds."""
+    count = round((take.end - take.start) / take.frame)
+    moments = []
+    for index in range(count):
+        moments.append(take.start + index * take.frame + BEAT / 2)
+    film = room / f"{name}.mp4"
+    write_video(settings, take.frames, drawn_times(trace, take.frames), moments, size, film)
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.move(film, folder / f"{name}.mp4")
+
+    path = []
+    for moment in sorted(take.places):
+        x, y = take.places[moment]
+        point = [round(max(0, moment - take.start) / take.slow, 4), round(x / take.wide, 4), round(y / take.high, 4)]
+        if path and point[0] <= path[-1][0]:
+            path.pop()
+        path.append(point)
+    for timed in [*take.clicks, *take.actions, *take.moments]:
+        timed["t"] = max(0.0, timed["t"] - take.start) / take.slow
+        if "until" in timed:
+            timed["until"] = (timed["until"] - take.start) / take.slow
+    clicks = []
+    for click in take.clicks:
+        clicks.append(rounded(click))
+    moments = []
+    for moment in take.moments:
+        moments.append(rounded(moment))
+    return {
+        "src": f"media/{name}.mp4",
+        "duration": round(count / RATE, 4),
+        "width": size[0],
+        "height": size[1],
+        "path": simplify(path),
+        "clicks": clicks,
+        "zooms": make_zooms(take.actions, count / RATE),
+        "moments": moments,
+    }
+
+
 def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800), scale=2) -> dict:
     """Plays the steps and writes folder/<name>.mp4; returns what a screen layer holds: src, path, clicks and zooms, with the captions' moments."""
     check_steps(steps)
@@ -680,7 +763,7 @@ def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800),
     if round(size[0] * scale) % 2 or round(size[1] * scale) % 2:
         raise Refused(f"{size[0]} x {size[1]} at scale {scale} is not an even number of pixels each way.")
     try:
-        from playwright.sync_api import Error, sync_playwright
+        from playwright.sync_api import sync_playwright
     except ImportError:
         raise Refused("Demos of web pages need Playwright. Install it with: pip install \"narro[demo]\"")
     room = Path(tempfile.mkdtemp(prefix="narro-demo-"))
@@ -697,58 +780,14 @@ def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800),
                 page.add_init_script(SLOW_CLOCK + WATCH)
                 take = Take(page, size, room, served)
                 take.slow_down()
-                for index, step in enumerate(steps):
-                    try:
-                        if index == 0:
-                            page.goto(address_of(step["open"], served), wait_until="load", timeout=OPEN_SECONDS * 1000)
-                            take.begin(scale)
-                            step = dict(step)
-                            step.pop("open")
-                        take.act(step)
-                    except Refused as reason:
-                        raise Refused(f"Step {index + 1}: {reason}")
-                    except Error as reason:
-                        raise Refused(f"Step {index + 1}: {str(reason).splitlines()[0]}")
+                take.follow(steps, scale)
                 trace = take.finish()
             finally:
                 browser.close()
-        times = drawn_times(trace, take.frames)
-        count = round((take.end - take.start) / SLOW * RATE)
-        made = room / f"{name}.mp4"
-        write_video(settings, take.frames, times, take.start, count, made)
-        folder = Path(folder)
-        folder.mkdir(parents=True, exist_ok=True)
-        shutil.move(made, folder / f"{name}.mp4")
+        made = develop(settings, take, trace, room, folder, name, (round(size[0] * scale), round(size[1] * scale)))
     finally:
         for server in served.values():
             server.shutdown()
             server.server_close()
         shutil.rmtree(room, ignore_errors=True)
-
-    path = []
-    for moment in sorted(take.places):
-        x, y = take.places[moment]
-        point = [round(max(0, moment - take.start) / SLOW, 4), round(x / size[0], 4), round(y / size[1], 4)]
-        if path and point[0] <= path[-1][0]:
-            path.pop()
-        path.append(point)
-    for timed in [*take.clicks, *take.actions, *take.moments]:
-        timed["t"] = max(0.0, timed["t"] - take.start) / SLOW
-        if "until" in timed:
-            timed["until"] = (timed["until"] - take.start) / SLOW
-    clicks = []
-    for click in take.clicks:
-        clicks.append(rounded(click))
-    moments = []
-    for moment in take.moments:
-        moments.append(rounded(moment))
-    return {
-        "src": f"media/{name}.mp4",
-        "duration": round(count / RATE, 4),
-        "width": round(size[0] * scale),
-        "height": round(size[1] * scale),
-        "path": simplify(path),
-        "clicks": clicks,
-        "zooms": make_zooms(take.actions, count / RATE),
-        "moments": moments,
-    }
+    return made

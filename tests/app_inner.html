@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>A drawing inside an app</title>
+<style>
+  body { margin: 0; background: #fff; overflow: hidden; }
+  div { position: absolute; width: 60px; height: 60px; }
+  #held { left: 570px; top: 170px; background: #e5007a; }
+  #turning { left: 0; top: 0; background: #00a000; }
+</style>
+<div id="turning"></div>
+<div id="held"></div>
+<script>
+  /* A picture takes 26 ms, as a 3D one did in a real app: too slow for 60 frames a second. */
+  window.drawing = 26;
+  const work = (now) => { const until = now() + window.drawing; while (now() < until); };
+  const real = performance.now.bind(performance);
+  const held = document.getElementById("held");
+  const turning = document.getElementById("turning");
+  let place = null;
+  addEventListener("mousedown", (event) => { place = [event.clientX, event.clientY]; });
+  addEventListener("mouseup", () => { place = null; });
+  addEventListener("mousemove", (event) => { if (place) place = [event.clientX, event.clientY]; });
+  const began = performance.now();
+  const draw = () => {
+    work(real);
+    turning.style.transform = `translateX(${((performance.now() - began) * 0.1) % 1100}px)`;
+    if (place) held.style.transform = `translate(${place[0] - 600}px, ${place[1] - 200}px)`;
+    requestAnimationFrame(draw);
+  };
+  requestAnimationFrame(draw);
+</script>
+</html>
