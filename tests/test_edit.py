@@ -12,6 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from narro import film as films
 from narro import render as engine
+from test_loop import add_version
 
 SHOTS = os.environ.get("NARRO_SHOTS")
 
@@ -524,6 +525,18 @@ def test_the_row_starts_at_the_edge_in_full_screen(desk):
         page.evaluate("window.isFull = false")
         page.set_viewport_size({"width": 1440, "height": 900})
         page.wait_for_timeout(200)
+        assert box_of(back)["x"] == beside_lights
+
+        # The real window still says full screen at its last resize, and lets go of it half a second later without another.
+        page.evaluate("window.isFull = true")
+        page.set_viewport_size({"width": 1500, "height": 900})
+        expect(page.locator("html[data-full]")).to_have_count(1)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(200)
+        assert box_of(back)["x"] == pytest.approx(8, abs=1)
+        page.wait_for_timeout(300)
+        page.evaluate("window.isFull = false")
+        expect(page.locator("html[data-full]")).to_have_count(0)
         assert box_of(back)["x"] == beside_lights
         browser.close()
 
@@ -1233,14 +1246,13 @@ def test_comments_show_on_the_timeline(desk):
         page.keyboard.type("Slower here")
         page.keyboard.press("Enter")
         page.get_by_role("button", name="Select (V)").click()
-        pin = page.get_by_role("button", name="Comment: Slower here")
-        expect(pin).to_be_visible()
-        assert time_at(page, middle(pin)[0]) == pytest.approx(4, abs=0.05)
+        slower = page.get_by_role("button", name="Comment: Slower here")
+        expect(slower).to_be_visible()
+        assert dot_time(page, slower) == pytest.approx(4, abs=0.05)
         page.keyboard.press("Home")
         settled(page)
         assert page.locator("#now b").inner_text() == "0:00.00"
-        shot(page, "comment-pin")
-        pin.click()
+        slower.click()
         assert page.locator("#now b").inner_text() == "0:04.00"
         expect(page.locator(".card.on")).to_contain_text("Slower here")
         browser.close()
@@ -1334,6 +1346,183 @@ def test_the_picture_comes_when_the_server_was_away(desk, tmp_path):
         page.goto(f"{url}v/clip")
         page.wait_for_function("document.getElementById('film').contentDocument?.querySelector('video')?.readyState === 4", timeout=20000)
         assert len(refused) == 4
+        browser.close()
+
+
+def dot_time(page, comment):
+    return time_at(page, box_of(comment)["x"] + 9)
+
+
+def test_comments_have_a_row_of_their_own(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        row = page.locator(".track.comments")
+        assert row.count() == 0
+
+        def write(number, frame, end, text):
+            note = {
+                "kind": "note",
+                "id": f"{number:032x}",
+                "v": 0,
+                "frame": frame,
+                "end": end,
+                "text": text,
+            }
+            studio.apply("clip", note)
+            return page.get_by_role("button", name=f"Comment: {text}")
+
+        stretch = write(1, 60, 150, "The whole entrance is too fast")
+        inside = write(2, 120, None, "Slower here")
+        beside = write(3, 121, None, "And softer")
+        fixed = write(4, 200, None, "A warmer grey")
+        done = write(5, 240, None, "Louder")
+        first = write(6, 0, None, "Begin on the picture")
+        last = write(7, 299, None, "Hold the end")
+        resolve = {
+            "kind": "status",
+            "note": f"{5:032x}",
+            "status": "done",
+        }
+        studio.apply("clip", resolve)
+        narro("reply", "clip", f"{4:032x}", "Warmer now.", "--fixed")
+        expect(row.locator(".comment.done")).to_have_count(1)
+        everyone = [stretch, inside, beside, fixed, done, first, last]
+        expect(row.locator(".comment")).to_have_count(len(everyone))
+        expect(row.locator(".head")).to_have_text("Comments")
+        assert page.locator(".ruler button").count() == 0
+
+        # Each stands at its moment, and none lies on another.
+        def check_places():
+            boxes = []
+            for comment in everyone:
+                boxes.append(box_of(comment))
+            for index, one in enumerate(boxes):
+                for other in boxes[index + 1:]:
+                    assert one["x"] + one["width"] <= other["x"] or other["x"] + other["width"] <= one["x"] or one["y"] + one["height"] <= other["y"] or other["y"] + other["height"] <= one["y"]
+            space = box_of(row)
+            for each in boxes:
+                assert each["width"] >= 15 and space["y"] <= each["y"] and each["y"] + each["height"] <= space["y"] + space["height"]
+            for comment, moment in [(inside, 4), (beside, 121 / 30), (fixed, 200 / 30), (done, 8)]:
+                assert dot_time(page, comment) == pytest.approx(moment, abs=0.03)
+            start = box_of(stretch)["x"]
+            long = stretch.evaluate("node => parseFloat(getComputedStyle(node, '::after').width)")
+            assert time_at(page, start) == pytest.approx(2, abs=0.02) and time_at(page, start + long) == pytest.approx(5, abs=0.02)
+
+        check_places()
+        expect(stretch.locator("span")).to_have_text("The whole entrance is too fast")
+        assert last.locator("span").count() == 0
+        looks = set()
+        for comment in [inside, fixed, done]:
+            looks.add(comment.evaluate("node => { const dot = getComputedStyle(node, '::before'); return dot.backgroundColor + dot.boxShadow; }"))
+        assert len(looks) == 3
+
+        # A press on one goes to its moment and opens it; the chosen layer stays chosen.
+        page.locator(".track[data-id='hook'] .head").click()
+        page.mouse.click(*middle(stretch))
+        assert page.locator("#now b").inner_text() == "0:02.00"
+        expect(page.locator(".card.on")).to_contain_text("The whole entrance is too fast")
+        expect(page.locator(".card.on")).to_be_visible()
+        assert page.locator(".track[data-id='hook'] .bar.on").count() == 1
+        page.get_by_role("button", name="Design", exact=True).click()
+        stretch.click()
+        expect(page.locator(".card.on")).to_be_visible()
+
+        # The row goes along with zoom and scrolling; its name stays at the left.
+        names = box_of(row.locator(".head"))["x"]
+        for _ in range(3):
+            page.get_by_role("button", name="Zoom in").click()
+        check_places()
+        lane = box_of(page.locator(".track[data-id='hook']"))
+        apart = box_of(row)["y"] - lane["y"]
+        wheel(page, 800, lane["y"] + 10, 150, 0)
+        wheel(page, 800, lane["y"] + 10, 0, 40)
+        rows = rows_of(page)
+        assert rows["scrolled"] > 100 and rows["down"] > 20
+        check_places()
+        assert box_of(row)["y"] - box_of(page.locator(".track[data-id='hook']"))["y"] == apart
+        assert box_of(row.locator(".head"))["x"] == names
+
+        # Without room the words give way, and the dots stay apart.
+        page.set_viewport_size({"width": 720, "height": 480})
+        page.keyboard.press("Shift+z")
+        page.wait_for_timeout(200)
+        check_places()
+        browser.close()
+
+
+def test_the_playhead_stays_under_the_pointer_in_review(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    add_version(settings, studio, "clip", 1, "white")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.get_by_role("button", name="Mode: Edit").click()
+        page.get_by_role("menuitem", name="Review").click()
+        page.wait_for_function("document.getElementById('video').readyState >= 2 && !document.getElementById('video').seeking")
+        strip = box_of(page.locator("#strip-pictures"))
+        y = strip["y"] + strip["height"] / 2
+        frame = strip["width"] / 120
+
+        def at(part):
+            page.mouse.move(strip["x"] + part * strip["width"], y)
+            assert middle(page.locator("#playhead"))[0] == pytest.approx(strip["x"] + part * strip["width"], abs=frame)
+
+        page.mouse.move(strip["x"] + 0.1 * strip["width"], y)
+        page.mouse.down()
+        for step in range(11, 60, 2):
+            at(step / 100)
+
+        # A seek that takes long, and one that is over before the page has heard of it.
+        page.evaluate("Object.defineProperty(document.getElementById('video'), 'seeking', { configurable: true, get: () => true })")
+        for part in (0.7, 0.8, 0.5):
+            at(part)
+        page.evaluate("Object.defineProperty(document.getElementById('video'), 'seeking', { configurable: true, get: () => false })")
+        at(0.3)
+        page.evaluate("delete document.getElementById('video').seeking")
+        page.mouse.up()
+        page.wait_for_function("!document.getElementById('video').seeking")
+        page.wait_for_timeout(300)
+        assert middle(page.locator("#playhead"))[0] == pytest.approx(strip["x"] + 0.3 * strip["width"], abs=frame)
+        assert page.evaluate("document.getElementById('video').currentTime") == pytest.approx(1.2, abs=0.04)
+        browser.close()
+
+
+def test_esc_leaves_the_comment_tool_and_not_full_screen(desk):
+    """The Mac window leaves full screen for an Esc the page did not use."""
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.evaluate("addEventListener('keydown', (event) => { window.used = event.defaultPrevented; })")
+        field = page.locator("#comment-bar textarea")
+        select = page.get_by_role("button", name="Select (V)")
+
+        def escape():
+            page.keyboard.press("Escape")
+            return page.evaluate("window.used")
+
+        assert not escape()
+        for words in ("", "Half a thought"):
+            for typing in (True, False):
+                page.mouse.move(*on_frame(page, 900, 1600))
+                page.keyboard.press("r")
+                expect(field).to_be_focused()
+                page.keyboard.type(words)
+                if not typing:
+                    field.evaluate("node => node.blur()")
+                assert escape()
+                expect(page.locator("#comment-bar")).to_be_hidden()
+                expect(select).to_have_attribute("aria-pressed", "true")
+                assert not escape()
+        assert studio.read_talk("clip")["notes"] == []
+
+        # A chosen layer is let go first.
+        page.locator(".track[data-id='hook'] .head").click()
+        assert escape()
+        expect(page.locator(".bar.on")).to_have_count(0)
+        assert not escape()
         browser.close()
 
 
