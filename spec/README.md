@@ -30,6 +30,14 @@ Asked for by the user, 2026-12-26: "make a module on fornax that allows u to mak
 
 Checked by `tests/test_loop.py`: a drawn note reaches the agent with its exact frame, the fix comes back, and a wrong address is refused.
 
+"each subsession can add features based on industry standard. ie, features for human reviewer, not just agents"
+
+- **Two versions side by side** (S, or the button beside the sound). They play, step and scrub together, as in [Frame.io's comparison viewer](https://help.frame.io/en/articles/9952618-comparison-viewer) and [ReviewStudio](https://reviewstudio.com/?p=16821). One of the two is heard, as in [Wipster](https://www.streamingmedia.com/Producer/Articles/News/Featured-News/Wipster-Launches-New-Side-by-Side-Version-Comparison-132180.aspx). The left one is the version under review: it has the comments and the filmstrip. Each side has its own menu of versions, and C changes them over. The shorter one waits on its last frame. Esc closes the second, and its clip is let go of.
+- **The picture under the pointer** along the filmstrip, with its time, as [Adobe Firefly's skimmer](https://helpx.adobe.com/sg/firefly/web/firefly-video-editor/work-with-timeline/enable-or-disable-skimmer-in-timeline.html) and [Mux's hover previews](https://www.mux.com/docs/guides/create-timeline-hover-previews) do. The playhead stays. It is the nearest of the 24 pictures the filmstrip is made of, so nothing more is loaded; the time is exact, the picture near.
+- **J, K and L** go back, stop and go forward, as in [Frame.io](https://help.frame.io/en/articles/9105337-keyboard-shortcuts): each press doubles the speed, up to 8. Browsers do not play backwards, so J shows one frame after another without sound. The loop is Shift L here; in Edit it is still L.
+- **Down and Up** go to the next comment and the one before. Frame.io's list has no key for it; in Edit the same two keys go to the next cut and the one before.
+- Checked by `tests/test_reviewing.py` in Chrome and in WebKit.
+
 ## The Mac app
 
 "then u build the app on mac as well, in the same style as folio (u need to update its git first as it has been updated a lot) use clapperboard as icon"

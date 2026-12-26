@@ -92,7 +92,7 @@ To animate by hand, press the record button, move the playhead, then move the la
 | Cmd C, X, V, D, A | copy, cut, paste, duplicate, choose all |
 | Cmd + and Cmd -, Cmd or Ctrl and scroll, or pinch | zoom the timeline |
 
-When you review a rendered version: Space, the arrows (a frame, with Shift a second), I and O to mark a range, C to see the version before, L to loop the range, M for sound, H to hide the timeline.
+When you review a rendered version: Space, the arrows (a frame, with Shift a second), I and O to mark a range, C to see the version before, S for two versions side by side, J, K and L to go back, stop and go forward (faster with each press), Shift L to loop the range, Down and Up for the next comment and the one before, M for sound, H to hide the timeline.
 
 ## Work with Claude
 
