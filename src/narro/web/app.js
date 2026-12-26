@@ -124,6 +124,7 @@ const frameNow = () => (current ? scrub ?? Math.min(current.frames - 1, Math.flo
 
 function seekFrame(frame) {
   if (!current) return;
+  scrub = null;
   const target = Math.max(0, Math.min(current.frames - 1, frame));
   const time = (target + 0.5) / current.fps;
   if (video.readyState === 0) wanted = time;
@@ -984,7 +985,7 @@ function drawComposer() {
 }
 
 function draw() {
-  desk.notes = state?.notes.filter((note) => note.v === 0 && note.frame !== null && note.status !== "done") ?? [];
+  desk.notes = state?.notes.filter((note) => note.v === 0 && note.frame !== null) ?? [];
   tell("notes");
   drawTop();
   drawTransport();
@@ -1026,11 +1027,7 @@ video.addEventListener("loadedmetadata", () => {
 });
 video.addEventListener("seeked", () => {
   $("hold").hidden = true;
-  if (scrub !== null) {
-    const frame = scrub;
-    scrub = null;
-    seekFrame(frame);
-  }
+  if (scrub !== null) seekFrame(scrub);
   drawTime();
 });
 video.addEventListener("error", () => video.src && toast("The video did not load. Reload the page."));
@@ -1126,11 +1123,11 @@ function editKeys(event) {
     End: () => seek(desk.film.duration),
     Backspace: remove,
     Delete: remove,
-    Escape: () => {
-      if (!one && desk.stretch) return mark(null);
+    Escape: (one || desk.stretch) && (() => {
+      if (!one) return mark(null);
       dropKeyChoice();
       pick([]);
-    },
+    }),
     Enter: () => layer?.type === "text" && type(one),
     t: addText,
     s: () => !isPoster() && split(),
@@ -1240,7 +1237,12 @@ onChange((what) => {
   comments.draw();
 });
 onChange((what) => what === "cinema" && cinema());
-onChange((what) => what?.note && open(what.note));
+onChange((what) => {
+  if (!what?.note) return;
+  if ($("notes").hidden) selected = null;
+  setTab("notes");
+  open(what.note);
+});
 onChange((what) => what?.record && (recording ? stopRecording() : chooseRecording(what.record)));
 new ResizeObserver(() => requestAnimationFrame(drawRail)).observe($("rail"));
 markPanes();
