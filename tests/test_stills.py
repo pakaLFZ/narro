@@ -139,8 +139,10 @@ def test_the_scenes_hold_no_video(desk):
         # Only the scene whose look changed is drawn again, and its clip follows the new place in the file.
         page.evaluate("for (const mini of document.querySelectorAll('#sheets .mini')) new MutationObserver(() => { mini.drawn = true; }).observe(mini, { childList: true, subtree: true, attributes: true })")
         before = len(stills_asked())
-        film["layers"][0]["from"] = 1.4
-        (script / "film.json").write_text(json.dumps(film))
+        page.evaluate("""async () => {
+          const { change } = await import(new URL("film.js", document.baseURI));
+          change([{ do: "layer", id: "plain", set: { from: 1.4 } }]);
+        }""")
         page.wait_for_function("document.querySelector('#sheets .mini').drawn")
         page.wait_for_timeout(300)
         assert near(colour_of(0), "blue")

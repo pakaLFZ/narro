@@ -1331,11 +1331,15 @@ def test_a_clip_that_is_late_catches_up(desk, tmp_path):
 def test_the_picture_comes_when_the_server_was_away(desk, tmp_path):
     settings, studio, url, narro, wait = desk
     film_with_a_clip(settings, studio, narro, tmp_path)
-    refused = []
+    refused = {
+        "page": 0,
+        "clip": 0,
+    }
 
     def away(route):
-        if len(refused) < 4:
-            refused.append(route.request.url)
+        kind = "clip" if "/media/" in route.request.url else "page"
+        if refused[kind] < 2:
+            refused[kind] += 1
             return route.abort("connectionrefused")
         return route.continue_()
 
@@ -1345,7 +1349,7 @@ def test_the_picture_comes_when_the_server_was_away(desk, tmp_path):
         page.route(re.compile(r"/stage/clip/($|media/)"), away)
         page.goto(f"{url}v/clip")
         page.wait_for_function("document.getElementById('film').contentDocument?.querySelector('video')?.readyState === 4", timeout=20000)
-        assert len(refused) == 4
+        assert set(refused.values()) == {2}
         browser.close()
 
 
