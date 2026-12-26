@@ -145,6 +145,7 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 - Zoom keeps the moment under the pointer in its place, else the playhead, else the middle. The closest look is 1200 px a second, 40 px a frame at 30 frames. Fit is a state: the film stays fitted when the window or its length changes.
 - While playing, the rows turn a page when the playhead reaches the edge. Someone who scrolled away is left there. A bar held at the edge of the rows scrolls them on.
 - Taking time out goes through every row, and so do the scenes and the sound effects, as one step to undo. A locked row stays. A sound or a video that runs across is cut in two there; anything else gets shorter. A music style fits itself to the scenes again; a track of your own is not cut.
+- `narro scene` does the same from the command line, at the end of a scene, by the same rules; what is seen until that end is seen until the new one. `tests/test_scene.py` compares it with the editor on one film.
 - Speed is a field of the layer, 0.5 to 8, kept at the same pitch. The editor, the mix and the render play it alike.
 - Checked by `tests/test_edit.py` in Chrome and in WebKit, with real drags and wheels, at 1440 x 900 and 720 x 480, light and dark: the button and what stays, the height, the scroll bar and the playhead by pixel, zoom around the pointer, following, the marked stretch, time taken out and put in, comments, and a clip at twice its speed measured in the rendered file.
 

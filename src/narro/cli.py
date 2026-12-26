@@ -232,6 +232,10 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("--fade", type=float, default=0, help="seconds one folder fades into the next, within its rest")
     verb.add_argument("--crop", help="the part to keep, before any turn: 1080x1080 around the middle, or 1080x1080+60+0 from the top left")
     verb.add_argument("--turn", choices=["left", "right"], help="a quarter turn of the finished picture")
+    verb = verbs.add_parser("scene", help="make a scene longer or shorter, and move everything after it along")
+    verb.add_argument("slug")
+    verb.add_argument("name", help="the scene's name, as `narro check` prints it")
+    verb.add_argument("--length", type=float, required=True, help="the seconds it is to last")
     verb = verbs.add_parser("move", help="put a video in a folder of the list, or take it out")
     verb.add_argument("slug")
     verb.add_argument("folder", nargs="?", help="left out, the video goes back to the list itself")
@@ -331,6 +335,44 @@ def set_music(args, settings: dict, studio: Studio) -> None:
     studio.set_music(args.slug, score)
     changed(settings, args.slug)
     print("No music." if score is None else script / "music.json")
+
+
+def change_scene(args, settings: dict, studio: Studio) -> None:
+    from . import film as films
+    from . import render as engine
+    from . import sound
+    from .retime import resize
+    film = studio.film(args.slug)
+    if film is None:
+        raise Refused(f"{args.slug} is a page of its own, so its scenes are changed in its script.")
+    script = studio.folder(args.slug) / "script"
+    score = sound.read_score(script)
+    sound.resolve(score, film["duration"], films.scenes_of(film))
+    hits = score.get("hits", []) if score else []
+    edits, moved, met = resize(film, hits, args.name, args.length)
+    studio.edit(args.slug, edits)
+    if hits:
+        studio.set_music(args.slug, dict(score, hits=moved))
+    changed(settings, args.slug)
+    film = studio.film(args.slug)
+    for scene in films.scenes_of(film):
+        print(f"{scene['start']:6.2f} s  {scene['name']}, {scene['duration']:g} s")
+    for says, layers in (
+        ("shown until the scene's new end", met["longer"]),
+        ("ran across the scene's end, so longer or shorter", met["stretched"]),
+        ("ran across the scene's end, so cut in two there", met["cut"]),
+        ("lay in the time taken out, so removed", met["removed"]),
+        ("locked, so not moved", met["locked"]),
+    ):
+        if layers:
+            print(f"{says}: {', '.join(layers)}")
+    for layer in film["layers"]:
+        if layer["id"] in met["longer"] and films.moving_picture(layer) and (script / layer["src"]).exists():
+            left = engine.media_facts(settings, script / layer["src"])["duration"] - layer["from"] - (layer["end"] - layer["start"]) * layer.get("speed", 1)
+            if left < -1 / film["fps"]:
+                print(f"{layer['id']} has no pictures for its last {-left:.2f} s: make {layer['src']} longer, or end the layer sooner")
+    if score and score.get("sections"):
+        print("The music is written out in sections, which do not follow the scenes: change their beats in music.json.")
 
 
 def find_video(settings: dict, studio: Studio, asked: str) -> Path:
@@ -456,6 +498,8 @@ def run(args, settings: dict) -> None:
         from .clip import join_pictures
         says = join_pictures(settings, args.folder, args.fps, media / f"{args.name}.mp4", args.crop, args.turn, alongs=args.along, seconds=args.seconds, soft=args.soft, rest=args.rest, hold=args.hold, fade=args.fade)
         print(media / f"{args.name}.mp4", *says, sep="\n")
+    elif args.verb == "scene":
+        change_scene(args, settings, studio)
     elif args.verb == "move":
         from .library import move
         move(studio, args.slug, args.folder)
