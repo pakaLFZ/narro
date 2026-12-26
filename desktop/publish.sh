@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes the narro.app that is given to others: all it runs on inside, signed with the Developer ID of this Mac's keychain, checked by Apple, in a disk image that is signed and checked as well.
+# Only when a version for others is wanted; build.sh is for every other update. Makes the narro.app that is given to others: all it runs on inside, signed with the Developer ID of this Mac's keychain, checked by Apple, in a disk image that is signed and checked as well.
 # Usage: publish.sh PROFILE, the name under which `xcrun notarytool store-credentials` kept the account; without it nothing goes to Apple, and other Macs refuse the app.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
