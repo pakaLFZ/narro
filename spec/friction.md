@@ -38,3 +38,22 @@ Measured from the session's own log for the first cavitas video, 95 turns: 142 t
 | Takes repeated because a step or a view was wrong | about 18 of 24 takes | the rehearsal above |
 | Pictures opened to check a shot | 35 | one sheet a take, made by the command itself |
 | Finding out why frames repeated | 6 turns | `narro demo` says how many frames repeat while something moves |
+
+## Scripts written by hand, and which should be tools
+
+"also take a note of all the code u write and evaluate if there is opporunitiy for sharable tools to make things faster"
+
+Counted for the cavitas video. "Rewritten" is how many times nearly the same script was written again.
+
+| What the script does | Scripts | Rewritten | Should become | Where | Status |
+|---|---|---|---|---|---|
+| Draws an exported cavitas page one exact picture per frame, over a path of camera, step and settings | mdfilm, hopfilm, hopfilma to hopfilmd, peek, peek2, peek3, stills | 9 | `cavitas film PAGE PLAN.json`: a plan of passes, each with settings, an ease and seconds; it waits for each step, shares the work over several browsers and writes one clip | cavitas | unaddressed |
+| Waits until the page really shows a step between two images | inside all of the above | 4 | One call, `window.cavitas.place(step)`, that resolves when the picture shows it. `setPhase` answering true was not enough: 37 of 990 pictures were wrong | cavitas | unaddressed |
+| Finds frames that repeat, jump or do not fit between their neighbours | lag, badsteps, and three written in the shell | 5 | `narro check --clip FILE`: repeats, jumps and odd frames, and the same words at the end of `narro clip` and `narro demo` | narro | unaddressed |
+| Joins crossings with rests, holds and fades | hopjoin, hopjoina, hopjoinb | 3 | `narro clip` with several folders, `--hold` and `--fade` | narro | unaddressed |
+| Puts new takes in the film and moves every later scene along | film, film2 to film6 | 6 | `narro scene SLUG NAME --length S`: a scene grows or shrinks and what follows moves with it | narro | unaddressed |
+| Makes one sheet of pictures from settings to compare | peek, probe to probe4, look1, ui to ui4 | 11 | `cavitas shot` with several settings on one sheet | cavitas | unaddressed |
+| Filming a real app slowed down and played at true speed | vsslow, vsslowa, vscut, clock6 | 4 | `narro record --slow 6 --page PORT` | narro | unaddressed |
+| Blurs a quick zoom | blur | 1 | Stays a script: used once | | addressed |
+
+The first two are worth the most: the pictures of one hop were made four times today, and each time took a new script and two to nine minutes.
