@@ -20,6 +20,7 @@ def desk(tmp_path):
     settings |= {
         "studio": str(tmp_path / "studio"),
         "port": port,
+        "reveal_command": [],
     }
     config = tmp_path / "config.json"
     config.write_text(json.dumps(settings))

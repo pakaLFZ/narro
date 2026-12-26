@@ -336,7 +336,10 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
             if name in shared:
                 return self.answer(200, shared[name].read_bytes(), mimetypes.guess_type(name)[0] or "font/woff2", "no-cache")
             if films.MEDIA.match(name):
-                return self.file(studio.folder(slug) / "script" / name, "no-cache")
+                clip = studio.folder(slug) / "script" / name
+                if clip.exists() and clip.suffix.lower() in {".mp4", ".mov", ".m4v"}:
+                    clip = render.light_copy(settings, clip, studio.folder(slug) / ".cache")
+                return self.file(clip, "no-cache")
             return self.answer(404, b"Not found", "text/plain")
 
         def do_POST(self):
