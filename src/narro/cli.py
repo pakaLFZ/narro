@@ -219,6 +219,15 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("--at", type=float, default=0, help="the second of the film a new layer starts at")
     verb.add_argument("--size", default="1280x800", help="the page's size, such as 1280x800 or 390x844")
     verb.add_argument("--captions", action="store_true", help="put what the steps say in a captions layer")
+    verb = verbs.add_parser("record", help="play steps in an app that is running, slowed down while it is filmed and at its true speed in the film; the rest is as with demo")
+    verb.add_argument("slug")
+    verb.add_argument("steps", help="a JSON file of steps, as for demo but without \"open\"")
+    verb.add_argument("--page", type=int, required=True, metavar="PORT", help="the app's debugging port: it was started with --remote-debugging-port=PORT")
+    verb.add_argument("--window", help="words of the page's title or address, when the app has several")
+    verb.add_argument("--slow", type=float, default=6, help="how many times slower the app runs while it is filmed, 1 to 16")
+    verb.add_argument("--into", help="the screen layer to fill; left out, the one these steps made before, or a new one")
+    verb.add_argument("--at", type=float, default=0, help="the second of the film a new layer starts at")
+    verb.add_argument("--captions", action="store_true", help="put what the steps say in a captions layer")
     verb = verbs.add_parser("clip", help="join numbered pictures into a clip in the video's media folder, at a steady speed of movement if asked")
     verb.add_argument("slug")
     verb.add_argument("folder", type=Path, nargs="+", help="a folder of PNG or JPEG pictures of one size, numbered in their names; several are joined one after the other")
@@ -471,17 +480,21 @@ def run(args, settings: dict) -> None:
             for each in library.templates(studio):
                 print(f"{each['name']}: {each['label']}, {each['film']['kind']}, {each['film']['shape']}, {each['film']['duration']:g} {'pages' if each['film']['kind'] == 'poster' else 's'}{'. ' + each['says'] if each['says'] else ''}")
         tell(settings, {"type": "library"})
-    elif args.verb == "demo":
-        from . import demo
-        width, _, height = args.size.partition("x")
+    elif args.verb in {"demo", "record"}:
+        from . import demo, live
+        width, _, height = getattr(args, "size", "0x0").partition("x")
         if not width.isdigit() or not height.isdigit():
             raise Refused("--size is a width and a height, such as 1280x800.")
         media = studio.folder(args.slug) / "script" / "media"
         media.mkdir(exist_ok=True)
-        steps = demo.read_steps(args.steps)
+        steps = demo.read_steps(args.steps, args.verb == "demo")
         name = demo.name_of(args.steps)
         into, was = earlier_take(settings, studio, args.slug, name, args.into)
-        made = demo.play(settings, steps, media, f"{name}{new_id()[:6]}", (int(width), int(height)))
+        take = f"{name}{new_id()[:6]}"
+        if args.verb == "record":
+            made = live.film_app(settings, args.page, steps, media, take, args.slow, args.window)
+        else:
+            made = demo.play(settings, steps, media, take, (int(width), int(height)))
         try:
             layer = studio.fill_screen(args.slug, made, into, args.at, args.captions, was)
         finally:
@@ -490,6 +503,8 @@ def run(args, settings: dict) -> None:
                 if f"media/{take.name}" not in used:
                     take.unlink()
         print(f"{layer['id']}: {layer['start']:g} to {layer['end']:g} s, {len(layer['clicks'])} clicks, {len(layer['zooms'])} zooms")
+        if made.get("says"):
+            print(made["says"])
     elif args.verb == "clip":
         if not SLUG.match(args.name):
             raise Refused("A clip's name is lower-case letters, digits and hyphens, without .mp4.")

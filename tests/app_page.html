@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>An app</title>
+<style>
+  body { margin: 0; background: #fff; overflow: hidden; }
+  #styled { position: absolute; left: 0; top: 40px; width: 40px; height: 40px; background: #0000ff; }
+  #styled.gone { transition: transform 2s linear; transform: translateX(800px); }
+  button { position: absolute; left: 20px; top: 700px; width: 160px; height: 60px; border: 0; background: #ccc; }
+  iframe { position: absolute; left: 0; top: 200px; width: 1200px; height: 400px; border: 0; }
+</style>
+<div id="styled"></div>
+<iframe id="inner"></iframe>
+<button id="go">Go</button>
+<script>
+  if (location.search) document.getElementById("inner").src = decodeURIComponent(location.search.slice(1));
+  window.ticks = 0;
+  document.getElementById("go").addEventListener("click", () => {
+    document.getElementById("styled").classList.add("gone");
+    clearInterval(window.ticking);
+    window.ticking = setInterval(() => { window.ticks += 1; }, 100);
+  });
+</script>
+</html>
