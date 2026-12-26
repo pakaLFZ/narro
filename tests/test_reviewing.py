@@ -2,7 +2,8 @@
 import re
 
 import pytest
-from playwright.sync_api import sync_playwright
+from PIL import Image
+from playwright.sync_api import expect, sync_playwright
 from test_edit import box_of, open_browser, shot
 from test_loop import add_version
 
@@ -99,4 +100,48 @@ def test_two_versions_side_by_side(desk):
         assert page.evaluate(OPEN) == 1 and page.locator("#beside, .side-head").count() == 0
         assert page.evaluate("document.getElementById('video').muted") is False
         assert page.locator("#stage [title]").count() == 0 and problems == []
+        browser.close()
+
+
+def test_the_filmstrip_shows_the_picture_under_the_pointer(desk, tmp_path):
+    settings, studio, url, narro, wait = desk
+    studio.create("clip", "A clip")
+    add_version(settings, studio, "clip", 1, "white")
+    with sync_playwright() as driver:
+        browser, page, problems = open_review(driver, settings, url)
+        peek = page.locator("#peek")
+        assert not peek.is_visible()
+        asked = []
+        page.on("request", lambda request: asked.append(request.url))
+        strip = box_of(page.locator("#strip-pictures"))
+        y = strip["y"] + strip["height"] / 2
+        before = page.evaluate("document.getElementById('video').currentTime")
+        greys = []
+        for part in (0.02, 0.5, 0.98):
+            x = strip["x"] + part * strip["width"]
+            page.mouse.move(x, y)
+            expect(peek).to_be_visible()
+            shown = box_of(peek)
+            assert strip["x"] - 1 <= shown["x"] and shown["x"] + shown["width"] <= strip["x"] + strip["width"] + 1 and shown["y"] + shown["height"] < strip["y"]
+            page.screenshot(path=tmp_path / "peek.png")
+            picture = box_of(peek.locator("i"))
+            greys.append(Image.open(tmp_path / "peek.png").convert("L").getpixel((round(picture["x"] + picture["width"] / 2), round(picture["y"] + picture["height"] / 2))))
+            if part == 0.5:
+                shot(page, "peek")
+                assert abs(shown["x"] + shown["width"] / 2 - x) < 1.5
+                assert peek.inner_text() in {"0:01.97", "0:02.00"}
+        for grey, frame in zip(greys, (2, 60, 117)):
+            assert grey == pytest.approx(16 + frame * 1.8, abs=12), greys
+        assert page.evaluate("document.getElementById('video').currentTime") == before
+        assert asked == []
+
+        # It is gone while the playhead is dragged, and when the pointer leaves.
+        page.mouse.down()
+        page.mouse.move(strip["x"] + 0.4 * strip["width"], y, steps=3)
+        assert not peek.is_visible()
+        page.mouse.up()
+        page.mouse.move(strip["x"] + 0.3 * strip["width"], y)
+        expect(peek).to_be_visible()
+        page.mouse.move(600, 300)
+        assert not peek.is_visible() and problems == []
         browser.close()

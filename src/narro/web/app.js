@@ -1012,15 +1012,19 @@ function draw() {
 }
 
 /* Scrubbing: the playhead stays under the pointer, and the picture follows one seek at a time, always to the newest place asked for. */
-function scrubTo(event) {
+function frameAt(event) {
   const box = $("timeline").getBoundingClientRect();
-  const frame = Math.round(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * (current.frames - 1));
+  return Math.round(within((event.clientX - box.left) / box.width, 0, 1) * (current.frames - 1));
+}
+function scrubTo(event) {
+  const frame = frameAt(event);
   if (video.seeking) scrub = frame;
   else seekFrame(frame);
   drawTime();
 }
 $("timeline").addEventListener("pointerdown", (event) => {
   if (!current || event.button) return;
+  $("peek").hidden = true;
   $("timeline").setPointerCapture(event.pointerId);
   const wasPlaying = !video.paused;
   video.pause();
@@ -1033,6 +1037,23 @@ $("timeline").addEventListener("pointerdown", (event) => {
   $("timeline").addEventListener("pointermove", move);
   $("timeline").addEventListener("lostpointercapture", end, { once: true });
 });
+
+/* The picture under the pointer, the nearest of the strip's, while nothing is pressed; the playhead stays where it is. */
+const PEEK_TALL = 90;
+$("timeline").addEventListener("pointermove", (event) => {
+  const peek = $("peek");
+  peek.hidden = !current || event.buttons !== 0 || event.pointerType === "touch";
+  if (peek.hidden) return;
+  const frame = frameAt(event);
+  const width = Math.round((PEEK_TALL * current.width) / current.height);
+  const nearest = Math.min(STRIP_PICTURES - 1, Math.floor((frame / current.frames) * STRIP_PICTURES));
+  const [picture, time] = peek.children;
+  Object.assign(picture.style, { width: `${width}px`, backgroundImage: `url("${api(`media/${slug}/${current.v}/strip.jpg`)}")`, backgroundSize: `${width * STRIP_PICTURES}px 100%`, backgroundPositionX: `${-nearest * width}px` });
+  time.textContent = clock(frame, current.fps);
+  const box = $("timeline").getBoundingClientRect();
+  peek.style.left = `${within(event.clientX - box.left - peek.offsetWidth / 2, 0, box.width - peek.offsetWidth)}px`;
+});
+$("timeline").addEventListener("pointerleave", () => { $("peek").hidden = true; });
 
 video.addEventListener("loadedmetadata", () => {
   if (wanted !== null) video.currentTime = wanted;
