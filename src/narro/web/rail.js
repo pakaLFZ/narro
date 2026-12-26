@@ -4,6 +4,12 @@ import { api, el } from "./ui.js";
 let sheets = [];
 const waiting = new Set();
 let drawing = false;
+let since = "";
+
+/* The stills are asked for anew at the next drawing, as when a clip has been replaced. */
+export function renewStills() {
+  since = `?${Date.now()}`;
+}
 
 export function forgetSheets() {
   sheets = [];
@@ -23,13 +29,13 @@ async function drawWaiting() {
   try {
     for (const sheet of waiting) {
       waiting.delete(sheet);
-      const { slug, moment, ...film } = JSON.parse(sheet.look);
+      const { slug, moment, since, ...film } = JSON.parse(sheet.look);
       const loading = [];
       for (const layer of film.layers) {
         delete layer.motion;
         if (layer.style?.font?.startsWith("media/")) delete layer.style.font;
         if (window.Stage.moves(layer)) {
-          layer.src = api(`still/${slug}/${layer.src}/${window.Stage.inFile(layer, moment - layer.start).toFixed(3)}.jpg`);
+          layer.src = api(`still/${slug}/${layer.src}/${window.Stage.inFile(layer, moment - layer.start).toFixed(3)}.jpg${since}`);
           if (layer.type === "video") layer.type = "image";
           loading.push(load(layer.src));
         } else if (layer.src) layer.src = api(`stage/${slug}/${layer.src}`);
@@ -46,7 +52,7 @@ async function drawWaiting() {
 export function sheetOf(slug, film, moment, index, wide) {
   const { width, height, background } = film;
   const layers = film.layers.filter((layer) => layer.type !== "audio" && !layer.hidden && layer.start <= moment && layer.end > moment);
-  const look = JSON.stringify({ slug, moment, width, height, background, layers });
+  const look = JSON.stringify({ slug, moment, since, width, height, background, layers });
   const sheet = (sheets[index] ??= { node: el("i", { class: "mini" }), stage: window.Stage.create() });
   if (sheet.look !== look) {
     sheet.look = look;

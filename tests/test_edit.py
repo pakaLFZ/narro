@@ -1478,6 +1478,14 @@ def test_a_clip_that_is_late_catches_up(desk, tmp_path):
     with sync_playwright() as driver:
         browser, page = open_film(driver, settings, url, "clip")
         page.wait_for_function("document.getElementById('film').contentDocument.querySelector('video').readyState === 4")
+        # Going over to the light copy is a jump too, so it is over before they are counted.
+        until = time.time() + 20
+        while time.time() < until and page.evaluate("""async () => {
+          const news = await fetch(document.getElementById("film").contentWindow.location.href + "clips").then((answer) => answer.json());
+          return news.coming || news.newer.length > 0;
+        }"""):
+            page.wait_for_timeout(100)
+        page.wait_for_timeout(600)
         for _ in range(3):
             page.keyboard.press("Shift+ArrowRight")
         page.evaluate(SLOW_CLIP)

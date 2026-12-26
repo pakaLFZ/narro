@@ -1,9 +1,9 @@
 /* The page around the picture: the top row, the scenes, the notes, the list of videos, and the review of rendered versions. */
 import { $, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, shutSheet, toast, within, word } from "./ui.js";
 import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, tell, undo } from "./film.js";
-import { addScreen, boxesNow, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
+import { addScreen, boxesNow, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys, forgetPeaks } from "./edit.js";
 import { drawTracks, drawDockTop, dropKeyChoice, focusOn, fitAll, keyedOr, removeKey, rename, sortable, zoomBy } from "./tracks.js";
-import { forgetSheets, sheetOf } from "./rail.js";
+import { forgetSheets, renewStills, sheetOf } from "./rail.js";
 import { beside, closeBeside, drawHeads, follow, hear, showBeside } from "./beside.js";
 import * as comments from "./comment.js";
 import { drawDesign, drawMusic, drawStrip, nameForm, newVideo, radio, showExport } from "./design.js";
@@ -1253,6 +1253,15 @@ addEventListener("paste", (event) => {
   else paste();
 });
 
+/* A clip was replaced or added: the frame goes over to it once it stands still, and its small pictures and sound are read again. */
+function clipsChanged() {
+  $("film").contentWindow?.lookAgain?.();
+  renewStills();
+  forgetPeaks();
+  drawRail();
+  if (!pending()) load();
+}
+
 function listen() {
   live = new EventSource(api("events"));
   live.onopen = () => {
@@ -1270,6 +1279,7 @@ function listen() {
     if (event.type === "videos" || event.type === "changed") loadVideos();
     if (event.slug !== slug) return;
     if (event.type === "film" && !pending()) load();
+    if (event.type === "clips") clipsChanged();
     if (event.type === "render") {
       rendering = event.percent;
       drawTop();

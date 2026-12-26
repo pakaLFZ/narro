@@ -447,7 +447,8 @@
   }
 
   /* In the editor the browser plays the film's video layers; the render has the engine place them.
-     A clip makes one jump at a time, to the newest place asked for: a jump begun before the last one landed would throw that one's loading away, and a clip once late would never show again. While playing it lands ahead by as long as the last jump took. */
+     A clip makes one jump at a time, to the newest place asked for: a jump begun before the last one landed would throw that one's loading away, and a clip once late would never show again. While playing it lands ahead by as long as the last jump took. Past the end of its file a clip rests on its last picture: played there, it would begin again and be sent back to the end, over and over. */
+  const endOf = (media) => media.duration || Infinity;
   function place(kept) {
     const { media, time, layer } = kept;
     if (time === null || time === undefined || media.readyState === 0 || media.seeking) return;
@@ -455,9 +456,9 @@
       kept.took = Math.min(MOST_AHEAD, (performance.now() - kept.asked) / 1000);
       kept.asked = 0;
     }
-    if (Math.abs(media.currentTime - time) <= (playing ? 0.25 : 0.01)) return;
+    if (Math.abs(media.currentTime - Math.min(time, endOf(media))) <= (playing ? 0.25 : 0.01)) return;
     kept.asked = performance.now();
-    media.currentTime = Math.min(time + (playing ? (kept.took ?? 0) * (layer.speed ?? 1) : 0), media.duration || Infinity);
+    media.currentTime = Math.min(time + (playing ? (kept.took ?? 0) * (layer.speed ?? 1) : 0), endOf(media));
   }
   /* A clip whose loading broke, as when the server started again, is loaded again, later each time. */
   function attend(kept) {
@@ -480,7 +481,7 @@
       if (shown) place(kept);
       const speed = layer.speed ?? 1;
       if (media.playbackRate !== speed) media.playbackRate = speed;
-      if (shown && playing && media.paused) media.play().catch(() => {});
+      if (shown && playing && media.paused && kept.time < endOf(media)) media.play().catch(() => {});
       if (!(shown && playing) && !media.paused) media.pause();
     }
   }

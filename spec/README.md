@@ -348,4 +348,9 @@ The source is folio at its commit of 2026-12-26 (`spec/comments/region-comments.
 
 - The editor plays a light copy of each clip, at most 1280 pixels on its longer side with a key frame every 15 frames, made in the background and kept in the video's `.cache`. Until it is there, and in every render, the clip itself is used.
 - Premiere Pro calls these [proxies](https://helpx.adobe.com/il_en/premiere-pro/kb/ingest-proxy-workflow-premiere-pro-cc-2015.html) which are edited with, and exchanged for the full resolution files when those are needed. For a choice between the two the server says which is played: `clips`, asked for beside the film's frame (`stage/NAME/MOMENT/clips`), gives `copy` or `original` for each clip under `playing`. At `stage/NAME/full/` the frame plays the clips themselves. The page has no button for it yet.
+
+"here the video seems either in or loop or what as it flickers"
+
+- A clip replaced under the same name is kept in `.cache` as it was, as a clone, which takes no room until the clip changes; a replaced version goes after an hour. A page's address holds the moment it was opened and always gives the clips of that moment. The open page hears of the new clip, plays the old one on, and goes over once it stands still; the picture before stays on top until the right one is drawn. The scenes at the left and the drawn sound follow.
+- A clip shorter than its layer rests on its last picture. It used to begin again and be sent back to its end, many times a second.
 - Checked by `tests/test_clips.py`.
