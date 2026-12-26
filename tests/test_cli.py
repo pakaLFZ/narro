@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 
 from narro import render as engine
+from narro.clip import join_pictures
 from narro.store import Refused
 
 PAGE = Path(__file__).parent / "demo_page.html"
@@ -82,7 +83,7 @@ def test_pictures_that_do_not_join_are_refused_by_name(desk, tmp_path, name, siz
     draw(folder / "f2.png", "white")
     draw(folder / name, "white", size)
     with pytest.raises(Refused) as refused:
-        engine.join_pictures(settings, folder, 60, tmp_path / "out.mp4")
+        join_pictures(settings, [folder], 60, tmp_path / "out.mp4")
     assert words in str(refused.value) and not (tmp_path / "out.mp4").exists()
 
 

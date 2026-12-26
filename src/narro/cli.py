@@ -219,11 +219,19 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("--at", type=float, default=0, help="the second of the film a new layer starts at")
     verb.add_argument("--size", default="1280x800", help="the page's size, such as 1280x800 or 390x844")
     verb.add_argument("--captions", action="store_true", help="put what the steps say in a captions layer")
-    verb = verbs.add_parser("clip", help="join numbered pictures into a clip in the video's media folder")
+    verb = verbs.add_parser("clip", help="join numbered pictures into a clip in the video's media folder, at a steady speed of movement if asked")
     verb.add_argument("slug")
-    verb.add_argument("folder", type=Path, help="a folder of PNG or JPEG pictures of one size, numbered in their names")
+    verb.add_argument("folder", type=Path, nargs="+", help="a folder of PNG or JPEG pictures of one size, numbered in their names; several are joined one after the other")
     verb.add_argument("--fps", type=int, choices=RATES, required=True)
     verb.add_argument("--name", required=True, help="the clip becomes media/NAME.mp4, in place of one already there")
+    verb.add_argument("--along", type=Path, action="append", default=[], help="a file with one number for each picture, how far the movement is there; pictures are picked so that it grows at a steady speed. Once for all folders, or once for each")
+    verb.add_argument("--seconds", type=float, help="how long each folder's movement lasts; left out, a frame for each picture")
+    verb.add_argument("--soft", type=float, default=0.4, help="the seconds a steady movement takes to come up to its speed, and to stop")
+    verb.add_argument("--rest", type=float, default=0, help="seconds each folder's first picture stands still")
+    verb.add_argument("--hold", type=float, default=0, help="seconds each folder's last picture stands still")
+    verb.add_argument("--fade", type=float, default=0, help="seconds one folder fades into the next, within its rest")
+    verb.add_argument("--crop", help="the part to keep, before any turn: 1080x1080 around the middle, or 1080x1080+60+0 from the top left")
+    verb.add_argument("--turn", choices=["left", "right"], help="a quarter turn of the finished picture")
     verb = verbs.add_parser("move", help="put a video in a folder of the list, or take it out")
     verb.add_argument("slug")
     verb.add_argument("folder", nargs="?", help="left out, the video goes back to the list itself")
@@ -445,7 +453,9 @@ def run(args, settings: dict) -> None:
             raise Refused("A clip's name is lower-case letters, digits and hyphens, without .mp4.")
         media = studio.folder(args.slug) / "script" / "media"
         media.mkdir(exist_ok=True)
-        print(engine.join_pictures(settings, args.folder.expanduser(), args.fps, media / f"{args.name}.mp4"))
+        from .clip import join_pictures
+        says = join_pictures(settings, args.folder, args.fps, media / f"{args.name}.mp4", args.crop, args.turn, alongs=args.along, seconds=args.seconds, soft=args.soft, rest=args.rest, hold=args.hold, fade=args.fade)
+        print(media / f"{args.name}.mp4", *says, sep="\n")
     elif args.verb == "move":
         from .library import move
         move(studio, args.slug, args.folder)

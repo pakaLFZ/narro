@@ -10,7 +10,7 @@ from fractions import Fraction
 from html.parser import HTMLParser
 from pathlib import Path
 
-from PIL import Image, ImageDraw, UnidentifiedImageError
+from PIL import Image, ImageDraw
 
 from . import film as films
 from .store import Refused, Studio, now, write_json
@@ -461,55 +461,6 @@ def media_facts(settings: dict, path: Path) -> dict:
                 if abs(side.get("rotation", 0)) % 180 == 90:
                     facts["width"], facts["height"] = stream["height"], stream["width"]
     return facts
-
-
-def join_pictures(settings: dict, folder: Path, fps: int, target: Path) -> Path:
-    """The numbered pictures of a folder, in the order of their numbers, as an H.264 clip marked bt709."""
-    numbered = {}
-    for path in sorted(folder.iterdir()) if folder.is_dir() else []:
-        if path.suffix.lower() not in {".png", ".jpg", ".jpeg"}:
-            continue
-        digits = re.findall(r"\d+", path.stem)
-        if not digits:
-            raise Refused(f"{path.name} has no number in its name, so its place is not known. Number it, or take it out of {folder}.")
-        number = int(digits[-1])
-        if number in numbered:
-            raise Refused(f"{numbered[number].name} and {path.name} have the same number, {number}. Keep one of them in {folder}.")
-        numbered[number] = path
-    if not numbered:
-        raise Refused(f"There are no PNG or JPEG pictures in {folder}.")
-    paths = []
-    for number in sorted(numbered):
-        paths.append(numbered[number])
-    size = None
-    for path in paths:
-        try:
-            with Image.open(path) as picture:
-                size = size or picture.size
-                if picture.size != size:
-                    raise Refused(f"{path.name} is {picture.width} x {picture.height}, but {paths[0].name} is {size[0]} x {size[1]}. A clip's pictures all have one size.")
-        except UnidentifiedImageError:
-            raise Refused(f"{path.name} is not a picture. Draw it again, or take it out of {folder}.")
-    if size[0] % 2 or size[1] % 2:
-        raise Refused(f"The pictures are {size[0]} x {size[1]}; H.264 needs an even number of pixels each way.")
-    part = target.with_name(f".{target.stem}-{os.getpid()}.mp4")
-    command = [tool(settings, "ffmpeg"), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}", "-r", str(fps), "-i", "-"]
-    command += ["-vf", f"scale={BT709}", "-c:v", "libx264", "-preset", "fast", "-crf", "12", "-movflags", "+faststart", str(part)]
-    try:
-        with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE) as maker:
-            for path in paths:
-                with Image.open(path) as picture:
-                    try:
-                        maker.stdin.write(picture.convert("RGB").tobytes())
-                    except BrokenPipeError:
-                        break
-            _, problem = maker.communicate()
-        if maker.returncode:
-            raise Refused(f"The clip was not made: {problem.decode()[-800:]}")
-        part.replace(target)
-    finally:
-        part.unlink(missing_ok=True)
-    return target
 
 
 def still(settings: dict, video: Path, facts: dict, frame: int, target: Path, drawing=()) -> Path:

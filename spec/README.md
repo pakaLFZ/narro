@@ -207,7 +207,8 @@ Left out as work for long films: linked picture and sound, sync locks, several c
 - A demo's recording is named after the path of its steps file, so doing it over finds the layer it made and fills it. The person's place, style, start and trims stay; the old recording goes when no layer uses it.
 - A folder that is opened is served on 127.0.0.1, on a free port, only while it is recorded.
 - `narro clip` joins pictures drawn one by one. It and the demos write H.264, yuv420p, converted to bt709 and marked so.
-- Checked by `tests/test_demo.py` and `tests/test_cli.py`.
+- "animation's speed should be normalized by reaction coordinate rather than number of datapoints": `narro clip --along` takes one number for each picture and picks, for every frame, the picture whose number is nearest to one that grows by equal steps, as in [tracing a curve at fixed distances](https://pomax.github.io/bezierinfo/#tracing). The speed comes up and goes down softly at the ends. Pictures are never mixed to make one that was not drawn. Steps of 2 and 3 pictures in turn show, so the command says when they differ, and names the length or the number of pictures that makes them one. A crop is written as [ImageMagick](https://imagemagick.org/script/command-line-processing.php#geometry) writes a geometry.
+- Checked by `tests/test_demo.py`, `tests/test_cli.py` and `tests/test_clip.py`, which measures where a bar stands in every frame of a clip.
 - A hand's movement is drawn as a [minimum-jerk](https://www.jneurosci.org/content/5/7/1688) curve on a slight arc.
 
 ## The bank of other people's demos
