@@ -195,6 +195,7 @@ VIDEO is a file, a video's name (its newest rendered version), or `name@3` for v
 |---|---|
 | `narro study VIDEO` | cuts, shots, pace, motion, colours, brightness, loudness, tempo, how many cuts fall on the beat, and the paths of its contact sheets: first, middle and last frame of each shot. The tempo may be half or double the real one |
 | `narro frames VIDEO --from 2 --to 3` | every frame between two moments, on one picture; over 60 frames, 60 spread evenly |
+| `narro review VIDEO` | what to look at before the person does, with its moment and a sheet of before, at and after: frames that repeat while something moves, one frame unlike its neighbours, changes at once where no scene begins (a click, or a fault), empty stretches; and each comment on an earlier version beside the same moment now. Run it on every version, and look at both sheets |
 | `narro compare A B` | two videos side by side, and frame by frame when both have the same shape |
 
 The numbers do not read words or judge style, and new words over the same backdrop do not count as a cut. Open the contact sheets and look at them: what the hook says, where words sit, how things come in, what repeats. Then say which findings were measured and which are what you saw.

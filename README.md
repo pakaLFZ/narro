@@ -57,7 +57,7 @@ The app opens on the list of your videos and posters. Press New, give it a title
 | Second row | how the chosen layer looks: font, size, colours, alignment, corners; the x closes it |
 | Left panel | the scenes of a video or pages of a poster: click to go there, drag to reorder, right-click to rename, duplicate or delete |
 | The frame | drag to move, a corner to size, the round handle to turn, double-click text to type; drop files on it |
-| Timeline | a row for each layer: drag it to move, its edges to trim, its name to reorder; right-click it for more, such as its speed; diamonds are keyframes; scenes are above and music is below; dots on the ruler are comments. Drag the panel's top edge to make it taller |
+| Timeline | a row for each layer: drag it to move, its edges to trim, its name to reorder; right-click it for more, such as its speed; diamonds are keyframes; scenes are above and music is below; comments have a row of their own under the scenes, each at its moment, and a click opens one. Drag the panel's top edge to make it taller |
 | Buttons over the timeline | play, loop, split, keyframe, record motion; zoom out, a slider, zoom in, zoom to what is chosen, the whole film |
 | Right panel, Design | the place, keyframes and movement of the chosen layer; with nothing chosen, the video's shape, length and backdrop |
 | Right panel, Music | six styles, another take, your own track, sound effects, and a voice that speaks what you type |

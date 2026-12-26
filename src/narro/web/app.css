@@ -474,9 +474,6 @@ dialog .hint { padding: 0; }
 .ruler .head { z-index: 6; }
 .ruler .lane { background: var(--pane); }
 .tick { position: absolute; top: 4px; padding-left: 4px; border-left: 1px solid var(--line); font-size: 10.5px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--ink-faint); pointer-events: none; }
-.pin { position: absolute; bottom: 0; width: 14px; height: 14px; margin-left: -7px; }
-.pin::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px var(--pane); }
-.pin.fixed::before { background: var(--pane); box-shadow: inset 0 0 0 2px var(--ink), 0 0 0 1.5px var(--pane); }
 .stretch { position: absolute; top: 0; bottom: 0; border-radius: 4px; box-shadow: inset 0 0 0 2px var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .shade { position: absolute; z-index: 1; top: 0; bottom: 0; background: color-mix(in srgb, var(--ink) 5%, transparent); pointer-events: none; }
 #pull { position: absolute; z-index: 7; top: 0; bottom: 0; width: 1px; background: #ff2d78; pointer-events: none; }
@@ -487,6 +484,16 @@ dialog .hint { padding: 0; }
 .scenes .lane { background-color: var(--pane); }
 .chapter { position: absolute; top: 2px; height: 20px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-size: 11px; line-height: 20px; border-radius: 4px; background: var(--field); color: var(--ink-muted); }
 .chapter:hover { background: var(--on); color: var(--ink); }
+.comments .head { align-items: flex-start; padding-top: 4px; }
+.comments .head svg { margin-top: 2px; }
+.comment { position: absolute; display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 4px; border-radius: 4px; font-size: 11px; color: var(--ink); }
+.comment::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
+.comment.fixed::before { background: none; box-shadow: inset 0 0 0 2px var(--ink); }
+.comment.done { color: var(--ink-faint); }
+.comment.done::before { background: var(--line); }
+.comment::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--long); border-radius: 4px; background: var(--on); }
+.comment:hover { background: var(--hover); }
+.comment > span { min-width: 0; padding-right: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar { position: absolute; top: 2px; height: 22px; display: flex; align-items: center; border-radius: 4px; background: var(--bar); color: var(--ink); }
 .bar > span { flex: 1; min-width: 0; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; pointer-events: none; }
 .bar.audio { background: var(--field); box-shadow: inset 0 0 0 1px var(--line); }

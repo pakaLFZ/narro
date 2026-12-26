@@ -197,6 +197,8 @@ def parser() -> argparse.ArgumentParser:
     bank.add_verb(verbs)
     verb = verbs.add_parser("study", help="measure a video: cuts, shots, pace, colours, sound and beat, with pictures of every shot")
     verb.add_argument("video", help="a file, a video's name, or name@3 for version 3")
+    verb = verbs.add_parser("review", help="what to look at in a finished video: repeated and odd frames, sudden changes, empty stretches, and each comment beside the same moment now")
+    verb.add_argument("video", help="a file, a video's name, or name@3 for version 3")
     verb = verbs.add_parser("frames", help="every frame between two moments, on one picture")
     verb.add_argument("video", help="a file, a video's name, or name@3 for version 3")
     verb.add_argument("--from", dest="begin", type=float, required=True)
@@ -403,6 +405,12 @@ def run(args, settings: dict) -> None:
             print("Its scenes as written, for changes too soft to count as cuts:")
             for scene in json.loads(written.read_text())["scenes"]:
                 print(f"  {scene['start']:6.2f} s  {scene['name']}, {scene['duration']:g} s")
+    elif args.verb == "review":
+        from . import review
+        video = find_video(settings, studio, args.video)
+        slug = "" if Path(args.video).expanduser().is_file() else args.video.partition("@")[0]
+        version = studio.version(slug, int(video.parent.name[1:])) if slug else None
+        print(review.tell(review.review(settings, video, study_room(studio, args.video), studio, slug, version)))
     elif args.verb == "frames":
         from . import study
         video = find_video(settings, studio, args.video)

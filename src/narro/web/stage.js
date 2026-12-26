@@ -27,6 +27,8 @@
     none: () => "",
   };
   const PAN = 0.7;
+  const MOST_AHEAD = 1;
+  const READY_BEFORE = 1.5;
   const HELD = 0.25;
   const glide = (p) => p * p * p * (10 + p * (6 * p - 15));
 
@@ -112,6 +114,8 @@
 
   function create() {
   let root = null;
+  let now = 0;
+  let playing = false;
   let film = null;
   let nodes = new Map();
 
@@ -330,6 +334,7 @@
       const kept = old?.look === look ? old : build(layer);
       if (old && old !== kept) old.node.remove();
       Object.assign(kept, { look, layer });
+      if (kept !== old && kept.media && !kept.written && moves(layer)) attend(kept);
       before.delete(layer.id);
       nodes.set(layer.id, kept);
     }
@@ -415,6 +420,7 @@
   }
 
   function paint(moment) {
+    now = moment;
     for (const kept of nodes.values()) {
       const { layer, node } = kept;
       const t = moment - layer.start;
@@ -440,19 +446,42 @@
     }
   }
 
-  /* In the editor the browser plays the film's video layers; the render has the engine place them. */
-  function follow(playing) {
+  /* In the editor the browser plays the film's video layers; the render has the engine place them.
+     A clip makes one jump at a time, to the newest place asked for: a jump begun before the last one landed would throw that one's loading away, and a clip once late would never show again. While playing it lands ahead by as long as the last jump took. */
+  function place(kept) {
+    const { media, time, layer } = kept;
+    if (time === null || time === undefined || media.readyState === 0 || media.seeking) return;
+    if (kept.asked) {
+      kept.took = Math.min(MOST_AHEAD, (performance.now() - kept.asked) / 1000);
+      kept.asked = 0;
+    }
+    if (Math.abs(media.currentTime - time) <= (playing ? 0.25 : 0.01)) return;
+    kept.asked = performance.now();
+    media.currentTime = Math.min(time + (playing ? (kept.took ?? 0) * (layer.speed ?? 1) : 0), media.duration || Infinity);
+  }
+  /* A clip whose loading broke, as when the server started again, is loaded again, later each time. */
+  function attend(kept) {
+    const { media } = kept;
+    for (const name of ["loadedmetadata", "seeked"]) media.addEventListener(name, () => place(kept));
+    media.addEventListener("loadeddata", () => (kept.broke = 0));
+    media.addEventListener("error", () => {
+      kept.broke = (kept.broke ?? 0) + 1;
+      setTimeout(() => media.isConnected && media.load(), 500 * 2 ** Math.min(6, kept.broke));
+    });
+  }
+  function follow(plays) {
+    playing = plays;
     for (const kept of nodes.values()) {
-      if (!kept.media || kept.written || !moves(kept.layer)) continue;
-      const { media, time } = kept;
-      if (time === null || time === undefined) {
-        media.pause();
-        continue;
-      }
-      if (Math.abs(media.currentTime - time) > (playing ? 0.25 : 0.01)) media.currentTime = time;
-      media.playbackRate = kept.layer.speed ?? 1;
-      if (playing && media.paused) media.play().catch(() => {});
-      if (!playing && !media.paused) media.pause();
+      const { media, layer } = kept;
+      if (!media || kept.written || !moves(layer)) continue;
+      const shown = kept.time !== null && kept.time !== undefined;
+      // The next clip stands ready at its first picture before its turn comes.
+      if (!shown && playing && now < layer.start && layer.start - now < READY_BEFORE && Math.abs(media.currentTime - inFile(layer, 0)) > 0.01 && !media.seeking && media.readyState) media.currentTime = inFile(layer, 0);
+      if (shown) place(kept);
+      const speed = layer.speed ?? 1;
+      if (media.playbackRate !== speed) media.playbackRate = speed;
+      if (shown && playing && media.paused) media.play().catch(() => {});
+      if (!(shown && playing) && !media.paused) media.pause();
     }
   }
 
