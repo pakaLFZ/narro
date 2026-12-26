@@ -57,7 +57,7 @@ The app opens on the list of your videos and posters. Press New, give it a title
 | Second row | how the chosen layer looks: font, size, colours, alignment, corners, shadow and its darkness; the x closes it |
 | Left panel | the scenes of a video or pages of a poster: click to go there, drag to reorder, right-click to rename, duplicate or delete |
 | The frame | drag to move, a corner to size, the round handle to turn, double-click text to type; drop files on it |
-| Timeline | a row for each layer: drag it to move, its edges to trim, its name to reorder; right-click it for more, such as its speed; diamonds are keyframes; scenes are above and music is below; comments have a row of their own under the scenes, each at its moment, and a click opens one. Drag the panel's top edge to make it taller |
+| Timeline | a row for each layer: drag it to move, its edges to trim, its name to reorder; right-click it for more, such as its speed; diamonds are keyframes; scenes are above and music is below; drag a scene's right edge to make it shorter or longer, and what follows moves along; comments have a row of their own under the scenes, each at its moment, and a click opens one. Drag the panel's top edge to make it taller |
 | Buttons over the timeline | play, loop; the time, which a click opens to type `1:05.2`, frame `300f` or `+10` frames; split, keyframe, record motion; zoom out, a slider, zoom in, zoom to what is chosen, the whole film |
 | Right panel, Design | the place, keyframes and movement of the chosen layer; with nothing chosen, the video's shape, length and backdrop |
 | Right panel, Music | six styles, another take, your own track, sound effects, and a voice that speaks what you type |
@@ -87,6 +87,7 @@ To animate by hand, press the record button, move the playhead, then move the la
 | L | play again at the end, or stay in the marked part |
 | N | snapping on or off |
 | Delete, Esc | remove the chosen keyframe or layers; choose nothing |
+| W, Q | end the scene at the playhead, or start it there; what follows moves along |
 | Shift Delete | take the marked part, or the chosen layers' time, out of every row |
 | H | hide or show the timeline; play and the time stay |
 | Z, Shift Z | zoom to the chosen layer, the marked part or the scene; the whole film, and back |

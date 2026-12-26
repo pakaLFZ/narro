@@ -1,7 +1,7 @@
 /* The page around the picture: the top row, the scenes, the notes, the list of videos, and the review of rendered versions. */
 import { $, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, shutSheet, toast, within, word } from "./ui.js";
 import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, tell, undo } from "./film.js";
-import { addScreen, boxesNow, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
+import { addScreen, boxesNow, addText, addFiles, copy, cutScene, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, sceneCuts, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
 import { drawTracks, drawDockTop, dropKeyChoice, focusOn, fitAll, keyedOr, removeKey, rename, sortable, zoomBy } from "./tracks.js";
 import { forgetSheets, sheetOf } from "./rail.js";
 import { beside, closeBeside, drawHeads, follow, hear, showBeside } from "./beside.js";
@@ -48,6 +48,11 @@ function applyTo(view, op) {
   } else if (op.kind === "status" && note) {
     if (op.status === "open" && note.status !== "open") note.sent = false;
     note.status = op.status;
+  } else if (op.kind === "place") {
+    for (const { note: id, frame, end } of op.places) {
+      const placed = view.notes.find((each) => each.id === id);
+      if (placed) Object.assign(placed, { frame, end });
+    }
   } else if (op.kind === "delete") {
     view.notes = view.notes.filter((each) => each.id !== op.note);
   } else if (op.kind === "approve") {
@@ -445,7 +450,8 @@ function reorder(from, to) {
 function sceneMenu(scene, index) {
   if (!isPoster()) {
     return [
-      { label: "Rename", pick: () => rename(scene.name, (name) => change([{ do: "film", set: { scenes: desk.film.scenes.map((each) => (each.start === scene.start ? { ...each, name } : each)) } }])) },
+      ...sceneCuts(index),
+      { label: "Rename", divide: true, pick: () => rename(scene.name, (name) => change([{ do: "film", set: { scenes: desk.film.scenes.map((each) => (each.start === scene.start ? { ...each, name } : each)) } }])) },
       { label: "Remove the scene mark", pick: () => change([{ do: "film", set: { scenes: desk.film.scenes.filter((each) => each.start !== scene.start) } }]) },
     ];
   }
@@ -1239,6 +1245,8 @@ function editKeys(event) {
     o: () => !isPoster() && markHere("end"),
     n: toggleSnap,
     z: () => !isPoster() && (event.shiftKey ? fitAll() : focusOn()),
+    q: () => !isPoster() && cutScene("start"),
+    w: () => !isPoster() && cutScene("end"),
     "[": () => !isPoster() && trimTo("start"),
     "]": () => !isPoster() && trimTo("end"),
   };
@@ -1341,6 +1349,7 @@ onChange((what) => {
   comments.draw();
 });
 onChange((what) => what === "cinema" && cinema());
+onChange((what) => what?.places && act({ kind: "place", places: what.places }));
 onChange((what) => {
   if (!what?.note) return;
   if ($("notes").hidden) selected = null;

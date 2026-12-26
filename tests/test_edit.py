@@ -12,6 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from narro import film as films
 from narro import render as engine
+from narro.retime import resize
 from test_loop import add_version
 
 SHOTS = os.environ.get("NARRO_SHOTS")
@@ -1108,11 +1109,11 @@ def test_only_what_changed_is_drawn_again(desk):
         assert made_again() == ["X", "Y"]
         assert page.get_by_label("X", exact=True).input_value() == str(round(layer_of(studio, "clip", "hook")["x"]))
 
-        # A bar dragged along the time makes its own row again, and no other.
+        # A bar dragged along the time is the same bar in another place.
         x, y = middle(page.locator(".track[data-id='hook'] .bar"))
         drag(page, (x, y), (x + 60, y))
         settled(page)
-        assert made_again() == ["hook"]
+        assert made_again() == []
         assert layer_of(studio, "clip", "hook")["start"] > 0.1
 
         # Another scale moves every row and makes none again; only the numbers on the ruler are new.
@@ -1352,6 +1353,200 @@ def test_time_is_taken_out_and_put_in(desk, tmp_path):
         settled(page)
         point = layer_of(studio, "clip", "point-2")
         assert (point["start"], point["x"]) == (5.533, layer_of(studio, "clip", "point-1")["x"])
+        browser.close()
+
+
+def comment_at(page, url, name, frame, end=None):
+    op = {
+        "kind": "note",
+        "id": name,
+        "v": 0,
+        "frame": frame,
+        "end": end,
+        "text": f"About {name}",
+        "place": "",
+        "drawing": [],
+        "files": [],
+    }
+    assert page.request.post(f"{url}api/v/clip/op", data=op).ok
+
+
+def test_a_scene_ends_or_begins_at_the_playhead(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    path = studio.folder("clip") / "script" / "film.json"
+    film = json.loads(path.read_text())
+    for layer in film["layers"]:
+        if layer["id"] == "point-1":
+            layer["out"] = {"kind": "fade", "seconds": 0.3}
+    film["layers"].append({"id": "back", "name": "Back", "type": "shape", "start": 0, "end": 10, "x": 540, "y": 960, "keys": {"opacity": [{"t": 0, "v": 0.2}, {"t": 9, "v": 1}]}, "style": {"form": "rect", "width": 1080, "height": 1920, "fill": "#222222"}})
+    path.write_text(json.dumps(film))
+    hits = [{"at": 1, "sound": "pop"}, {"at": 5.2, "sound": "pop"}, {"at": 9, "sound": "whoosh"}]
+    music = studio.folder("clip") / "script" / "music.json"
+    music.write_text(json.dumps({"style": "calm", "seed": 1, "level": 0, "hits": hits}))
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        for name, frame, end in [("comment-early", 60, None), ("comment-in-the-cut", 160, None), ("comment-long", 120, 200), ("comment-late", 270, None)]:
+            comment_at(page, url, name, frame, end)
+        expect(page.locator(".comment")).to_have_count(4)
+        fps = film["fps"]
+        assert fps == 30
+
+        def everything():
+            places = {note["id"]: (note["frame"], note["end"]) for note in studio.read_talk("clip")["notes"]}
+            return studio.film("clip"), json.loads(music.read_text())["hits"], places
+
+        def holds(film, hits, places):
+            """What the disk comes to; an edit waits for the answer to the one before it."""
+            for _ in range(60):
+                if everything() == (film, hits, places):
+                    return
+                page.wait_for_timeout(50)
+            assert everything() == (film, hits, places)
+
+        def go(seconds):
+            page.locator("#now").click()
+            page.get_by_label("Time or frame to go to").fill(str(seconds))
+            page.keyboard.press("Enter")
+
+        before = everything()
+        edits, kept, _ = resize(before[0], hits, "Point 1", 2)
+        shorter = (films.change(before[0], edits), kept, {"comment-early": (60, None), "comment-in-the-cut": (150, None), "comment-long": (120, 185), "comment-late": (255, None)})
+        assert shorter[0]["duration"] == 9.5 and kept[-1]["at"] == 8.5
+
+        # W ends the scene at the playhead, by the rules of `narro scene`; one Undo brings back layers, scenes, effects and comments.
+        go(5)
+        page.keyboard.press("w")
+        expect(page.locator("#toast")).to_contain_text("“Point 1” ends 0.50 s sooner")
+        holds(*shorter)
+        shot(page, "scene-ended")
+        page.keyboard.press("Meta+z")
+        holds(*before)
+        page.keyboard.press("Meta+Shift+z")
+        holds(*shorter)
+        page.keyboard.press("Meta+z")
+        holds(*before)
+
+        # So does the scene's menu, and the menu of the scene's picture at the left; a scene the playhead is not in offers neither.
+        page.locator(".chapter", has_text="Point 1").click()
+        page.get_by_role("menuitem", name="End the scene here").click()
+        holds(*shorter)
+        page.get_by_role("button", name="Undo", exact=True).last.click()
+        holds(*before)
+        page.locator(".slide").nth(1).click(button="right")
+        page.get_by_role("menuitem", name="End the scene here").click()
+        holds(*shorter)
+        page.keyboard.press("Meta+z")
+        holds(*before)
+        page.locator(".chapter", has_text="Close").click()
+        expect(page.get_by_role("menuitem", name="Rename")).to_be_visible()
+        expect(page.get_by_role("menuitem", name="End the scene here")).to_have_count(0)
+        page.keyboard.press("Escape")
+
+        # A scene's right edge is dragged, and what follows moves along while it is.
+        chip = box_of(page.locator(".chapter", has_text="Point 1"))
+        second = rows_of(page)["wide"] / 10
+        held = (chip["x"] + chip["width"] - 2, chip["y"] + 10)
+        for seconds, scene in [(-0.5, 2), (1, 3.5)]:
+            follows = box_of(page.locator(".track[data-id='close'] .bar" if layer_of(studio, "clip", "close") else ".track[data-id='point-2'] .bar"))["x"]
+            page.mouse.move(*held)
+            page.mouse.down()
+            page.keyboard.down("Meta")
+            page.mouse.move(held[0] + seconds * second, held[1], steps=8)
+            page.wait_for_timeout(100)
+            now = box_of(page.locator(".track[data-id='close'] .bar" if layer_of(studio, "clip", "close") else ".track[data-id='point-2'] .bar"))["x"]
+            assert now - follows == pytest.approx(seconds * second, abs=second / fps + 1)
+            page.mouse.up()
+            page.keyboard.up("Meta")
+            page.wait_for_timeout(400)
+            made = everything()
+            edits, kept, _ = resize(before[0], hits, "Point 1", scene)
+            assert (made[0], made[1]) == (films.change(before[0], edits), kept)
+            page.keyboard.press("Meta+z")
+            holds(*before)
+
+        # Q takes out what the scene shows before the playhead.
+        go(3.5)
+        page.keyboard.press("q")
+        page.wait_for_timeout(500)
+        made = everything()
+        assert made[0]["duration"] == 9.5 and [scene["start"] for scene in made[0]["scenes"]] == [0, 3, 5, 7.5]
+        assert (layer_of(studio, "clip", "point-1")["start"], layer_of(studio, "clip", "point-1")["end"]) == (3, 5)
+        page.keyboard.press("Meta+z")
+        holds(*before)
+        browser.close()
+
+
+def test_what_a_split_cut_off_goes_without_a_hole(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    path = studio.folder("clip") / "script" / "film.json"
+    film = json.loads(path.read_text())
+    for layer in film["layers"]:
+        if layer["id"] == "point-1":
+            layer["out"] = {"kind": "fade", "seconds": 0.3}
+    path.write_text(json.dumps(film))
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        before = studio.film("clip")
+        shorter = films.change(before, resize(before, [], "Point 1", 2)[0])
+        toast = page.locator("#toast")
+
+        def holds(film):
+            for _ in range(60):
+                if studio.film("clip") == film:
+                    return
+                page.wait_for_timeout(50)
+            assert studio.film("clip") == film
+
+        def at_five():
+            page.keyboard.press("Escape")
+            page.locator("#now").click()
+            page.get_by_label("Time or frame to go to").fill("5")
+            page.keyboard.press("Enter")
+
+        # What was split off is chosen: Delete or Command X ends the scene there, with the way out it had.
+        for key in ["Delete", "Meta+x"]:
+            at_five()
+            page.keyboard.press("s")
+            page.keyboard.press(key)
+            holds(shorter)
+            page.keyboard.press("Meta+z")
+            page.wait_for_timeout(400)
+            assert layer_of(studio, "clip", "point-1-2") is None and studio.film("clip")["duration"] == 10 and len(studio.film("clip")["layers"]) == len(before["layers"]) + 1
+            page.keyboard.press("Meta+z")
+            holds(before)
+
+        # The split itself offers it, as one step.
+        at_five()
+        page.keyboard.press("s")
+        toast.get_by_role("button", name="End the scene here").click()
+        holds(shorter)
+        page.keyboard.press("Meta+z")
+        holds(before)
+
+        # A trim leaves the time as it is, and offers to close the gap; one Undo then brings all of it back.
+        for trim in ["key", "drag"]:
+            at_five()
+            bar = page.locator(".track[data-id='point-1'] .bar")
+            bar.click()
+            if trim == "key":
+                page.keyboard.press("]")
+            else:
+                box = box_of(bar)
+                drag(page, (box["x"] + box["width"] - 2, box["y"] + 11), (box["x"] + box["width"] - 2 - rows_of(page)["wide"] / 20, box["y"] + 11))
+            expect(toast).to_contain_text("“Point 1” shows nothing for its last 0.50 s now.")
+            page.wait_for_timeout(300)
+            assert studio.film("clip")["duration"] == 10 and layer_of(studio, "clip", "point-1")["end"] == 5
+            toast.get_by_role("button", name="Close the gap").click()
+            holds(shorter)
+            page.keyboard.press("Meta+z")
+            holds(before)
+
+        # A layer taken away elsewhere asks nothing, and a trim with nothing chosen says what to do.
+        page.keyboard.press("Escape")
+        page.keyboard.press("]")
+        expect(toast).to_contain_text("press W to end the scene here")
         browser.close()
 
 

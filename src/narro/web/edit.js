@@ -763,8 +763,12 @@ $("scene").addEventListener("drop", (event) => {
 
 /* ---- changing what is chosen */
 export function removePicked() {
-  change(desk.picked.map((id) => ({ do: "remove", id })));
+  if (!desk.picked.length) return;
+  const gone = structuredClone(pickedLayers());
+  const full = fullScenes();
+  const step = change(desk.picked.map((id) => ({ do: "remove", id })));
   pick([]);
+  closeOrOffer(full, step, gone);
 }
 let copied = [];
 export const copy = () => (copied = structuredClone(pickedLayers()));
@@ -817,8 +821,10 @@ export function retimed(layer, start, end) {
   }
   return set;
 }
+let splitOff = [];
 export function split() {
   const at = toFrame(desk.now);
+  const everything = !desk.picked.length;
   const edits = [];
   const ids = [];
   const within = (layer) => at > layer.start + 0.01 && at < layer.end - 0.01;
@@ -832,16 +838,17 @@ export function split() {
     ids.push(second.id);
     edits.push({ do: "layer", id: layer.id, set: { end: short(at), out: null } }, { do: "add", at: desk.film.layers.indexOf(layer), layer: second });
   }
-  change(edits);
+  const step = change(edits);
+  splitOff = ids;
   pick(ids);
+  const index = sceneAt(at);
+  if (everything && at - sceneSpan(index)?.start >= SHORTEST_SCENE) toast("Every layer here is cut in two at the playhead.", { label: "End the scene here", pick: () => endScene(index, at, step) });
 }
-/* Time taken out of the film at a moment, or put in when `by` is above 0, in every row that is not locked. A sound or a video that runs across is split there; anything else that runs across gets shorter or longer. */
-export function retime(at, by) {
+/* The edits that take time out of the film at a moment, or put it in when `by` is above 0, in every row that is not locked, with the music's effects and the comments at their new moments. A sound or a video that runs across is split there; anything else that runs across gets shorter or longer. */
+function timed(at, by) {
   const { duration, layers, scenes, fps } = desk.film;
   const until = at + Math.max(0, -by);
   const near = 0.5 / fps;
-  if (duration + by < 0.5) return toast("That would leave no film.");
-  if (duration + by > 600) return toast("A film has at most 10 minutes.");
   const moved = (t) => (t >= until ? t + by : Math.min(t, at));
   const edits = [];
   const ids = [];
@@ -873,12 +880,135 @@ export function retime(at, by) {
   edits.push({ do: "film", set: { duration: short(duration + by), scenes: marks } });
   const hits = [];
   for (const hit of desk.music?.hits ?? []) if (hit.at <= at || hit.at >= until) hits.push({ ...hit, at: short(moved(hit.at)) });
+  const last = Math.round((duration + by) * fps) - 1;
+  const frameThen = (frame) => (Number.isInteger(frame) ? Math.min(last, Math.round(moved(frame / fps + 1e-6) * fps)) : null);
+  const places = { go: [], back: [] };
+  for (const { id, frame, end } of desk.notes) {
+    const [first, final] = [frameThen(frame), frameThen(end)];
+    if (first === frame && final === end) continue;
+    places.go.push({ note: id, frame: first, end: final > first ? final : null });
+    places.back.push({ note: id, frame, end });
+  }
+  return { edits, score: desk.music?.hits?.length ? { ...desk.music, hits } : undefined, places: places.go.length ? places : undefined };
+}
+const fits = (by) => {
+  const long = desk.film.duration + by;
+  if (long < 0.5) toast("That would leave no film.");
+  if (long > LONGEST) toast("A film has at most 10 minutes.");
+  return long >= 0.5 && long <= LONGEST;
+};
+function changeTime(at, { edits, ...more }, says) {
   pause();
-  change(edits, desk.music?.hits?.length ? { ...desk.music, hits } : undefined);
+  change(edits, more);
   pick([]);
   mark(null);
   seek(at);
-  toast(`${Math.abs(by).toFixed(2)} s ${by < 0 ? "taken out of" : "put into"} every row.`, { label: "Undo", pick: undo });
+  toast(says, { label: "Undo", pick: undo });
+}
+export function retime(at, by) {
+  if (fits(by)) changeTime(at, timed(at, by), `${Math.abs(by).toFixed(2)} s ${by < 0 ? "taken out of" : "put into"} every row.`);
+}
+
+/* ---- where a scene begins and ends */
+const SHORTEST_SCENE = 0.1;
+const LONGEST = 600;
+export const sceneAt = (at) => desk.film.scenes.findLastIndex((scene) => scene.start <= at + 1e-6);
+export function sceneSpan(index) {
+  const { scenes, duration } = desk.film;
+  return scenes[index] && { name: scenes[index].name, start: scenes[index].start, end: scenes[index + 1]?.start ?? duration };
+}
+/* How far a scene's end may go. */
+export function endsBetween(index) {
+  const { start, end } = sceneSpan(index);
+  const { duration } = desk.film;
+  return [Math.max(start + SHORTEST_SCENE, end + 0.5 - duration), end + LONGEST - duration];
+}
+/* What a scene's end at another moment changes, as `narro scene` does it: the time goes in or out at its end, and what is seen until that end is seen until the new one. */
+export function sceneTo(index, until) {
+  const { layers, fps } = desk.film;
+  const { end } = sceneSpan(index);
+  const near = 0.5 / fps;
+  const by = Math.round((until - end) * fps) / fps;
+  if (!by) return { edits: [] };
+  const made = timed(end + Math.min(0, by), by);
+  if (by > 0) for (const layer of layers) if (layer.type !== "audio" && !layer.locked && layer.start < end && Math.abs(layer.end - end) <= near) made.edits.push({ do: "layer", id: layer.id, set: { end: short(layer.end + by) } });
+  return made;
+}
+/* A layer cut in two gave its way out to its second half, and its way in stayed with the first. The half that is left gets back what went with the other. */
+function fadesBack(gone) {
+  const near = 0.5 / desk.film.fps;
+  const stem = (layer) => layer.id.replace(/-\d+$/, "");
+  const edits = [];
+  for (const other of gone) {
+    for (const layer of desk.film.layers) {
+      if (layer.id === other.id || stem(layer) !== stem(other) || layer.type !== other.type) continue;
+      if (other.out && !layer.out && Math.abs(layer.end - other.start) <= near) edits.push({ do: "layer", id: layer.id, set: { out: other.out } });
+      if (other.in && !layer.in && Math.abs(layer.start - other.end) <= near) edits.push({ do: "layer", id: layer.id, set: { in: other.in } });
+    }
+  }
+  return edits;
+}
+const goneIn = (edits) => edits.filter((edit) => edit.do === "remove").map((edit) => layerOf(edit.id));
+export function endScene(index, until, onto, gone = []) {
+  const { name, start, end } = sceneSpan(index);
+  const { edits, ...more } = sceneTo(index, until);
+  const by = until - end;
+  if (!edits.length || until - start < SHORTEST_SCENE || !fits(by)) return;
+  changeTime(Math.min(until, end), { edits: [...fadesBack([...goneIn(edits), ...gone]), ...edits], ...more, onto }, `“${name}” ends ${Math.abs(by).toFixed(2)} s ${by < 0 ? "sooner" : "later"}, and what follows moved along.`);
+}
+export function startScene(index, from) {
+  const { name, start, end } = sceneSpan(index);
+  if (end - from < SHORTEST_SCENE || from - start < 0.5 / desk.film.fps || !fits(start - from)) return;
+  const { edits, ...more } = timed(start, start - from);
+  changeTime(start, { edits: [...fadesBack(goneIn(edits)), ...edits], ...more }, `The first ${(from - start).toFixed(2)} s of “${name}” are out, and what follows moved along.`);
+}
+const insideScene = (index, at) => {
+  const span = sceneSpan(index);
+  return Boolean(span) && at - span.start >= SHORTEST_SCENE - 1e-6 && span.end - at >= SHORTEST_SCENE - 1e-6;
+};
+export function cutScene(way) {
+  const at = toFrame(desk.now);
+  const index = sceneAt(at);
+  if (!insideScene(index, at)) return toast("Move the playhead inside a scene first.");
+  if (way === "end") endScene(index, at);
+  else startScene(index, at);
+}
+/* Rows for the menus of a scene, when the moment is inside it. */
+export const sceneCuts = (index, moment = desk.now) => {
+  const at = toFrame(moment);
+  if (!insideScene(index, at)) return [];
+  return [
+    { label: "End the scene here", about: "What follows moves along (W)", divide: true, pick: () => endScene(index, at) },
+    { label: "Start the scene here", about: "What follows moves along (Q)", pick: () => startScene(index, at) },
+  ];
+};
+
+/* Until when a scene shows anything. */
+function shownUntil(index) {
+  const { start, end } = sceneSpan(index);
+  let until = start;
+  for (const layer of desk.film.layers) if (layer.type !== "audio" && !layer.hidden && layer.start < end - 1e-6 && layer.end > start) until = Math.max(until, Math.min(end, layer.end));
+  return until;
+}
+/* The scenes that show something to their very end. */
+export function fullScenes() {
+  const full = [];
+  if (!isPoster()) for (const index of desk.film.scenes.keys()) if (shownUntil(index) >= sceneSpan(index).end - 0.5 / desk.film.fps) full.push(index);
+  return full;
+}
+/* An edit that left the end of a scene empty offers to close the gap. Taking away just what a split cut off closes it at once, unless something still sounds there. */
+export function closeOrOffer(full, step, gone = []) {
+  const near = 0.5 / desk.film.fps;
+  const opened = full.filter((index) => shownUntil(index) < sceneSpan(index).end - near);
+  if (opened.length !== 1 || !step) return;
+  const [index] = opened;
+  const { name, start, end } = sceneSpan(index);
+  const from = shownUntil(index);
+  if (from - start < SHORTEST_SCENE) return;
+  const cutOff = gone.length && gone.every((layer) => splitOff.includes(layer.id) && Math.abs(layer.start - from) <= near && layer.end <= end + near);
+  const sounds = desk.film.layers.some((layer) => layer.start < end - near && layer.end > from + near);
+  if (cutOff && !sounds) return endScene(index, from, step, gone);
+  toast(`“${name}” shows nothing for its last ${(end - from).toFixed(2)} s now.`, { label: "Close the gap", pick: () => endScene(index, from, step, gone) });
 }
 /* What is timed inside a layer, at its new moments; what lay in the time taken out goes. */
 function timesInside(layer, moved, gone) {
@@ -912,13 +1042,15 @@ export function nudgeTime(frames) {
   change(layers.map((layer) => ({ do: "layer", id: layer.id, set: { start: short(layer.start + by), end: short(layer.end + by) } })));
 }
 export function trimTo(edge) {
+  if (!desk.picked.length) return toast(edge === "end" ? "Choose a layer to trim, or press W to end the scene here." : "Choose a layer to trim, or press Q to start the scene here.");
   const at = toFrame(desk.now);
+  const full = fullScenes();
   const edits = [];
   for (const layer of pickedLayers()) {
     if (edge === "start" && at < layer.end) edits.push({ do: "layer", id: layer.id, set: retimed(layer, at, layer.end) });
     if (edge === "end" && at > layer.start) edits.push({ do: "layer", id: layer.id, set: { end: short(at) } });
   }
-  change(edits);
+  closeOrOffer(full, change(edits));
 }
 export function nudge(across, down) {
   change(pickedLayers().filter((layer) => layer.type !== "audio" && !layer.locked).map((layer) => {

@@ -511,6 +511,8 @@ dialog .hint { padding: 0; }
 .bar.locked { background: repeating-linear-gradient(135deg, var(--bar) 0 6px, var(--field) 6px 12px); }
 .bar.locked.on { color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .grip { position: absolute; z-index: 2; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
+.chapter .grip { width: min(8px, 30%); }
+.chapter .grip:hover { background: color-mix(in srgb, var(--ink) 18%, transparent); }
 .grip.start { left: 0; }
 .grip.end { right: 0; }
 .bar.locked .grip { display: none; }

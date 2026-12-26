@@ -1,7 +1,7 @@
 /* The timeline: a row for each layer, its keyframes, the scenes above and the sound below. A poster has its pages here instead. */
 import { $, clock, el, fill, icon, iconButton, keeper, openMenu, within } from "./ui.js";
 import { beats, change, desk, frameOf, gesture, isPoster, layerOf, onChange, pick, pickedLayers, setMusic, short, tell, toFrame } from "./film.js";
-import { PEAK_SECONDS, addKeys, drag, duplicate, heard, mark, markHere, paced, pause, peaksIn, play, removePicked, retime, retimed, runs, seek, split, takeOut } from "./edit.js";
+import { PEAK_SECONDS, addKeys, closeOrOffer, drag, duplicate, endsBetween, fullScenes, heard, mark, markHere, paced, pause, peaksIn, play, removePicked, retime, retimed, runs, sceneAt, sceneCuts, sceneTo, seek, split, takeOut } from "./edit.js";
 
 const HEAD = 160;
 const PULL = 7;
@@ -277,6 +277,7 @@ function dragBar(event, layer, way) {
   const firsts = ids.map(layerOf).filter((each) => each && !each.locked).map((each) => structuredClone(each));
   const targets = targetsWithout(ids);
   const shortest = 1 / desk.film.fps;
+  const full = fullScenes();
   const work = gesture();
   slide(event, { move(dx, _dy, next) {
     let by = dx / perSecond;
@@ -297,7 +298,10 @@ function dragBar(event, layer, way) {
         work.set([{ do: "layer", id: first.id, set: { end: short(within(at, first.start + shortest, 600)) } }]);
       }
     }
-  }, end: () => work.done(), still: () => { work.cancel(); if (!event.shiftKey) pick([layer.id]); } });
+  }, end() {
+    const step = work.done();
+    if (way === "end") closeOrOffer(full, step);
+  }, still: () => { work.cancel(); if (!event.shiftKey) pick([layer.id]); } });
 }
 
 const timesOf = (layer) => {
@@ -406,6 +410,7 @@ function timeMenu(at) {
       { label: "Mark from the playhead on", pick: () => markHere("start") },
       { label: "Mark up to the playhead", pick: () => markHere("end") },
       { label: "Put a second in here", divide: true, pick: () => retime(toFrame(at), 1) },
+      ...sceneCuts(sceneAt(at), at),
     ];
   }
   return [
@@ -416,17 +421,29 @@ function timeMenu(at) {
   ];
 }
 
-/* A row shows nothing of how its layer looks on the picture, only when it moves there. */
+/* A row shows nothing of how its layer looks on the picture, only when it moves there. A layer at another time is the same row, its bar put elsewhere. */
 function rowKept(layer) {
-  const { x, y, scale, rotation, opacity, blur, style, path, lines, html, css, motion, keys, ...shown } = layer;
+  const { start, end, x, y, scale, rotation, opacity, blur, style, path, lines, html, css, motion, keys, ...shown } = layer;
   const shows = [shown, timesOf(layer), desk.picked.includes(layer.id), chosenKey?.id === layer.id && chosenKey.t, Boolean(peaksIn(layer))];
-  return drawn.keep(`layer ${layer.id}`, shows, () => layerRow(layer), layer);
+  const row = drawn.keep(`layer ${layer.id}`, shows, () => layerRow(layer), layer);
+  const bar = row.querySelector(".bar");
+  const place = `left:${along(start)};width:max(4px, ${along(end - start)})`;
+  if (bar.getAttribute("style") === place) return row;
+  bar.setAttribute("style", place);
+  const wave = bar.querySelector(".wave");
+  if (wave) {
+    Object.assign(wave.sound, { start, end });
+    wave.seen = null;
+  }
+  const times = timesOf(layer);
+  bar.querySelectorAll(".diamond").forEach((diamond, index) => diamond.setAttribute("aria-label", `Keyframe at ${(start + times[index]).toFixed(2)} seconds`));
+  return row;
 }
 function layerRow(layer) {
   const on = desk.picked.includes(layer.id);
   const speed = layer.speed ?? 1;
   const name = layer.type === "text" ? layer.text.split("\n")[0] : layer.name;
-  const bar = el("div", { class: `bar ${layer.type} ${on ? "on" : ""} ${layer.hidden ? "off" : ""} ${layer.locked ? "locked" : ""}`, style: `left:${along(layer.start)};width:max(4px, ${along(layer.end - layer.start)})`, onpointerdown: (event) => dragBar(event, layer, event.target.dataset.edge ?? "move"), oncontextmenu: (event) => {
+  const bar = el("div", { class: `bar ${layer.type} ${on ? "on" : ""} ${layer.hidden ? "off" : ""} ${layer.locked ? "locked" : ""}`, onpointerdown: (event) => dragBar(event, layer, event.target.dataset.edge ?? "move"), oncontextmenu: (event) => {
     event.preventDefault();
     if (!on) pick([layer.id]);
     openMenu(event.currentTarget, layerMenu(event), false, event);
@@ -438,7 +455,7 @@ function layerRow(layer) {
     layer.out ? el("i", { class: "ramp out", style: `width:min(50%, ${along(layer.out.seconds)})` }) : null,
     ...(layer.zooms ?? []).map((zoom) => el("i", { class: "zoomed", style: `left:${along((zoom.start - (layer.from ?? 0)) / speed)};width:${along((zoom.end - zoom.start) / speed)}` })),
     ...(layer.clicks ?? []).map((click) => el("i", { class: "clicked", style: `left:${along((click.t - (layer.type === "screen" ? layer.from ?? 0 : 0)) / speed)};width:max(3px, ${along((click.until - click.t) / speed)})` })),
-    ...timesOf(layer).map((t) => el("button", { type: "button", class: `diamond ${chosenKey?.id === layer.id && chosenKey.t === t ? "on" : ""}`, style: `left:${along(t)}`, "aria-label": `Keyframe at ${(layer.start + t).toFixed(2)} seconds`, onpointerdown: (event) => dragKey(event, layer, t) })),
+    ...timesOf(layer).map((t) => el("button", { type: "button", class: `diamond ${chosenKey?.id === layer.id && chosenKey.t === t ? "on" : ""}`, style: `left:${along(t)}`, onpointerdown: (event) => dragKey(event, layer, t) })),
     el("i", { class: "grip end", "data-edge": "end" }));
   return el("div", { class: "track", "data-id": layer.id }, layerHead(layer, rowsOf, ROW), el("div", { class: "lane" }, bar));
 }
@@ -523,6 +540,24 @@ function scrub(event) {
   slide(event, { move: (_dx, _dy, next) => seek(timeAt(next)) });
 }
 
+/* The end of a scene, and the start of the next: what follows moves along, live. */
+function dragSceneEnd(event, index) {
+  const { scenes, layers, duration } = desk.film;
+  const { start } = scenes[index];
+  const end = scenes[index + 1]?.start ?? duration;
+  const targets = [desk.now, ...beats()];
+  for (const layer of layers) for (const at of [layer.start, layer.end]) if (at > start && at < end) targets.push(at);
+  const [least, most] = endsBetween(index);
+  const work = gesture();
+  let made = null;
+  pause();
+  slide(event, { move(dx, _dy, next) {
+    const at = end + dx / perSecond;
+    const until = within(toFrame(at + pulled([at], targets, next)), least, most);
+    work.set(() => (made = sceneTo(index, until)).edits);
+  }, end: () => work.done(made), still: () => work.cancel() });
+}
+
 function scenesRow() {
   const { scenes, duration } = desk.film;
   const write = (next) => change([{ do: "film", set: { scenes: next } }]);
@@ -531,6 +566,7 @@ function scenesRow() {
     return el("button", { type: "button", class: "chapter", style: `left:${along(scene.start)};width:max(8px, ${along(until - scene.start)} - 2px)`, onpointerdown: (event) => {
       event.stopPropagation();
       if (event.button) return;
+      if (event.target.dataset.edge) return dragSceneEnd(event, index);
       const chip = event.currentTarget;
       const work = gesture();
       const targets = [0, desk.now, ...beats(), ...desk.film.layers.flatMap((layer) => [layer.start, layer.end])];
@@ -544,11 +580,12 @@ function scenesRow() {
           { label: "Go to its start", icon: "play", pick: () => seek(scene.start) },
           { label: "Zoom to it", pick: () => lookAt(scene.start, until) },
           { label: "Mark its time", pick: () => mark({ start: scene.start, end: until }) },
-          { label: "Rename", icon: "pen", pick: () => rename(scene.name, (name) => write(scenes.map((each) => (each.start === scene.start ? { ...each, name } : each)))) },
+          ...sceneCuts(index),
+          { label: "Rename", icon: "pen", divide: true, pick: () => rename(scene.name, (name) => write(scenes.map((each) => (each.start === scene.start ? { ...each, name } : each)))) },
           { label: "Remove the scene mark", icon: "trash", pick: () => write(scenes.filter((each) => each.start !== scene.start)) },
         ]);
       } });
-    } }, scene.name);
+    } }, scene.name, el("i", { class: "grip end", "data-edge": "end" }));
   });
   const head = el("div", { class: "head" }, icon("film", 14), el("span", { class: "name" }, "Scenes"), el("button", { type: "button", class: "flag set", "aria-label": "Mark a scene at the playhead", onclick: () => {
     const start = short(toFrame(desk.now));

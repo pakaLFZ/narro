@@ -97,30 +97,42 @@ function keepStep(step) {
   undone.length = 0;
 }
 
-export function change(edits, score) {
+/* Edits are one step to undo, with the score and the places of comments they bring along. Those that finish the step before, `onto`, are undone with it. */
+export function change(edits, { score, places, onto } = {}) {
   if (!edits.length) return;
-  keepStep({ go: edits, back: apply(edits), music: score && { go: score, back: desk.music } });
+  const step = { go: edits, back: apply(edits), music: score && { go: score, back: desk.music }, places };
+  if (onto && onto === done.at(-1)) {
+    onto.go = [...onto.go, ...step.go];
+    onto.back = [...step.back, ...onto.back];
+    onto.music = step.music ?? onto.music;
+    onto.places = places ?? onto.places;
+  } else keepStep(step);
+  sendStep(edits, score, places);
+  return done.at(-1);
+}
+function sendStep(edits, score, places) {
   send(edits);
   if (score) setMusic(score, true);
+  if (places) tell({ places: places.go });
   tell("film");
 }
 
-/* A drag: every set replaces the one before it, and only the last is kept and sent. */
+/* A drag: every set replaces the one before it, and only the last is kept and sent. Edits worked out from the film as it was are given as a function. */
 let moving = null;
 export function gesture() {
   let back = [];
   let edits = [];
   const mine = { set(next) {
     apply(back);
-    edits = next;
+    edits = typeof next === "function" ? next() : next;
     back = apply(edits);
     tell("film");
-  }, done() {
+  }, done({ score, places } = {}) {
     moving = null;
     if (!edits.length) return adoptLate();
-    keepStep({ go: edits, back });
-    send(edits);
-    tell("film");
+    keepStep({ go: edits, back, music: score && { go: score, back: desk.music }, places });
+    sendStep(edits, score, places);
+    return done.at(-1);
   }, cancel() {
     moving = null;
     apply(back);
@@ -138,6 +150,7 @@ function step(from, to, way) {
   to.push(each);
   const edits = each[way];
   if (each.music) setMusic(each.music[way], true);
+  if (each.places) tell({ places: each.places[way] });
   if (!edits) return;
   apply(edits);
   send(edits);

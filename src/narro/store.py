@@ -465,6 +465,21 @@ class Studio:
             })
         return kept
 
+    def place_notes(self, talk: dict, places) -> None:
+        """Comments on the film being worked on, moved along with time taken out of it or put in. One deleted meanwhile is passed over."""
+        from . import film as films
+        most = films.MAX_SECONDS * max(films.RATES)
+        if not isinstance(places, list):
+            raise Refused("The places of comments are a list.")
+        asked = {}
+        for place in places:
+            asked[clean_id(place.get("note"))] = (clean_frame(place.get("frame"), most), clean_frame(place.get("end"), most))
+        for note in talk["notes"]:
+            frame, end = asked.get(note["id"], (None, None))
+            if note["v"] == 0 and frame is not None:
+                note["frame"] = frame
+                note["end"] = end if end is not None and end > frame else None
+
     def add_note(self, talk: dict, slug: str, by: str, op: dict) -> None:
         note_id = clean_id(op.get("id"))
         for note in talk["notes"]:
@@ -531,6 +546,8 @@ class Studio:
                     note["status"] = op["status"]
                     if op["status"] == "open":
                         note["sent"] = False
+            elif kind == "place":
+                self.place_notes(talk, op.get("places"))
             elif kind == "delete":
                 note_id = clean_id(op.get("note"))
                 talk["notes"] = [note for note in talk["notes"] if note["id"] != note_id or note["by"] != "person"]
