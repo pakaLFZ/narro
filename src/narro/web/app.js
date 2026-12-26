@@ -119,7 +119,8 @@ const editing = () => mode === "edit" && Boolean(desk.film);
 const busy = () => comments.writing() || Boolean(answer.text.trim() || answer.files.length || fresh.text.trim());
 
 /* Frames. A seek lands in the middle of a frame, so the frame shown is the frame named. */
-const frameNow = () => (current ? Math.min(current.frames - 1, Math.floor((wanted ?? video.currentTime) * current.fps + 1e-3)) : 0);
+let scrub = null;
+const frameNow = () => (current ? scrub ?? Math.min(current.frames - 1, Math.floor((wanted ?? video.currentTime) * current.fps + 1e-3)) : 0);
 
 function seekFrame(frame) {
   if (!current) return;
@@ -996,13 +997,13 @@ function draw() {
   drawPanelHead($("design").hidden ? ($("music").hidden ? "notes" : "music") : "design");
 }
 
-/* Scrubbing: one seek at a time, always to the newest place asked for. */
-let scrub = null;
+/* Scrubbing: the playhead stays under the pointer, and the picture follows one seek at a time, always to the newest place asked for. */
 function scrubTo(event) {
   const box = $("timeline").getBoundingClientRect();
   const frame = Math.round(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * (current.frames - 1));
   if (video.seeking) scrub = frame;
   else seekFrame(frame);
+  drawTime();
 }
 $("timeline").addEventListener("pointerdown", (event) => {
   if (!current || event.button) return;
@@ -1051,7 +1052,10 @@ new ResizeObserver(() => requestAnimationFrame(drawPictures)).observe($("strip-p
 addEventListener("keydown", (event) => {
   document.documentElement.dataset.input = "keyboard";
   if (event.key === "Escape" && inCinema()) return cinema(false);
+  /* An Esc the page used is kept from the window, which would leave full screen for it. */
+  if (event.key === "Escape" && ($("dialog").open || !$("menu").hidden || event.target.closest?.("textarea, input") || (slug && comments.busyTool()))) event.preventDefault();
   if (event.key === "Escape" && !$("menu").hidden) return shutSheet();
+  if (event.key === "Escape" && slug && comments.toolKey(event)) return;
   if ($("dialog").open || event.target.closest?.("textarea, input")) return;
   if (event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey && !event.altKey) {
     event.preventDefault();
@@ -1243,7 +1247,13 @@ markPanes();
 if (shell) document.documentElement.dataset.app = "mac";
 /* In full screen the traffic lights are away, so the row begins at the edge. */
 const placeLights = () => shell && shell.invoke("plugin:window|is_fullscreen", { label: "main" }).then((full) => document.documentElement.toggleAttribute("data-full", full)).catch(() => {});
-addEventListener("resize", placeLights);
+/* The window still says it is full screen while it shrinks, and sends no resize once it is not. */
+let settling = [];
+addEventListener("resize", () => {
+  settling.forEach(clearTimeout);
+  settling = [0, 300, 900, 2000].map((wait) => setTimeout(placeLights, wait));
+});
+addEventListener("focus", placeLights);
 placeLights();
 comments.setup({
   slug: () => slug,

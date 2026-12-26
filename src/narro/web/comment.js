@@ -296,13 +296,13 @@ addEventListener("pointerdown", (event) => {
   if (tool !== "cursor" && sketch.contains(event.target)) return;
   leave();
 }, true);
+export const busyTool = () => Boolean(draft) || tool !== "cursor";
 /* Whether the key was for the tools. */
 export function toolKey(event) {
   if (event.key === "Escape") {
-    if (draft) discard();
-    else if (tool !== "cursor") setTool("cursor");
-    else return false;
-    host.drawn();
+    if (!busyTool()) return false;
+    discard();
+    setTool("cursor");
     return true;
   }
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
