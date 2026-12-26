@@ -380,7 +380,7 @@ function drawRail() {
   if (desk.lifting) return;
   const { facts, scenes } = found;
   const shape = facts.width / facts.height;
-  const wide = Math.round(Math.min($("rail").clientWidth - 40, RAIL_TALL * Math.max(1, shape), RAIL_TALL * shape));
+  const wide = Math.round(Math.min($("rail").offsetWidth - 46, RAIL_TALL * Math.max(1, shape), RAIL_TALL * shape));
   const film = mode === "review" ? null : desk.film;
   const cards = scenes.map((scene, index) => {
     const moment = isPoster() ? index + 0.5 : Math.min(scene.start + 1.2, scene.start + (scene.until - scene.start) * 0.6);
