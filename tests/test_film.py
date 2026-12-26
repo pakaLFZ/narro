@@ -1,6 +1,8 @@
 """The film's files and renders: what is refused, what is made again, and what a killed render leaves."""
 import json
 import subprocess
+from pathlib import Path
+
 
 import pytest
 
@@ -114,3 +116,18 @@ def test_a_recording_fills_the_screen_of_a_template(home):
     assert layers["close"]["start"] == 13.5 and after["scenes"][-1]["start"] == 13.5
     assert [line["text"] for line in layers["steps"]["lines"]] == ["First", "Second"]
     assert layers["screen"]["style"]["frame"] == "window"
+
+
+def test_a_busy_picture_is_written_within_the_rate(tmp_path):
+    settings = load()
+    ffmpeg = str(Path(settings["ffmpeg_bin"]) / "ffmpeg")
+    busy, calm = tmp_path / "busy.mp4", tmp_path / "calm.mp4"
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=gray:s=1280x720:r=60:d=3,noise=alls=80:allf=t", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p", str(busy)], check=True)
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=60:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(calm)], check=True)
+    before = calm.read_bytes()
+    assert engine.busiest_second(settings, busy) > 2 * engine.MOST_MEGABITS
+    engine.ease_rate(settings, busy)
+    engine.ease_rate(settings, calm)
+    assert engine.busiest_second(settings, busy) <= engine.MOST_MEGABITS
+    assert engine.probe(settings, busy)["frames"] == 180
+    assert calm.read_bytes() == before

@@ -17,6 +17,7 @@ from .store import Refused, Studio, now, write_json
 STRIP_PICTURES = 24
 PROGRESS = "@hf-progress "
 SOUND_FILES = {"music.json", "music"}
+MOST_MEGABITS = 20
 AAC_RATE = "256k"
 BT709 = "out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
@@ -184,6 +185,28 @@ def join(settings: dict, picture: Path, sound: bytes, target: Path) -> None:
     subprocess.run([*command, "-c:v", "copy", "-movflags", "+faststart", str(target)], input=sound, check=True)
 
 
+def busiest_second(settings: dict, video: Path) -> float:
+    """The most a player has to read in one second, in megabits."""
+    command = [tool(settings, "ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,size", "-of", "csv=p=0", str(video)]
+    seconds = {}
+    for line in subprocess.run(command, capture_output=True, text=True, check=True).stdout.splitlines():
+        moment, size = line.split(",")[:2]
+        second = int(float(moment))
+        seconds[second] = seconds.get(second, 0) + int(size)
+    return max(seconds.values(), default=0) * 8 / 1e6
+
+
+def ease_rate(settings: dict, video: Path) -> None:
+    """Fine detail that moves, such as a million atoms, can ask for more than players and apps read smoothly; such a picture is written again within MOST_MEGABITS."""
+    if busiest_second(settings, video) <= MOST_MEGABITS:
+        return
+    eased = video.with_name("eased.mp4")
+    command = [tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(video), "-map", "0", "-c", "copy", "-c:v", "libx264", "-preset", "slow", "-crf", "16"]
+    command += ["-maxrate", f"{MOST_MEGABITS * 0.75:g}M", "-bufsize", f"{MOST_MEGABITS * 0.2:g}M", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(eased)]
+    subprocess.run(command, check=True)
+    eased.replace(video)
+
+
 def clear_abandoned(target: Path) -> None:
     """Removes a version folder whose render was killed, so the next render is not refused for ever."""
     mark = target / "render.pid"
@@ -255,6 +278,8 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
             engine_sound = target / "engine.m4a"
             if not film and has_sound(settings, picture):
                 subprocess.run([tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(picture), "-map", "0:a:0", "-c", "copy", str(engine_sound)], check=True)
+        if not earlier:
+            ease_rate(settings, picture)
         facts = probe(settings, picture)
         scenes = films.scenes_of(film) if film else read_scenes(kept)
         resolved = sounds.resolve(score, facts["duration"], scenes)
