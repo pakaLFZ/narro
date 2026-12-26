@@ -1497,6 +1497,28 @@ def test_a_clip_that_is_late_catches_up(desk, tmp_path):
         browser.close()
 
 
+def test_a_clip_that_ends_early_keeps_its_last_picture(desk, tmp_path):
+    """A clip a fifth of a second ahead reaches its end before its layer does, and must not begin anew."""
+    settings, studio, url, narro, wait = desk
+    film_with_a_clip(settings, studio, narro, tmp_path)
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.wait_for_function("document.getElementById('film').contentDocument.querySelector('video').readyState === 4")
+        for _ in range(6):
+            page.keyboard.press("Shift+ArrowRight")
+        page.keyboard.press(" ")
+        page.wait_for_timeout(700)
+        seen = page.evaluate("""() => new Promise((done) => {
+          const clip = document.getElementById("film").contentDocument.querySelector("video"), seen = [];
+          clip.currentTime += 0.2;
+          const look = () => (seen.push(clip.currentTime), seen.length < 120 ? requestAnimationFrame(look) : done(seen));
+          setTimeout(look, 300);
+        })""")
+        assert min(seen) > 6.5, min(seen)
+        assert max(seen) > 7.9
+        browser.close()
+
+
 def test_the_picture_comes_when_the_server_was_away(desk, tmp_path):
     settings, studio, url, narro, wait = desk
     film_with_a_clip(settings, studio, narro, tmp_path)
