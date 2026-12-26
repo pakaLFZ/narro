@@ -9,6 +9,10 @@ const TAIL = 40;
 const EDGE = 16;
 const MARGIN = 24;
 const CLOSEST = 1200;
+const DOT = 18;
+const LINE = 22;
+const WORDS = 220;
+const FEW = 56;
 export const TYPE_ICONS = { text: "text", shape: "box", image: "image", video: "film", audio: "wave", captions: "captions", html: "code", screen: "screen", cursor: "cursor" };
 const tracks = $("tracks");
 let perSecond = 100;
@@ -461,11 +465,10 @@ function ruler() {
       work.set([{ do: "film", set: { duration: short(within(toFrame(at), 0.5, 600)) } }]);
     }, end: () => work.done(), still: () => work.cancel() });
   } });
-  const notes = desk.notes.map((note) => el("button", { type: "button", class: `pin ${note.status}`, style: `left:${along((note.frame + 0.5) / desk.film.fps)}`, "aria-label": `Comment: ${note.text}`, onpointerdown: (event) => event.stopPropagation(), onclick: () => tell({ note }) }));
   return el("div", { class: "track ruler", onpointerdown: scrub, oncontextmenu: (event) => {
     event.preventDefault();
     openMenu(event.currentTarget, timeMenu(timeAt(event)), false, event);
-  } }, el("div", { class: "head" }), el("div", { class: "lane" }, el("div", { id: "ticks" }), desk.stretch ? stretchBand() : null, end, ...notes));
+  } }, el("div", { class: "head" }), el("div", { class: "lane" }, el("div", { id: "ticks" }), desk.stretch ? stretchBand() : null, end));
 }
 
 function timeAt(event) {
@@ -516,6 +519,30 @@ function scenesRow() {
     if (!scenes.some((each) => each.start === start)) write([...scenes, { name: `Scene ${scenes.length + 1}`, start }].sort((a, b) => a.start - b.start));
   } }, icon("plus", 13)));
   return el("div", { class: "track scenes" }, head, el("div", { class: "lane" }, ...chips));
+}
+
+/* A comment's words run on as far as the next one; one that would lie on another goes to a line below it. */
+function commentsRow() {
+  const { fps, duration } = desk.film;
+  const until = frameOf(duration);
+  const spots = desk.notes.map((note) => {
+    const frame = Math.min(note.frame, until - 1);
+    const long = note.end ? ((Math.min(note.end, until) - frame) / fps) * perSecond : 0;
+    const left = note.end ? (frame / fps) * perSecond : Math.max(0, ((frame + 0.5) / fps) * perSecond - DOT / 2);
+    return { note, left, long, right: left + Math.max(DOT, long) };
+  }).sort((a, b) => a.left - b.left);
+  const lines = [];
+  for (const spot of spots) {
+    const line = lines.find((each) => each.at(-1).right <= spot.left);
+    if (line) line.push(spot);
+    else lines.push([spot]);
+  }
+  const buttons = lines.flatMap((line, index) => line.map(({ note, left, long }, place) => {
+    const room = Math.max(long, Math.min(WORDS, (line[place + 1]?.left ?? duration * perSecond + TAIL) - left - 2));
+    const words = note.text || note.files[0].name;
+    return el("button", { type: "button", class: `comment ${note.status}`, style: `left:${left}px;top:${index * LINE + 3}px;min-width:${long}px;max-width:${room}px;--long:${long}px`, "aria-label": `Comment: ${words}`, onclick: () => tell({ note }) }, room < FEW ? null : el("span", {}, words));
+  }));
+  return el("div", { class: "track comments", style: `height:${lines.length * LINE + 4}px` }, el("div", { class: "head" }, icon("message", 14), el("span", { class: "name" }, "Comments")), el("div", { class: "lane" }, ...buttons));
 }
 
 /* A name typed in place of a browser prompt. */
@@ -606,8 +633,9 @@ export function drawTracks() {
   const style = `width:${HEAD + Math.max(wide + TAIL, tracks.clientWidth - HEAD)}px;--second:${perSecond}px;--wide:${wide}px;${lines}`;
   if (inner.getAttribute("style") !== style) inner.setAttribute("style", style);
   drawn.draw(() => fill(inner, [
-    drawn.keep("ruler", [film.duration, film.fps, stretch, desk.notes], ruler),
+    drawn.keep("ruler", [film.duration, stretch], ruler),
     drawn.keep("scenes", [film.scenes, film.duration], scenesRow),
+    desk.notes.length ? drawn.keep("comments", [film.duration, film.fps, desk.notes, perSecond], commentsRow) : null,
     ...film.layers.map(rowKept),
     rest,
     drawn.keep("sound", [film.duration, score, music, heard.name, heard.peaks.length], soundRow),

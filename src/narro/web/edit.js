@@ -194,13 +194,22 @@ function show() {
 
 /* ---- the frame */
 let shownSlug = null;
+let reopening = 0;
 export function stageFor(slug) {
   if (shownSlug === slug) return;
   shownSlug = slug;
   stage = null;
+  openPicture(slug, 3000);
+}
+/* The page of the picture is asked for again when it did not come, as when the server was away. */
+function openPicture(slug, patience) {
   const frame = $("film");
+  clearTimeout(reopening);
+  reopening = setTimeout(() => shownSlug === slug && !stage && openPicture(slug, patience * 2), patience);
   frame.onload = () => {
-    stage = frame.contentWindow.Stage;
+    const Stage = frame.contentDocument && frame.contentWindow.Stage;
+    if (!Stage) return;
+    stage = Stage;
     frame.contentDocument.fonts.load('700 40px "Inter Variable"').finally(remount);
     remount();
   };

@@ -18,7 +18,7 @@ A video is `film.json` (layers with keyframes) and, beside it, `music.json`. The
 9. Make the change, check, look, then `narro reply NAME NOTE "what changed" --fixed`. Leave out `--fixed` to answer or ask. A note on a rendered version needs a newer render before it can be fixed; a note on the film in the editor does not. Go back to 7.
 10. `narro ask NAME "question" --at 3.2` pins a question to a moment.
 
-`narro render NAME --summary "what changed"` makes the next version, for the person to review or export. Do not render just to look. When only the sound changed, the picture is reused. `narro export NAME --cover 1.5` takes the newest version, so render first if the film changed; it writes the MP4 and a cover picture and says what RedNote, Instagram and X make of it. For a poster, export writes a PNG of each page and one PDF; there is nothing to render.
+`narro render NAME --summary "what changed"` makes the next version, for the person to review or export. Do not render just to look. Only the frames that changed are drawn, and it says which scenes they are in; `--whole` draws them all again. `narro export NAME --cover 1.5` takes the newest version, so render first if the film changed; it writes the MP4 and a cover picture and says what RedNote, Instagram and X make of it. For a poster, export writes a PNG of each page and one PDF; there is nothing to render.
 
 ## Working on one film together
 
@@ -195,6 +195,7 @@ VIDEO is a file, a video's name (its newest rendered version), or `name@3` for v
 |---|---|
 | `narro study VIDEO` | cuts, shots, pace, motion, colours, brightness, loudness, tempo, how many cuts fall on the beat, and the paths of its contact sheets: first, middle and last frame of each shot. The tempo may be half or double the real one |
 | `narro frames VIDEO --from 2 --to 3` | every frame between two moments, on one picture; over 60 frames, 60 spread evenly |
+| `narro review VIDEO` | what to look at before the person does, with its moment and a sheet of before, at and after: frames that repeat while something moves, one frame unlike its neighbours, changes at once where no scene begins (a click, or a fault), empty stretches; and each comment on an earlier version beside the same moment now. Run it on every version, and look at both sheets |
 | `narro compare A B` | two videos side by side, and frame by frame when both have the same shape |
 
 The numbers do not read words or judge style, and new words over the same backdrop do not count as a cut. Open the contact sheets and look at them: what the hook says, where words sit, how things come in, what repeats. Then say which findings were measured and which are what you saw.
