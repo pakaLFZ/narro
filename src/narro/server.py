@@ -332,26 +332,26 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 return self.answer_json({"error": f"narro failed: {reason}"}, 500)
 
         def stage(self, slug: str, name: str) -> None:
-            """The page the editor draws the film on. The render draws with the same stage.js. The page's address holds the moment it was opened, by which its clips are chosen."""
+            """The page the editor draws the film on. The render draws with the same stage.js. The page's address holds the moment it was opened, by which its clips are chosen, or `full` for the clips themselves."""
             if name == "":
                 self.send_response(302)
                 self.send_header("Location", f"{time.time_ns()}/")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", "0")
                 return self.end_headers()
-            opened, within, rest = name.partition("/")
-            if within and opened.isdigit():
+            first, within, rest = name.partition("/")
+            opened = clips.started
+            if within and (first.isdigit() or first == "full"):
+                opened = None if first == "full" else int(first)
                 name = rest
-            else:
-                opened = clips.started
             if name == "":
                 return self.answer(200, STAGE_PAGE.encode(), "text/html; charset=utf-8")
             if name == "clips":
-                return self.answer_json(clips.news(studio.folder(slug) / "script" / "media", int(opened)))
+                return self.answer_json(clips.news(studio.folder(slug) / "script" / "media", opened))
             if name in shared:
                 return self.answer(200, shared[name].read_bytes(), mimetypes.guess_type(name)[0] or "font/woff2", "no-cache")
             if films.MEDIA.match(name):
-                return self.file(clips.playable(studio.folder(slug) / "script" / name, int(opened)), "no-cache")
+                return self.file(clips.playable(studio.folder(slug) / "script" / name, opened), "no-cache")
             return self.answer(404, b"Not found", "text/plain")
 
         def do_POST(self):

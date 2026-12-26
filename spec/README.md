@@ -305,3 +305,11 @@ The source is folio at its commit of 2026-12-26 (`spec/comments/region-comments.
 - Text that a spreadsheet would run as a formula gets an apostrophe in front, as [OWASP advises](https://owasp.org/www-community/attacks/CSV_Injection).
 - A comment on the whole video stands at the first frame and says so. A poster has no timeline and gets the table alone.
 - Checked by `tests/test_comments.py`, and the XML once by hand against Apple's published DTDs. Not opened in Premiere Pro or DaVinci Resolve, which are not on this Mac.
+
+## Light copies of clips
+
+"each subsession can add features based on industry standard. ie, features for human reviewer, not just agents"
+
+- The editor plays a light copy of each clip, at most 1280 pixels on its longer side with a key frame every 15 frames, made in the background and kept in the video's `.cache`. Until it is there, and in every render, the clip itself is used.
+- Premiere Pro calls these [proxies](https://helpx.adobe.com/il_en/premiere-pro/kb/ingest-proxy-workflow-premiere-pro-cc-2015.html) which are edited with, and exchanged for the full resolution files when those are needed. For a choice between the two the server says which is played: `clips`, asked for beside the film's frame (`stage/NAME/MOMENT/clips`), gives `copy` or `original` for each clip under `playing`. At `stage/NAME/full/` the frame plays the clips themselves. The page has no button for it yet.
+- Checked by `tests/test_clips.py`.

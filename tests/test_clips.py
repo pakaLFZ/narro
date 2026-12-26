@@ -91,9 +91,15 @@ def test_clips_are_answered_at_once_and_an_address_never_changes_its_file(desk):
         making = news["making"]
     assert slowest < 0.5
     assert news["made"] == ["media/easy.mp4", "media/heavy.mp4"]
+    assert news["playing"] == {"media/easy.mp4": "original", "media/heavy.mp4": "original"}
     for clip in (heavy, easy):
         assert fetch(f"{opened}media/{clip.name}")[1] == clip.stat().st_size
         assert fetch(f"{url}stage/clip/{news['now']}/media/{clip.name}")[1] == clips.copy_of(clip).stat().st_size
+        assert fetch(f"{url}stage/clip/full/media/{clip.name}")[1] == clip.stat().st_size
+    later = json.loads(urllib.request.urlopen(f"{url}stage/clip/{news['now']}/clips").read())
+    assert later["playing"] == {"media/easy.mp4": "copy", "media/heavy.mp4": "copy"} and not later["made"]
+    full = json.loads(urllib.request.urlopen(f"{url}stage/clip/full/clips").read())
+    assert full["playing"] == {"media/easy.mp4": "original", "media/heavy.mp4": "original"} and not full["made"]
 
 
 def test_an_open_page_changes_over_to_the_copy(desk):

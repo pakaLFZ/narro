@@ -67,8 +67,9 @@ class Clips:
         self.making = set()
         threading.Thread(target=self.work, daemon=True).start()
 
-    def playable(self, clip: Path, opened: int) -> Path:
-        if clip.suffix.lower() not in KINDS or not clip.exists():
+    def playable(self, clip: Path, opened: int | None) -> Path:
+        """What a page opened at that moment plays; None is a page that asked for full quality."""
+        if opened is None or clip.suffix.lower() not in KINDS or not clip.exists():
             return clip
         if ready_by(clip, opened):
             return copy_of(clip)
@@ -94,16 +95,23 @@ class Clips:
             finally:
                 self.making.discard(clip)
 
-    def news(self, folder: Path, opened: int) -> dict:
-        """What has changed for a page since it was opened: the clips with a copy made after that, and whether more are on their way."""
-        making = any(clip.parent == folder for clip in list(self.making))
+    def news(self, folder: Path, opened: int | None) -> dict:
+        """What a page plays for each clip, and what has changed since it was opened: the clips with a copy made after that, and whether more are on their way."""
+        making = set(self.making)
         now = time.time_ns()
+        playing = {}
         made = []
         for clip in sorted(folder.glob("*")):
-            if clip.suffix.lower() in KINDS and ready_by(clip, now) and not ready_by(clip, opened):
-                made.append(f"{folder.name}/{clip.name}")
+            if clip.suffix.lower() not in KINDS:
+                continue
+            src = f"{folder.name}/{clip.name}"
+            light = opened is not None and ready_by(clip, opened)
+            playing[src] = "copy" if light else "original"
+            if opened is not None and not light and ready_by(clip, now):
+                made.append(src)
         return {
             "now": str(now),
-            "making": making,
+            "making": any(clip.parent == folder for clip in making),
             "made": made,
+            "playing": playing,
         }
