@@ -72,6 +72,14 @@ Checked by `tests/test_loop.py`: a drawn note reaches the agent with its exact f
 - Not known: how the generated music sounds to a person. Nobody has listened to it to judge it.
 - Checked by `tests/test_edit.py`, which picks a style, adds an effect and exports a video with sound, and by measuring: all six styles come out at -14.0 LUFS over 30 s in ffmpeg's own meter. Two mixes with a voice, music and an effect came out at -14.8 and -15.0, because the peaks are held down after the loudness is set.
 
+### The music's own beats
+
+"better if u know the pace of the music so that the video match the pace of the music"
+
+- `narro beats` finds the beats of the film's track where they are, as a performance breathes: the onsets are linked by [Ellis's dynamic programming](https://www.ee.columbia.edu/~dpwe/pubs/Ellis07-beattrack.pdf), and the period they are held to follows a [tempogram](https://www.audiolabs-erlangen.de/resources/MIR/FMP/C6/C6S2_TempogramAutocorrelation.html). Music that narro composed has its beats from its score.
+- A strong beat begins a group of two, three or four: it is louder than what came just before, in the bass too, and more new notes sound from it on. The count may slip where the player lingers.
+- Checked by `tests/test_beats.py`: every beat and every strong one of twelve made tracks whose tempo wanders between 0.42 and 0.8 s a beat, and Beethoven's Pathetique, whose theme comes back at bar 9 on a strong beat. There one pulse of 64 was missed.
+
 ## Speed
 
 "it needs to be efficient as well make it fast"

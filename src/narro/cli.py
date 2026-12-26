@@ -18,6 +18,7 @@ from .film import RATES
 from .store import SLUG, Refused, Studio, new_id, now
 
 START_SECONDS = 10
+BEATS_A_LINE = 12
 
 
 def kept_server(settings: dict) -> dict:
@@ -243,6 +244,8 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("--fade", type=float, default=0, help="seconds one folder fades into the next, within its rest")
     verb.add_argument("--crop", help="the part to keep, before any turn: 1080x1080 around the middle, or 1080x1080+60+0 from the top left")
     verb.add_argument("--turn", choices=["left", "right"], help="a quarter turn of the finished picture")
+    verb = verbs.add_parser("beats", help="the beats of the film's music, and how far each scene and layer begins from the nearest strong one")
+    verb.add_argument("slug")
     verb = verbs.add_parser("scene", help="make a scene longer or shorter, and move everything after it along")
     verb.add_argument("slug")
     verb.add_argument("name", help="the scene's name, as `narro check` prints it")
@@ -350,6 +353,28 @@ def set_music(args, settings: dict, studio: Studio) -> None:
     studio.set_music(args.slug, score)
     changed(settings, args.slug)
     print("No music." if score is None else script / "music.json")
+
+
+def tell_beats(args, settings: dict, studio: Studio) -> None:
+    from . import beats as pulse
+    from . import film as films
+    from . import sound
+    film = studio.film(args.slug)
+    script = studio.folder(args.slug) / "script"
+    score = sound.read_score(script)
+    if film is None or score is None:
+        raise Refused(f"{args.slug} has no {'layers' if film is None else 'music'}, so there is nothing to compare.")
+    found = pulse.track_beats(settings, script, score, film["duration"], films.scenes_of(film))
+    told = pulse.distances(film, found)
+    gaps = []
+    for index in range(1, len(found)):
+        gaps.append(found[index][0] - found[index - 1][0])
+    print(f"{len(found)} beats, {min(gaps):.2f} to {max(gaps):.2f} s apart. * is a strong one.")
+    for index in range(0, len(found), BEATS_A_LINE):
+        print(" ".join(f"{moment:7.2f}{'*' if strong else ' '}" for moment, strong in found[index : index + BEATS_A_LINE]))
+    print("\nstart, distance to the nearest strong beat, and that beat; what begins with its scene is not repeated")
+    for kind, name, start, beat in told:
+        print(f"{'' if kind == 'scene' else '    '}{start:7.2f} s  {start - beat:+.2f} s  {beat:7.2f}  {kind} {name}")
 
 
 def change_scene(args, settings: dict, studio: Studio) -> None:
@@ -525,6 +550,8 @@ def run(args, settings: dict) -> None:
         from .clip import join_pictures
         says = join_pictures(settings, args.folder, args.fps, media / f"{args.name}.mp4", args.crop, args.turn, alongs=args.along, seconds=args.seconds, soft=args.soft, rest=args.rest, hold=args.hold, fade=args.fade)
         print(media / f"{args.name}.mp4", *says, sep="\n")
+    elif args.verb == "beats":
+        tell_beats(args, settings, studio)
     elif args.verb == "scene":
         change_scene(args, settings, studio)
     elif args.verb == "move":
