@@ -415,6 +415,64 @@ def test_nothing_done_by_hand_is_lost(desk):
         browser.close()
 
 
+def test_a_late_reading_takes_no_edit_back(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.evaluate("import('./film.js').then(film => film.pick(['hook']))")
+        settled(page)
+        first = layer_of(studio, "clip", "hook")
+
+        # The film is read after one edit, and that reading arrives only when the next edit has been answered.
+        page.evaluate("""() => {
+          const real = window.fetch;
+          window.held = [];
+          window.fetch = async (...all) => {
+            const answer = await real(...all);
+            const place = String(all[0]);
+            if (place.endsWith("api/v/clip") && held) await new Promise((done) => held.push(done));
+            if (place.endsWith("/film") && held?.length) setTimeout(() => {
+              const waiting = held;
+              held = null;
+              for (const done of waiting) done();
+            }, 50);
+            return answer;
+          };
+        }""")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("held.length > 0")
+        page.evaluate("""() => {
+          window.shown = [];
+          const look = () => {
+            const value = Number(document.querySelector("#design [aria-label='X']")?.value);
+            if (shown.at(-1) !== value) shown.push(value);
+            requestAnimationFrame(look);
+          };
+          look();
+        }""")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("held === null")
+        page.wait_for_timeout(900)
+        x = round(first["x"])
+        assert page.evaluate("shown") == [x + 1, x + 2]
+        assert page.locator("#toast").is_hidden()
+        page.keyboard.press("Meta+z")
+        page.keyboard.press("Meta+z")
+        settled(page)
+        assert layer_of(studio, "clip", "hook") == first
+
+        # The agent may still go back to a film that was here before.
+        path = studio.folder("clip") / "script" / "film.json"
+        before = path.read_text()
+        page.keyboard.press("ArrowRight")
+        settled(page)
+        path.write_text(before)
+        page.wait_for_function(f"Number(document.querySelector(\"#design [aria-label='X']\").value) === {x}")
+        expect(page.locator("#toast")).to_contain_text("Claude changed the film")
+        browser.close()
+
+
 def test_folders(desk):
     settings, studio, url, narro, wait = desk
     narro("new", "clip", "--title", "Clip")

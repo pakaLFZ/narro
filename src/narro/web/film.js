@@ -182,6 +182,7 @@ async function flush() {
     const sent = path === "film" ? { edits: queue.slice(0, count).flatMap((each) => each.body.edits) } : body;
     try {
       state = await post(`api/v/${slug}/${path}`, sent);
+      formerly.add(state.revision);
       queue.splice(0, count);
     } catch (reason) {
       if (reason instanceof TypeError) {
@@ -207,6 +208,14 @@ function adoptLate() {
   if (late && !pending()) adopt(late, late.mine);
 }
 
+/* A state read before an edit from here can arrive after that edit was answered. A film that was here before is therefore read again, and taken only if the server still holds it: the agent may have gone back to it. */
+const formerly = new Set();
+async function readAgain() {
+  const { slug, revision } = desk;
+  const state = await stateOf(slug);
+  if (state && desk.revision === revision) adopt(state, false, true);
+}
+
 const same = (one, other) => {
   if (one === other) return true;
   if (!one || !other || typeof one !== "object" || typeof other !== "object" || Array.isArray(one) !== Array.isArray(other)) return false;
@@ -221,7 +230,7 @@ function keepLayers(film) {
 }
 
 /* What the server holds becomes what is shown, unless something here is still on its way there. */
-export function adopt(state, mine = false) {
+export function adopt(state, mine = false, sure = false) {
   if (state.slug !== desk.slug) return;
   if (held && state.film) {
     held = false;
@@ -236,6 +245,8 @@ export function adopt(state, mine = false) {
     return;
   }
   late = null;
+  if (!mine && !sure && state.revision !== desk.revision && formerly.has(state.revision)) return readAgain();
+  formerly.add(state.revision);
   const before = desk.film;
   if (before && !state.film && state.wrong) {
     desk.wrong = state.wrong;
@@ -266,6 +277,7 @@ export function enterFilm(slug) {
   Object.assign(desk, { slug, film: null, music: null, score: null, sound: null, wrong: null, revision: null, picked: [], stretch: null, notes: [], now: 0, playing: false, typing: false });
   held = false;
   late = moving = null;
+  formerly.clear();
   done.length = undone.length = 0;
 }
 
