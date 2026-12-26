@@ -78,6 +78,7 @@ Checked by `tests/test_loop.py`: a drawn note reaches the agent with its exact f
 
 - `narro beats` finds the beats of the film's track where they are, as a performance breathes: the onsets are linked by [Ellis's dynamic programming](https://www.ee.columbia.edu/~dpwe/pubs/Ellis07-beattrack.pdf), and the period they are held to follows a [tempogram](https://www.audiolabs-erlangen.de/resources/MIR/FMP/C6/C6S2_TempogramAutocorrelation.html). Music that narro composed has its beats from its score.
 - A strong beat begins a group of two, three or four: it is louder than what came just before, in the bass too, and more new notes sound from it on. The count may slip where the player lingers.
+- "see if narro have short cut for u to preserve most of the scafolding while allow you to make subtile changes like pace": `narro beats --snap` moves every scene's start to the strong beat nearest to where it was, never by more than `--most`, so moves do not add up. It is a dry run until `--write`. It differs from `narro scene` where a clip runs across a scene's end: the clip plays on and is not cut, since a cut would leave a hole. A start that would take a layer away, or part a voice from its words, stays, and the reason is given.
 - Checked by `tests/test_beats.py`: every beat and every strong one of twelve made tracks whose tempo wanders between 0.42 and 0.8 s a beat, and Beethoven's Pathetique, whose theme comes back at bar 9 on a strong beat. There one pulse of 64 was missed.
 
 ## Speed

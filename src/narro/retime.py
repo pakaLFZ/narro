@@ -138,3 +138,43 @@ def resize(film: dict, hits: list, name: str, length: float) -> tuple:
             met["longer"].append(layer["id"])
             edits.append(dict(do="layer", id=layer["id"], set=dict(end=short(layer["end"] + by))))
     return edits, kept, met
+
+
+def slide(film: dict, hits: list, end: float, by: float, holds: dict) -> tuple:
+    """The edits that move all that begins at a scene's end, or later, by a little, and lose nothing: as resize(), but a clip that runs across plays on, as far as it has pictures, and a sound keeps its length. holds has the seconds each clip can show. What begins just before the end and goes on after it moves along, so that it leads in by as much as before. Refuses what would take a layer away or part a voice from its words."""
+    near = 0.5 / film["fps"]
+    zone = end + min(0, by)
+    edits = []
+    for layer in film["layers"]:
+        name, start, stop = layer["id"], layer["start"], layer["end"]
+        if stop <= zone + near and not (by > 0 and abs(stop - end) <= near):
+            continue
+        if layer.get("locked"):
+            continue
+        if start >= end - near or (start >= zone - near and stop > end + near):
+            edits.append(dict(do="layer", id=name, set=dict(start=short(start + by), end=short(stop + by))))
+        elif start >= zone - near:
+            raise Refused(f"{name} begins and ends in the {-by:.2f} s that would go")
+        elif layer["type"] == "audio":
+            if layer.get("voice") and stop > end + near:
+                raise Refused(f"{name} speaks across it")
+        elif stop < end - near:
+            edits.append(dict(do="layer", id=name, set=dict(end=short(zone))))
+        else:
+            def moved(moment: float) -> float:
+                at = moment + start
+                return short((at + by if at >= end else min(at, zone)) - start)
+
+            last = min(stop + by, max(stop, start + holds.get(name, films.MAX_SECONDS)))
+            changes = times_inside(layer, moved, lambda moment: zone + near < moment + start < end - near) if stop > end + near else {}
+            if "from" in layer:
+                changes.pop("clicks", None)
+            edits.append(dict(do="layer", id=name, set=dict(changes, end=short(last))))
+    scenes = []
+    for scene in film["scenes"]:
+        scenes.append(dict(scene, start=short(scene["start"] + (by if scene["start"] >= end - near else 0))))
+    edits.append(dict(do="film", set=dict(duration=short(film["duration"] + by), scenes=scenes)))
+    kept = []
+    for hit in hits:
+        kept.append(dict(hit, at=short(hit["at"] + (by if hit["at"] >= zone else 0))))
+    return edits, kept

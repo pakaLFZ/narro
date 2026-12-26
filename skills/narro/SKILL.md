@@ -172,7 +172,7 @@ Steps are a list of objects, each with one action: `{"open": "http://localhost:3
 - `lead` is a melody of `note beats`, with `-` for a rest. Without it, a section that plays `lead` gets a made tune.
 - `end` is `ring` (the last chord rings out) or `loop` (the end runs into the start).
 - `hits` are effects at a second of the film: `whoosh` `pop` `click` `riser` `impact`. A whoosh and a riser start early so that they land on their moment.
-- `narro beats NAME` lists the beats of the film's own music, a real performance included, with `*` at the strong ones, and says how far each scene, and each layer that begins inside one, is from the nearest strong beat. Look at it before settling the length of scenes.
+- `narro beats NAME` lists the beats of the film's own music, a real performance included, with `*` at the strong ones, and says how far each scene, and each layer that begins inside one, is from the nearest strong beat. Look at it before settling the length of scenes. `--snap` shows how each scene's start would go to its nearest strong beat, by at most `--most 0.6` seconds, and `--snap --write` does it: what is in a scene keeps its place from the scene's start, and a clip that has no pictures for a longer scene is named, not stretched.
 - Your own file: `{"file": "music/track.mp3", "start": 12, "level": 0, "hits": []}`.
 
 The mix is brought to -14 LUFS. You cannot hear it, and nobody has listened to the generated music to judge it. Say so, ask the person to listen, and use their own track when they have one.

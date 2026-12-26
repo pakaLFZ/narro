@@ -209,3 +209,52 @@ def distances(film: dict, beats: list) -> list:
     for kind, name, start in sorted(starts, key=lambda each: (each[2], each[0] != "scene")):
         told.append((kind, name, start, nearest(strong, start)))
     return told
+
+
+def snap(film: dict, hits: list, beats: list, most: float, holds: dict) -> tuple:
+    """The edits that move each scene's start, but the first, to the strong beat nearest to it, by whole frames; the hits; and for each scene its name, its start before and after, the beat, and why it did not move; and what to look after in the layers. A start further than most from a strong beat stays where it is."""
+    from .film import change, scenes_of
+    from .retime import SHORTEST_SCENE, slide
+    strong = np.array([moment for moment, is_strong in beats if is_strong])
+    if not len(strong):
+        raise Refused("The music has no strong beat within the film.")
+    was = film
+    before = scenes_of(film)
+    edits = []
+    told = [(before[0]["name"], before[0]["start"], before[0]["start"], nearest(strong, before[0]["start"]), [])] if before else []
+    for index in range(1, len(before)):
+        name, start = before[index]["name"], before[index]["start"]
+        now = scenes_of(film)
+        beat = nearest(strong, start)
+        says = []
+        wanted = beat
+        if abs(beat - start) > most:
+            wanted = start
+            says.append(f"the nearest strong beat is more than {most:g} s away")
+        by = round((wanted - now[index]["start"]) * film["fps"]) / film["fps"]
+        if by and now[index - 1]["duration"] + by < SHORTEST_SCENE:
+            says.append("the scene before it would be gone, so it does not move by itself")
+        elif by:
+            try:
+                fresh, hits = slide(film, hits, now[index]["start"], by, holds)
+                film = change(film, fresh)
+                edits += fresh
+            except Refused as reason:
+                says.append(f"{reason}, so it does not move by itself")
+        told.append((name, start, scenes_of(film)[index]["start"], beat, says))
+    after = scenes_of(film)
+    ends = {}
+    for old, new in zip(before, after):
+        ends[round((old["start"] + old["duration"]) * film["fps"])] = new["start"] + new["duration"], new["name"]
+    now = {}
+    for layer in film["layers"]:
+        now[layer["id"]] = layer
+    notes = []
+    for layer in was["layers"]:
+        end, scene = ends.get(round(layer["end"] * film["fps"]), (0, ""))
+        short = end - now[layer["id"]]["end"]
+        if layer["id"] in holds and short > 0.5 / film["fps"]:
+            notes.append(f"{layer['id']} has no more pictures: it ends {short:.2f} s before {scene} does")
+        if layer.get("locked") and edits:
+            notes.append(f"{layer['id']} is locked, so it stays at {layer['start']:g} s")
+    return edits, hits, told, notes

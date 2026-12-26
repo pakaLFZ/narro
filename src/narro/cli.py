@@ -246,6 +246,9 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("--turn", choices=["left", "right"], help="a quarter turn of the finished picture")
     verb = verbs.add_parser("beats", help="the beats of the film's music, and how far each scene and layer begins from the nearest strong one")
     verb.add_argument("slug")
+    verb.add_argument("--snap", action="store_true", help="move each scene's start to the nearest strong beat; without --write it only says what would change")
+    verb.add_argument("--most", type=float, default=0.6, help="the most seconds a scene's start may move")
+    verb.add_argument("--write", action="store_true", help="with --snap, change the film")
     verb = verbs.add_parser("scene", help="make a scene longer or shorter, and move everything after it along")
     verb.add_argument("slug")
     verb.add_argument("name", help="the scene's name, as `narro check` prints it")
@@ -365,6 +368,10 @@ def tell_beats(args, settings: dict, studio: Studio) -> None:
     if film is None or score is None:
         raise Refused(f"{args.slug} has no {'layers' if film is None else 'music'}, so there is nothing to compare.")
     found = pulse.track_beats(settings, script, score, film["duration"], films.scenes_of(film))
+    if args.snap:
+        return snap_scenes(args, settings, studio, film, score, found)
+    if args.write:
+        raise Refused("--write goes with --snap.")
     told = pulse.distances(film, found)
     gaps = []
     for index in range(1, len(found)):
@@ -375,6 +382,35 @@ def tell_beats(args, settings: dict, studio: Studio) -> None:
     print("\nstart, distance to the nearest strong beat, and that beat; what begins with its scene is not repeated")
     for kind, name, start, beat in told:
         print(f"{'' if kind == 'scene' else '    '}{start:7.2f} s  {start - beat:+.2f} s  {beat:7.2f}  {kind} {name}")
+
+
+def snap_scenes(args, settings: dict, studio: Studio, film: dict, score: dict, beats: list) -> None:
+    from . import film as films
+    from . import render as engine
+    from .beats import snap
+    if "file" not in score and "bpm" not in score:
+        raise Refused("This music is composed to fit the scenes, so its beats move when they do. Put a \"bpm\" in music.json to hold them.")
+    holds = {}
+    for layer in film["layers"]:
+        clip = studio.folder(args.slug) / "script" / layer.get("src", "-")
+        if films.moving_picture(layer) and clip.exists():
+            holds[layer["id"]] = (engine.media_facts(settings, clip)["duration"] - layer["from"]) / layer.get("speed", 1)
+    hits = score.get("hits", [])
+    edits, moved, told, notes = snap(film, hits, beats, args.most, holds)
+    print("scene's start, where it goes, and what is left to the strong beat")
+    for name, was, now, beat, says in told:
+        print(f"{was:7.2f} s  {now:7.2f} s  {round(now - beat, 2) + 0.0:+.2f} s  {name}{': ' if says else ''}{'; '.join(says)}")
+    for note in notes:
+        print(note)
+    length = films.change(film, edits)["duration"]
+    print(f"The film lasts {length:g} s, {length - film['duration']:+.2f} s.")
+    if not args.write:
+        print("Nothing is changed yet. Add --write to do it.")
+    elif edits:
+        studio.edit(args.slug, edits)
+        if hits:
+            studio.set_music(args.slug, dict(score, hits=moved))
+        changed(settings, args.slug)
 
 
 def change_scene(args, settings: dict, studio: Studio) -> None:

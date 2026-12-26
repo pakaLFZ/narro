@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from narro import beats
+from narro import film as films
 from narro.config import load
 from narro.store import Refused
 from narro.study import SOUND_RATE, hear
@@ -91,3 +92,94 @@ def test_the_command_lists_beats_and_distances(desk):
     assert said.startswith(f"{np.count_nonzero((heard >= 0) & (heard <= 10))} beats")
     narro("music", "clip", "--style", "calm")
     assert "scene Point 1" in narro("beats", "clip")
+
+
+BEATS = [(0.4, True), (1.4, False), (3.3, True), (4.4, False), (6.2, True), (7.3, False), (9.1, True), (11.0, True)]
+
+
+def film_of(*layers, scenes=(("Open", 0), ("Middle", 3), ("Next", 6.5), ("Close", 10))):
+    marks = []
+    for name, start in scenes:
+        marks.append({"name": name, "start": start})
+    return films.check(dict(shape="wide", duration=13, fps=60, scenes=marks, layers=list(layers)))
+
+
+def snapped(film, most=0.6, hits=(), holds=None):
+    edits, hits, told, notes = beats.snap(film, list(hits), BEATS, most, holds or {})
+    made = films.change(film, edits)
+    places = {}
+    for layer in made["layers"]:
+        places[layer["id"]] = layer["start"], layer["end"]
+    return made, places, [scene["start"] for scene in made["scenes"]], told, notes, hits
+
+
+def test_scenes_start_on_strong_beats_and_what_is_inside_keeps_its_place():
+    """The starts go from 3, 6.5 and 10 to 3.3, 6.2 and 10: the last one's beat is 0.9 s away."""
+    film = film_of(
+        dict(id="all", type="shape", start=3, end=6.5),
+        dict(id="early", type="text", text="In", start=3.4, end=5),
+        dict(id="next", type="text", text="In", start=7, end=10, keys={"x": [{"t": 0, "v": 1}, {"t": 1, "v": 9}]}),
+        dict(id="lead", type="shape", start=6.4, end=9),
+        dict(id="back", type="shape", start=0, end=13, keys={"x": [{"t": 1, "v": 1}, {"t": 8, "v": 9}]}),
+        dict(id="run", type="video", src="media/run.mp4", start=0, end=6.5),
+        dict(id="talk", type="audio", src="media/talk.wav", voice=True, start=3.2, end=5.8),
+    )
+    made, places, starts, told, notes, hits = snapped(film, hits=[{"at": 3, "sound": "pop"}, {"at": 8, "sound": "pop"}, {"at": 12, "sound": "pop"}])
+    assert starts == [0, 3.3, 6.2, 10] and made["duration"] == 13
+    assert places == {
+        "all": (3.3, 6.2),
+        "early": (3.7, 5.3),
+        "next": (6.7, 10),
+        "lead": (6.1, 8.7),
+        "back": (0, 13),
+        "run": (0, 6.2),
+        "talk": (3.5, 6.1),
+    }
+    [next_layer] = [layer for layer in made["layers"] if layer["id"] == "next"]
+    [back] = [layer for layer in made["layers"] if layer["id"] == "back"]
+    assert [key["t"] for key in next_layer["keys"]["x"]] == [0, 1] and [key["t"] for key in back["keys"]["x"]] == [1, 7.7]
+    assert [hit["at"] for hit in hits] == [3.3, 7.7, 12]
+    assert told[3][4] == ["the nearest strong beat is more than 0.6 s away"] and notes == []
+
+
+def test_a_clip_is_not_shown_longer_than_it_is():
+    film = film_of(dict(id="run", type="video", src="media/run.mp4", start=0, end=3), dict(id="kept", type="shape", start=8, end=9, locked=True))
+    _, places, starts, _, notes, _ = snapped(film, holds={"run": 3.1})
+    assert starts[1] == 3.3 and places["run"] == (0, 3.1) and places["kept"] == (8, 9)
+    assert notes == ["run has no more pictures: it ends 0.20 s before Open does", "kept is locked, so it stays at 8 s"]
+
+
+def test_a_start_that_would_cost_something_does_not_move():
+    voice = film_of(dict(id="talk", type="audio", src="media/talk.wav", voice=True, start=2, end=4))
+    _, places, starts, told, _, _ = snapped(voice)
+    assert starts[1] == 3 and places["talk"] == (2, 4) and "talk speaks across it" in told[1][4][0]
+    flash = film_of(dict(id="flash", type="shape", start=6.3, end=6.5))
+    made, places, starts, told, _, _ = snapped(flash)
+    assert starts[2] == 6.8 and places["flash"] == (6.6, 6.8) and "flash begins and ends in the" in told[2][4][0]
+
+
+def test_most_bounds_every_move():
+    _, _, starts, _, _, _ = snapped(film_of(), most=0.2)
+    assert starts == [0, 3, 6.5, 10]
+
+
+def test_snapping_is_shown_first_and_written_when_told(desk):
+    _, studio, _, narro, _ = desk
+    narro("new", "clip", "--title", "Clip")
+    script = studio.folder("clip") / "script"
+    samples, moments, strong = wandering(1, 2)
+    (script / "music").mkdir()
+    write_track(script / "music" / "track.wav", samples)
+    (script / "music.json").write_text(json.dumps({"file": "music/track.wav", "hits": [{"at": 3, "sound": "pop"}]}))
+    before = studio.film("clip")
+    assert "Nothing is changed yet" in narro("beats", "clip", "--snap")
+    assert studio.film("clip") == before
+    narro("beats", "clip", "--snap", "--write")
+    after = studio.film("clip")
+    for scene, old in zip(after["scenes"][1:], before["scenes"][1:]):
+        assert np.abs(moments[strong] - scene["start"]).min() < 0.03 and 0 < abs(scene["start"] - old["start"]) <= 0.6
+    assert json.loads((script / "music.json").read_text())["hits"][0]["at"] == after["scenes"][1]["start"]
+    (script / "music.json").write_text(json.dumps({"style": "calm"}))
+    with pytest.raises(subprocess.CalledProcessError) as refused:
+        narro("beats", "clip", "--snap")
+    assert "composed to fit the scenes" in refused.value.stderr
