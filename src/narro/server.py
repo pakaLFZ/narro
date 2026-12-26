@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import film as films
 from . import comments, library, music, render, sound, stills, voice
-from .clips import Clips
+from .clips import KINDS, Clips, clips_in, mark_of
 from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
 
 WEB = Path(__file__).parent / "web"
@@ -117,8 +117,9 @@ class Hub:
 
 
 def watch(studio: Studio, hub: Hub) -> None:
-    """Tells the open page when the agent has written a film or its music. Costs two stats a video, and nothing while no page is open."""
+    """Tells the open page when the agent has written a film, its music or one of its clips. Costs a few stats a video, and nothing while no page is open."""
     before = {}
+    clips_before = {}
     while True:
         time.sleep(WATCH_SECONDS)
         if not hub.watched():
@@ -137,6 +138,18 @@ def watch(studio: Studio, hub: Hub) -> None:
                     "slug": slug,
                 })
             before[slug] = marks
+            clip_marks = []
+            for clip in clips_in(path / "media"):
+                try:
+                    clip_marks.append(mark_of(clip))
+                except OSError:
+                    clip_marks.append(None)
+            if clips_before.get(slug, clip_marks) != clip_marks:
+                hub.tell({
+                    "type": "clips",
+                    "slug": slug,
+                })
+            clips_before[slug] = clip_marks
 
 
 def save_media(settings: dict, studio: Studio, slug: str, name: str, stream, length: int, room: str = "media") -> dict:
@@ -337,26 +350,32 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
 
         def stage(self, slug: str, name: str) -> None:
             """The page the editor draws the film on. The render draws with the same stage.js. The page's address holds the moment it was opened, by which its clips are chosen, or `full` for the clips themselves."""
-            if name == "":
-                self.send_response(302)
-                self.send_header("Location", f"{time.time_ns()}/")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", "0")
-                return self.end_headers()
-            first, within, rest = name.partition("/")
-            opened = clips.started
-            if within and (first.isdigit() or first == "full"):
-                opened = None if first == "full" else int(first)
-                name = rest
+            media = studio.folder(slug) / "script" / "media"
+            known = re.fullmatch(r"(\d+)(f?)/(.*)", name)
+            if not known:
+                full = name.startswith("full/")
+                name = name.removeprefix("full/")
+                if name == "" or films.MEDIA.match(name) and Path(name).suffix.lower() in KINDS:
+                    return self.send_on(f"{'../' * (full + name.count('/'))}{clips.open(media)}{'f' if full else ''}/{name}")
+                opened = 0
+            else:
+                opened, full, name = int(known[1]), bool(known[2]), known[3]
             if name == "":
                 return self.answer(200, STAGE_PAGE.encode(), "text/html; charset=utf-8")
             if name == "clips":
-                return self.answer_json(clips.news(studio.folder(slug) / "script" / "media", opened))
+                return self.answer_json(clips.news(media, opened, full))
             if name in shared:
                 return self.answer(200, shared[name].read_bytes(), mimetypes.guess_type(name)[0] or "font/woff2", "no-cache")
             if films.MEDIA.match(name):
-                return self.file(clips.playable(studio.folder(slug) / "script" / name, opened), "no-cache")
+                return self.file(clips.playable(media.parent / name, opened, full), "no-cache")
             return self.answer(404, b"Not found", "text/plain")
+
+        def send_on(self, place: str) -> None:
+            self.send_response(302)
+            self.send_header("Location", place)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def do_POST(self):
             rest = self.route()
@@ -636,40 +655,66 @@ STAGE_PAGE = """<!doctype html>
 html, body { margin: 0; overflow: hidden; }
 #stage { position: relative; overflow: hidden; }
 </style></head><body><div id="stage"></div><script src="gsap.min.js"></script><script src="stage.js"></script><script>
-/* While light copies are being made, asks for them now and then and plays each in place of its clip. The clip's own picture stays up until the copy has one. A clip that is playing goes on, and is replaced once it stands still. */
+/* Goes over to newer files by itself: to a light copy once it is made, and to a clip that has replaced the one played. Each clip's address holds the moment by which its file is known, so a file goes on until its address is changed here; currentSrc is the one it was loaded from, as src follows the frame's own address. A clip that is playing goes on, and changes once it stands still. */
 let asking = false;
+let told = false;
 async function renew() {
-  const { now, making, made } = await fetch("clips").then((answer) => answer.json());
-  let playing = false;
+  told = false;
+  const asked = new Map();
+  let later = false;
+  let latest = null;
   for (const video of document.querySelectorAll("video")) {
-    const name = `media/${video.src.split("/media/").at(-1)}`;
-    if (!made.includes(name) || video.dataset.light) continue;
-    if (!video.paused) {
-      playing = true;
+    const [, moment, name] = video.currentSrc.match(/[/](\\d+f?)[/](media[/][^/]+)$/) ?? [];
+    if (!moment) continue;
+    if (!asked.has(moment)) asked.set(moment, await fetch(`../${moment}/clips`).then((answer) => answer.json()));
+    const { now, coming, newer } = asked.get(moment);
+    later ||= coming;
+    if (!newer.includes(name)) continue;
+    latest = now;
+    if (!video.paused && !video.error) {
+      later = true;
       continue;
     }
-    const { currentTime, videoWidth, videoHeight } = video;
-    if (video.readyState >= 2) {
-      const picture = Object.assign(document.createElement("canvas"), { width: videoWidth, height: videoHeight });
-      picture.getContext("2d").drawImage(video, 0, 0);
-      video.poster = picture.toDataURL("image/jpeg");
-    }
+    const { currentTime } = video;
+    const letGo = video.readyState >= 2 && holdPicture(video);
     video.src = `../${now}/${name}`;
-    video.dataset.light = "";
     video.currentTime = currentTime;
+    if (letGo) onceRight(video, letGo);
   }
-  if (made.length && !playing) {
-    history.replaceState(null, "", `../${now}/`);
-    for (const video of document.querySelectorAll("video")) delete video.dataset.light;
-  }
-  asking = making || playing;
+  if (latest) history.replaceState(null, "", `../${latest}/`);
+  asking = later || told;
   if (asking) soon();
 }
+/* The picture shown now, laid over the clip. */
+function holdPicture(video) {
+  const held = Object.assign(document.createElement("canvas"), { width: video.videoWidth, height: video.videoHeight });
+  held.getContext("2d").drawImage(video, 0, 0);
+  held.style.cssText = `position:absolute;left:0;top:0;width:100%;height:100%;object-fit:${video.style.objectFit}`;
+  video.after(held);
+  return () => held.remove();
+}
+/* WebKit may draw the first picture of a file just loaded, and stay on it, though it says it is at another moment. A jump by a hair makes it draw again. */
+function onceRight(video, then) {
+  let tries = 0;
+  const nudging = setInterval(() => {
+    tries += 1;
+    if (tries > 10) return finish();
+    if (video.paused && !video.seeking && video.readyState >= 2) video.currentTime += tries % 2 ? 0.002 : -0.002;
+  }, 300);
+  const finish = () => {
+    clearInterval(nudging);
+    then();
+  };
+  const drawn = (_, { mediaTime }) => (Math.abs(mediaTime - video.currentTime) < 0.1 ? finish() : video.requestVideoFrameCallback(drawn));
+  video.requestVideoFrameCallback(drawn);
+}
 const soon = () => setTimeout(() => renew().catch(() => { asking = false; }), 1000);
-document.addEventListener("loadstart", () => {
+function lookAgain() {
+  told = true;
   if (!asking) soon();
   asking = true;
-}, true);
+}
+document.addEventListener("loadstart", lookAgain, true);
 </script></body></html>
 """
 

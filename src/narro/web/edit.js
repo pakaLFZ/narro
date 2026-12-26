@@ -69,6 +69,10 @@ export function peaksIn(layer) {
   }
   return own.get(place);
 }
+export function forgetPeaks() {
+  own.clear();
+  tell("sound");
+}
 let begun = 0;
 let from = 0;
 

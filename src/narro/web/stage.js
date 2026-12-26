@@ -449,6 +449,8 @@
 
   /* In the editor the browser plays the film's video layers; the render has the engine place them.
      A clip makes one jump at a time, to the newest place asked for: a jump begun before the last one landed would throw that one's loading away, and a clip once late would never show again. While playing it lands ahead by as long as the last jump took. */
+  /* The last place a clip is sent to: past the end of its file it rests on its last picture. */
+  const lastOf = (media) => media.duration - (playing ? 0.05 : 0.005) || Infinity;
   /* A clip a little ahead of the film comes to its end before its layer does. It keeps its last picture: played again it would begin anew. */
   const over = ({ media, time }) => playing && media.ended && time > media.duration - NEAR_END;
   function place(kept) {
@@ -458,9 +460,9 @@
       kept.took = Math.min(MOST_AHEAD, (performance.now() - kept.asked) / 1000);
       kept.asked = 0;
     }
-    if (Math.abs(media.currentTime - time) <= (playing ? 0.25 : 0.01)) return;
+    if (Math.abs(media.currentTime - Math.min(time, lastOf(media))) <= (playing ? 0.25 : 0.01)) return;
     kept.asked = performance.now();
-    media.currentTime = Math.min(time + (playing ? (kept.took ?? 0) * (layer.speed ?? 1) : 0), media.duration - 0.05 || Infinity);
+    media.currentTime = Math.min(time + (playing ? (kept.took ?? 0) * (layer.speed ?? 1) : 0), lastOf(media));
   }
   /* A clip whose loading broke, as when the server started again, is loaded again, later each time. */
   function attend(kept) {

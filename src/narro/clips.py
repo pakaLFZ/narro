@@ -1,14 +1,23 @@
-"""Light copies of a film's clips for the editor to play, made one at a time in the background and kept on disk. A render always reads the clip itself."""
+"""What the editor plays for a film's clips: each clip as it was when the page was opened, or a light copy of it made in the background. All of it is kept on disk in the video's .cache. A render always reads the clip itself."""
 import os
 import queue
+import re
+import shutil
 import subprocess
+import sys
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from .render import tool
+from .store import Refused
 
-KINDS = {".mp4", ".mov", ".m4v"}
+COPIED = {".mp4", ".mov", ".m4v"}
+KINDS = COPIED | {".webm"}
+SECOND = 1_000_000_000
+SETTLES_IN = 1 * SECOND
+KEPT_FOR = 3600 * SECOND
 LONGEST_SIDE = 1280
 KEY_FRAME_EVERY = 15
 MOST_MEGABITS = 16
@@ -18,17 +27,58 @@ HARDWARE = ["-c:v", "h264_videotoolbox", "-q:v", "65", *RATE]
 SOFTWARE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", *RATE]
 
 
-def copy_of(clip: Path) -> Path:
-    """Where the clip's light copy is kept. A clip that changes gets another name, so an old copy is never played for it."""
+@dataclass(frozen=True)
+class Version:
+    """A clip as it was from one moment on, in a file of its own, which costs no room as long as the clip stays the same. An empty file stands for a version no longer kept."""
+    path: Path
+    mark: str
+    seen: int
+
+    @property
+    def light(self) -> Path:
+        return self.path.with_name(f"light-{self.mark}.mp4")
+
+    def light_by(self, moment: int) -> bool:
+        try:
+            return self.light.stat().st_mtime_ns <= moment
+        except FileNotFoundError:
+            return False
+
+
+def mark_of(clip: Path) -> str:
     facts = clip.stat()
-    return clip.parents[2] / ".cache" / f"light-{clip.name}-{facts.st_size}-{facts.st_mtime_ns}.mp4"
+    return f"{clip.name}-{facts.st_size}-{facts.st_mtime_ns}"
 
 
-def ready_by(clip: Path, moment: int) -> bool:
-    try:
-        return copy_of(clip).stat().st_mtime_ns <= moment
-    except FileNotFoundError:
-        return False
+def room_of(folder: Path) -> Path:
+    """Where what is made from the clips in a video's media folder is kept."""
+    return folder.parents[1] / ".cache"
+
+
+def versions(clip: Path) -> list:
+    """Every version seen of the clip, the oldest first."""
+    named = re.compile(rf"clip-({re.escape(clip.name)}-\d+-\d+)-(\d+)")
+    found = []
+    for path in room_of(clip.parent).glob(f"clip-{clip.name}-*"):
+        match = named.fullmatch(path.stem)
+        if match:
+            found.append(Version(path, match[1], int(match[2])))
+    return sorted(found, key=lambda version: version.seen)
+
+
+def snapshot(clip: Path, target: Path) -> None:
+    """A copy of its own, so that writing over the clip does not reach it: a clone, which macOS and Linux make at once and without room where the disk can, or else a plain copy."""
+    how = "-c" if sys.platform == "darwin" else "--reflink=auto"
+    if subprocess.run(["cp", how, str(clip), str(target)], capture_output=True).returncode:
+        shutil.copyfile(clip, target)
+
+
+def clips_in(folder: Path) -> list:
+    found = []
+    for path in sorted(folder.glob("*")):
+        if path.suffix.lower() in KINDS and not path.name.startswith("."):
+            found.append(path)
+    return found
 
 
 def see_through(settings: dict, clip: Path) -> bool:
@@ -37,13 +87,9 @@ def see_through(settings: dict, clip: Path) -> bool:
     return "a" in subprocess.run(command, capture_output=True, text=True).stdout
 
 
-def make_copy(settings: dict, clip: Path) -> None:
+def make_copy(settings: dict, clip: Path, made: Path) -> None:
     if see_through(settings, clip):
         return
-    made = copy_of(clip)
-    made.parent.mkdir(exist_ok=True)
-    for old in made.parent.glob(f"light-{clip.name}-*"):
-        old.unlink()
     part = made.with_suffix(f".{os.getpid()}.part")
     for encoder in (HARDWARE, SOFTWARE):
         command = ["nice", tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(clip), "-map", "0:v:0", "-map", "0:a:0?", "-c:a", "aac", "-vf", FIT, *encoder]
@@ -56,62 +102,132 @@ def make_copy(settings: dict, clip: Path) -> None:
 
 
 class Clips:
-    """Answers at once with what there is to play, and makes the copy that is missing. A page is known by the moment it was opened and keeps the files it began with, so that one address never changes from the clip to its copy halfway through."""
+    """Answers at once with what there is to play, and makes the light copy that is missing. A page is known by the moment it was opened and keeps the files there were then, so that one address never changes its file: not when a copy is made, and not when the clip is replaced."""
 
     def __init__(self, settings: dict):
         self.settings = settings
-        self.started = time.time_ns()
         self.waiting = queue.Queue()
         self.lock = threading.Lock()
         self.asked = set()
         self.making = set()
         threading.Thread(target=self.work, daemon=True).start()
 
-    def playable(self, clip: Path, opened: int | None) -> Path:
-        """What a page opened at that moment plays; None is a page that asked for full quality."""
-        if opened is None or clip.suffix.lower() not in KINDS or not clip.exists():
-            return clip
-        if ready_by(clip, opened):
-            return copy_of(clip)
-        self.ask(clip)
-        return clip
+    def notice(self, clip: Path) -> bool:
+        """Keeps the clip as it is now if it has changed. False while something is still writing it."""
+        try:
+            return self.keep(clip)
+        except FileNotFoundError:
+            return False
 
-    def ask(self, clip: Path) -> None:
-        made = copy_of(clip)
+    def keep(self, clip: Path) -> bool:
         with self.lock:
-            if made in self.asked or made.exists():
+            mark = mark_of(clip)
+            known = versions(clip)
+            if known and known[-1].mark == mark:
+                return True
+            if known and 0 <= time.time_ns() - clip.stat().st_mtime_ns < SETTLES_IN:
+                return False
+            room = room_of(clip.parent)
+            room.mkdir(exist_ok=True)
+            part = room / f"part-{clip.name}"
+            part.unlink(missing_ok=True)
+            snapshot(clip, part)
+            if known and mark_of(clip) != mark:
+                return False
+            part.replace(room / f"clip-{mark}-{time.time_ns()}{clip.suffix}")
+            return True
+
+    def open(self, folder: Path) -> int:
+        """The moment by which a page opened now is known."""
+        for clip in clips_in(folder):
+            self.notice(clip)
+        return time.time_ns()
+
+    def playable(self, clip: Path, opened: int, full: bool = False) -> Path:
+        """What a page opened at that moment plays, in full quality if it asked for that."""
+        if clip.suffix.lower() not in KINDS:
+            return clip
+        played = self.chosen(clip, opened, full)
+        known = versions(clip)
+        if known and played == known[-1].path and not full and clip.suffix.lower() in COPIED:
+            self.ask(clip, known[-1])
+        return played
+
+    def chosen(self, clip: Path, opened: int, full: bool) -> Path:
+        """The version there was at that moment; of a clip added since, the first. The light copy, if it was there as well."""
+        known = versions(clip)
+        if not known and clip.exists():
+            self.notice(clip)
+            known = versions(clip)
+        if not known:
+            return clip
+        chosen = known[0]
+        for version in known:
+            if version.seen <= opened:
+                chosen = version
+        if not chosen.path.stat().st_size:
+            raise Refused(f"{clip.name} has been replaced since this page was opened.")
+        return chosen.light if chosen.light_by(opened) and not full else chosen.path
+
+    def ask(self, clip: Path, version: Version) -> None:
+        with self.lock:
+            if version.mark in self.asked or version.light.exists():
                 return
-            self.asked.add(made)
-            self.making.add(clip)
-        self.waiting.put(clip)
+            self.asked.add(version.mark)
+            self.making.add(version)
+        self.waiting.put((clip, version))
 
     def work(self) -> None:
         while True:
-            clip = self.waiting.get()
+            clip, version = self.waiting.get()
             try:
-                make_copy(self.settings, clip)
+                self.clear(clip)
+                if versions(clip)[-1] == version:
+                    make_copy(self.settings, version.path, version.light)
+                else:
+                    self.asked.discard(version.mark)
             except OSError as reason:
                 print(f"No light copy of {clip.name}: {reason}", flush=True)
             finally:
-                self.making.discard(clip)
+                self.making.discard(version)
 
-    def news(self, folder: Path, opened: int | None) -> dict:
-        """What a page plays for each clip, and what has changed since it was opened: the clips with a copy made after that, and whether more are on their way."""
-        making = set(self.making)
+    def clear(self, clip: Path) -> None:
+        """Empties the versions that were replaced long ago, and removes light copies of none that is kept."""
+        with self.lock:
+            known = versions(clip)
+            kept = set()
+            for version, later in zip(known, [*known[1:], None]):
+                if later and later.seen < time.time_ns() - KEPT_FOR:
+                    version.path.write_bytes(b"")
+                else:
+                    kept.add(version.light)
+            for light in room_of(clip.parent).glob(f"light-{clip.name}-*"):
+                if light not in kept:
+                    light.unlink()
+
+    def news(self, folder: Path, opened: int, full: bool) -> dict:
+        """What a page plays for each clip, which of them a page opened now would play from another file, and whether there is more to come."""
+        coming = False
+        for clip in clips_in(folder):
+            coming = not self.notice(clip) or coming
+        for version in set(self.making):
+            coming = coming or version.path.parent == room_of(folder)
         now = time.time_ns()
         playing = {}
-        made = []
-        for clip in sorted(folder.glob("*")):
-            if clip.suffix.lower() not in KINDS:
-                continue
+        newer = []
+        for clip in clips_in(folder):
             src = f"{folder.name}/{clip.name}"
-            light = opened is not None and ready_by(clip, opened)
-            playing[src] = "copy" if light else "original"
-            if opened is not None and not light and ready_by(clip, now):
-                made.append(src)
+            latest = self.chosen(clip, now, full)
+            try:
+                played = self.chosen(clip, opened, full)
+            except Refused:
+                played = None
+            playing[src] = "copy" if played and played.name.startswith("light-") else "original"
+            if played != latest:
+                newer.append(src)
         return {
-            "now": str(now),
-            "making": any(clip.parent == folder for clip in making),
-            "made": made,
+            "now": f"{now}{'f' if full else ''}",
+            "coming": coming,
+            "newer": newer,
             "playing": playing,
         }
