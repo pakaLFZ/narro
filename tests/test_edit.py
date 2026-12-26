@@ -1246,6 +1246,97 @@ def test_comments_show_on_the_timeline(desk):
         browser.close()
 
 
+def film_with_a_clip(settings, studio, narro, tmp_path):
+    narro("new", "clip", "--title", "Clip")
+    take = studio.folder("clip") / "script" / "media" / "take.mp4"
+    take.parent.mkdir(exist_ok=True)
+    subprocess.run([engine.tool(settings, "ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=540x960:r=30:d=8", "-pix_fmt", "yuv420p", str(take)], check=True)
+    path = studio.folder("clip") / "script" / "film.json"
+    film = json.loads(path.read_text())
+    layer = {
+        "id": "take",
+        "type": "video",
+        "name": "take",
+        "src": "media/take.mp4",
+        "start": 0,
+        "end": 8,
+        "x": 540,
+        "y": 960,
+        "style": {
+            "width": 1080,
+            "height": 1920,
+        },
+    }
+    film["duration"] = 8
+    film["layers"] = [layer]
+    path.write_text(json.dumps(film))
+
+
+SLOW_CLIP = """() => {
+  const clip = document.getElementById("film").contentDocument.querySelector("video");
+  let from = 0, begun = performance.now(), landing = null, target = 0;
+  window.jumps = 0;
+  const at = () => (landing || clip.paused ? from : from + (performance.now() - begun) / 1000);
+  Object.defineProperty(clip, "seeking", { get: () => Boolean(landing) });
+  Object.defineProperty(clip, "currentTime", { get: at, set: (time) => {
+    jumps += 1;
+    from = at();
+    target = time;
+    clearTimeout(landing);
+    landing = setTimeout(() => { landing = null; from = target; begun = performance.now(); clip.dispatchEvent(new Event("seeked")); }, 600);
+  } });
+  clip.addEventListener("play", () => (begun = performance.now()));
+  window.late = () => Number(document.querySelector("#now b").textContent.split(":")[1]) - clip.currentTime;
+}"""
+
+
+def test_a_clip_that_is_late_catches_up(desk, tmp_path):
+    """Jumps that take 0.6 s to land: one at a time, so the clip shows again and is in time."""
+    settings, studio, url, narro, wait = desk
+    film_with_a_clip(settings, studio, narro, tmp_path)
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.wait_for_function("document.getElementById('film').contentDocument.querySelector('video').readyState === 4")
+        for _ in range(3):
+            page.keyboard.press("Shift+ArrowRight")
+        page.evaluate(SLOW_CLIP)
+        page.keyboard.press(" ")
+        page.wait_for_timeout(2600)
+        assert page.evaluate("jumps") <= 3
+        assert abs(page.evaluate("late()")) < 0.3
+        page.keyboard.press(" ")
+
+        # Drawn along the ruler, the clip ends at the last place asked for.
+        lane = box_of(page.locator("#tracks .ruler .lane"))
+        page.evaluate("jumps = 0")
+        drag(page, (lane["x"] + 40, lane["y"] + 8), (lane["x"] + 200, lane["y"] + 8), steps=30)
+        page.wait_for_timeout(1600)
+        assert page.evaluate("jumps") <= 3
+        assert abs(page.evaluate("late()")) < 0.05
+        browser.close()
+
+
+def test_the_picture_comes_when_the_server_was_away(desk, tmp_path):
+    settings, studio, url, narro, wait = desk
+    film_with_a_clip(settings, studio, narro, tmp_path)
+    refused = []
+
+    def away(route):
+        if len(refused) < 4:
+            refused.append(route.request.url)
+            return route.abort("connectionrefused")
+        return route.continue_()
+
+    with sync_playwright() as driver:
+        browser = open_browser(driver, settings)
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.route(re.compile(r"/stage/clip/($|media/)"), away)
+        page.goto(f"{url}v/clip")
+        page.wait_for_function("document.getElementById('film').contentDocument?.querySelector('video')?.readyState === 4", timeout=20000)
+        assert len(refused) == 4
+        browser.close()
+
+
 def test_full_screen_plays_the_film_alone(desk):
     settings, studio, url, narro, wait = desk
     narro("new", "clip", "--title", "Clip")
