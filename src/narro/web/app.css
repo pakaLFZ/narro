@@ -397,8 +397,12 @@ dialog .hint { padding: 0; }
 #hand .path { stroke: var(--mark); stroke-width: 1.25; stroke-dasharray: 2 4; }
 #hand .stop { fill: var(--mark); }
 #stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; container-type: size; margin: 16px; }
-#screen { position: relative; aspect-ratio: var(--ratio, 1.7778); width: min(100cqw, 100cqh * var(--ratio, 1.7778)); overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--sheet-lift); }
-#screen video, #screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#screen, #beside { position: relative; aspect-ratio: var(--ratio, 1.7778); width: min(100cqw, 100cqh * var(--ratio, 1.7778)); overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--sheet-lift); }
+#stage.two { --head: 36px; display: grid; grid-template: auto auto / 1fr 1fr; column-gap: 16px; place-content: center stretch; place-items: start center; }
+#stage.two > :is(#screen, #beside) { grid-row: 2; width: min((100cqw - 16px) / 2, (100cqh - var(--head)) * var(--ratio, 1.7778)); }
+#stage.two > #screen { grid-column: 1; }
+.side-head { grid-row: 1; display: flex; align-items: center; gap: 2px; height: var(--head); }
+#screen video, #screen canvas, #beside video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
 /* ---- folio's select and comment tools: what is pointed at, and the input beside it */
 .sketch { position: absolute; inset: 0; z-index: 5; pointer-events: none; touch-action: none; }
@@ -548,7 +552,9 @@ dialog .hint { padding: 0; }
 .cinema main { inset: 0; }
 .cinema :is(#edit, #watch) { left: 0 !important; right: 0 !important; }
 .cinema :is(#scene, #stage) { margin: 0; }
-.cinema :is(#board, #screen) { box-shadow: none; }
+.cinema :is(#board, #screen, #beside) { box-shadow: none; }
+.cinema #stage.two { --head: 0px; }
+.cinema .side-head { display: none; }
 .resting, .resting * { cursor: none !important; }
 
 @media (width < 900px) {

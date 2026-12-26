@@ -4,6 +4,7 @@ import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo
 import { addScreen, boxesNow, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
 import { drawTracks, drawDockTop, dropKeyChoice, focusOn, fitAll, keyedOr, removeKey, rename, sortable, zoomBy } from "./tracks.js";
 import { forgetSheets, sheetOf } from "./rail.js";
+import { beside, closeBeside, drawHeads, follow, hear, showBeside } from "./beside.js";
 import * as comments from "./comment.js";
 import { drawDesign, drawMusic, drawStrip, nameForm, newVideo, radio, showExport } from "./design.js";
 
@@ -18,6 +19,7 @@ let state = null;
 let current = null;
 let selected = null;
 let looping = false;
+let silent = false;
 let listening = false;
 let rendering = null;
 /* What is being typed in the panel: an answer to the open comment, and a new one on the whole video. */
@@ -146,6 +148,7 @@ function showVersion(number, frame = null) {
   }
   const seconds = frame !== null ? (frame + 0.5) / version.fps : wanted ?? video.currentTime;
   const playing = !video.paused && frame === null;
+  if (beside?.v === number) showBeside(slug, current);
   holdPicture();
   current = version;
   wanted = Math.min(seconds, version.duration - 0.5 / version.fps);
@@ -185,6 +188,30 @@ function compare() {
   if (!other) return;
   showVersion(other.v);
   draw();
+}
+
+/* Two versions at once: the one under review keeps the comments and the timeline, the other follows it. Choosing the one that the other side shows changes them over. */
+function setBeside(version) {
+  if (version) showBeside(slug, version);
+  else closeBeside();
+  drawBeside();
+}
+function sideBySide() {
+  if (beside) return setBeside(null);
+  const index = state.versions.findIndex((each) => each.v === current.v);
+  setBeside(state.versions[index - 1] ?? state.versions[index + 1]);
+}
+function drawBeside() {
+  hear(silent);
+  follow();
+  drawHeads(state?.versions ?? [], current, silent, (side, version) => {
+    if (side === null) return setBeside(null);
+    if (side === 1 && version.v !== current.v) return setBeside(version);
+    if (version && version.v !== current.v) showVersion(version.v);
+    else if (side === 1) showVersion(beside.v);
+    draw();
+  });
+  drawTransport();
 }
 
 function togglePlay() {
@@ -580,6 +607,7 @@ function setMode(next, drawn = true) {
   $("watch").hidden = mode !== "review";
   if (mode === "edit") {
     video.pause();
+    closeBeside();
     stageFor(slug);
     drawTracks();
     drawDockTop();
@@ -836,6 +864,10 @@ function drawTop() {
     iconButton("right", panel ? "Hide the panel" : "Show the panel", () => setPane("panel", !panel), { "aria-expanded": panel, "data-pane": "" }));
 }
 
+function toggleSound() {
+  silent = !silent;
+  drawBeside();
+}
 function drawTransport() {
   const off = { disabled: !current };
   $("transport").replaceChildren(
@@ -845,7 +877,8 @@ function drawTransport() {
     iconButton("expand", "Play full screen (F)", () => cinema(), off),
     iconButton("loop", "Loop the note's range (L)", () => { looping = !looping; drawTransport(); }, { "aria-pressed": looping, ...off }),
     word(`${video.playbackRate}×`, (event) => openMenu(event.currentTarget, SPEEDS.map((speed) => ({ label: `${speed}×`, on: speed === video.playbackRate, pick: () => { video.defaultPlaybackRate = video.playbackRate = speed; drawTransport(); } }))), { kind: "quiet", disabled: !current }),
-    iconButton(video.muted ? "mute" : "sound", video.muted ? "Sound on (M)" : "Sound off (M)", () => { video.muted = !video.muted; drawTransport(); }, off),
+    iconButton(silent ? "mute" : "sound", silent ? "Sound on (M)" : "Sound off (M)", toggleSound, off),
+    state?.versions.length > 1 ? iconButton("beside", beside ? "One version (S)" : "Two versions side by side (S)", sideBySide, { "aria-pressed": Boolean(beside) }) : "",
     state?.versions.length > 1 ? iconButton("swap", current.v === state.versions.at(-1).v ? "See the version before (C)" : "See the newest version (C)", compare) : "",
     el("div", { class: "time", id: "time" }),
     el("div", { class: "space" }),
@@ -968,7 +1001,7 @@ function draw() {
   desk.notes = state?.notes.filter((note) => note.v === 0 && note.frame !== null) ?? [];
   tell("notes");
   drawTop();
-  drawTransport();
+  drawBeside();
   drawTimeline();
   drawNotes();
   drawComposer();
@@ -1008,14 +1041,19 @@ video.addEventListener("loadedmetadata", () => {
 video.addEventListener("seeked", () => {
   $("hold").hidden = true;
   if (scrub !== null) seekFrame(scrub);
+  follow();
   drawTime();
 });
 video.addEventListener("error", () => video.src && toast("The video did not load. Reload the page."));
 video.addEventListener("play", () => { drawTransport(); tick(); });
-video.addEventListener("pause", drawTransport);
+video.addEventListener("pause", () => {
+  if (beside && !video.ended) seekFrame(frameNow());
+  drawTransport();
+});
 video.addEventListener("ended", () => looping && video.play());
 function tick() {
   if (video.paused) return;
+  follow();
   const note = state.notes.find((each) => each.id === selected && each.v === current.v && each.end);
   const stretch = range?.end && range.v === current.v ? range : note;
   if (looping && stretch && (frameNow() >= stretch.end || frameNow() < stretch.frame)) seekFrame(stretch.frame);
@@ -1055,7 +1093,9 @@ addEventListener("keydown", (event) => {
     o: () => markRange("end"),
     c: compare,
     l: () => { looping = !looping; drawTransport(); },
-    m: () => { video.muted = !video.muted; drawTransport(); },
+    m: toggleSound,
+    s: state.versions.length > 1 && sideBySide,
+    Escape: beside && (() => setBeside(null)),
   };
   const key = keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
   if (!key) return;
@@ -1175,6 +1215,7 @@ async function enter() {
   if (now) keep("narro.opened", { ...read("narro.opened", {}), [now]: new Date().toISOString() });
   slug = location.pathname.match(/\/v\/([a-z0-9-]+)$/)?.[1] ?? null;
   video.pause();
+  closeBeside();
   video.removeAttribute("src");
   $("hold").hidden = true;
   server = state = current = selected = rendering = wanted = null;
