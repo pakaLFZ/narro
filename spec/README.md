@@ -349,3 +349,10 @@ The source is folio at its commit of 2026-12-26 (`spec/comments/region-comments.
 - The editor plays a light copy of each clip, at most 1280 pixels on its longer side with a key frame every 15 frames, made in the background and kept in the video's `.cache`. Until it is there, and in every render, the clip itself is used.
 - Premiere Pro calls these [proxies](https://helpx.adobe.com/il_en/premiere-pro/kb/ingest-proxy-workflow-premiere-pro-cc-2015.html) which are edited with, and exchanged for the full resolution files when those are needed. For a choice between the two the server says which is played: `clips`, asked for beside the film's frame (`stage/NAME/MOMENT/clips`), gives `copy` or `original` for each clip under `playing`. At `stage/NAME/full/` the frame plays the clips themselves. The page has no button for it yet.
 - Checked by `tests/test_clips.py`.
+
+## Shadows
+
+"the app panel's shadow is too much, can u reduce shadow and the shadow width?"
+
+- A layer's shadow has two settings: `shadow`, how far it spreads in pixels, and `shadow_strength`, how dark it is from 0 to 1 (0.35 unless given, 0.45 for text). In the second row they are Shadow and Darkness; Darkness is there once the layer has a shadow.
+- Checked by `tests/test_edit.py`.

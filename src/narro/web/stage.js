@@ -187,7 +187,7 @@
       borderRadius: `${style.radius ?? 0}px`,
       webkitTextStroke: style.stroke && style.stroke_width ? `${style.stroke_width}px ${style.stroke}` : "",
       paintOrder: "stroke fill",
-      textShadow: style.shadow ? `0 ${style.shadow / 4}px ${style.shadow}px rgb(0 0 0 / 0.45)` : "",
+      textShadow: style.shadow ? `0 ${style.shadow / 4}px ${style.shadow}px rgb(0 0 0 / ${style.shadow_strength ?? 0.45})` : "",
     });
   }
 
@@ -207,7 +207,7 @@
     const kept = { node, pieces: [], layer };
     const style = layer.style ?? {};
     const size = { width: `${style.width ?? 800}px`, height: `${style.height ?? 800}px` };
-    const lift = style.shadow ? `0 ${style.shadow / 3}px ${style.shadow}px rgb(0 0 0 / 0.35)` : "";
+    const lift = style.shadow ? `0 ${style.shadow / 3}px ${style.shadow}px rgb(0 0 0 / ${style.shadow_strength ?? 0.35})` : "";
     if (layer.type === "text") {
       useFont(style.font);
       dressText(node, style);
@@ -262,7 +262,7 @@
     const bar = frame === "window" || frame === "browser" ? Math.round(Math.max(24, width * 0.04)) : 0;
     const radius = style.radius ?? 24;
     const shadow = style.shadow ?? 60;
-    Object.assign(node.style, { width: `${width}px`, height: `${height}px`, borderRadius: `${radius}px`, overflow: "hidden", background: phone ? "#111111" : style.fill ?? "#f3f3f2", boxShadow: lift || `0 ${shadow / 3}px ${shadow}px rgb(0 0 0 / 0.35)` });
+    Object.assign(node.style, { width: `${width}px`, height: `${height}px`, borderRadius: `${radius}px`, overflow: "hidden", background: phone ? "#111111" : style.fill ?? "#f3f3f2", boxShadow: lift || `0 ${shadow / 3}px ${shadow}px rgb(0 0 0 / ${style.shadow_strength ?? 0.35})` });
     if (bar) {
       const top = document.createElement("div");
       top.style.cssText = `position:absolute;inset:0 0 auto;height:${bar}px;display:flex;align-items:center;gap:${bar * 0.2}px;padding:0 ${bar * 0.4}px`;

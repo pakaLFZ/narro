@@ -120,6 +120,7 @@ function looks(layer) {
   const { style = {} } = layer;
   const put = (name) => (value) => [setting(layer, { [`style.${name}`]: value })];
   const size = { low: 1, high: 10000 };
+  const darkness = (usual) => numberWord("Darkness", (style.shadow_strength ?? usual) * 100, { low: 0, high: 100 }, (value) => put("shadow_strength")(value / 100));
   if (layer.type === "text" || layer.type === "captions") {
     const big = style.size ?? 96;
     const fonts = Object.fromEntries([...FONTS, ...(style.font && !FONTS.includes(style.font) ? [style.font] : [])].map((name) => [name, name.replace("media/", "") || "Inter"]));
@@ -137,25 +138,26 @@ function looks(layer) {
     ];
     if (style.stroke) parts.push(numberWord("Width", style.stroke_width ?? 0, { low: 0, high: 200 }, put("stroke_width")));
     if (style.fill) parts.push(numberWord("Padding", style.padding ?? 0, { low: 0, high: 1000 }, put("padding")), numberWord("Corners", style.radius ?? 0, { low: 0, high: 5000 }, put("radius")));
-    parts.push(numberWord("Shadow", style.shadow ?? 0, { low: 0, high: 200 }, put("shadow")));
+    parts.push(numberWord("Shadow", style.shadow ?? 0, { low: 0, high: 200 }, put("shadow")), style.shadow ? darkness(0.45) : null);
     return parts;
   }
   const corners = numberWord("Corners", style.radius ?? (layer.type === "screen" ? 24 : 0), { low: 0, high: 5000 }, put("radius"));
   const shadow = numberWord("Shadow", style.shadow ?? (layer.type === "screen" ? 60 : 0), { low: 0, high: 200 }, put("shadow"));
+  const dark = style.shadow ?? (layer.type === "screen" ? 60 : 0) ? darkness(0.35) : null;
   if (layer.type === "shape") {
     return [
       choices("Form", style.form ?? "rect", { rect: { icon: "box", label: "Rectangle" }, ellipse: { icon: "circle", label: "Ellipse" } }, (form) => change([setting(layer, { "style.form": form })])),
       colourWord("Fill", style.fill ?? "#111111", put("fill")),
       colourWord("Stroke", style.stroke, (value) => [setting(layer, { "style.stroke": value, ...(value && !style.stroke_width ? { "style.stroke_width": 8 } : {}) })], true),
       style.stroke ? numberWord("Width", style.stroke_width ?? 0, { low: 0, high: 500 }, put("stroke_width")) : null,
-      corners, shadow,
+      corners, shadow, dark,
     ];
   }
   if (layer.type === "screen") {
     return [
       picker("Frame", style.frame ?? "window", FRAMES, (frame) => change([setting(layer, { "style.frame": frame, "style.height": screenHeight(frame, style.width ?? 900, layer.ratio), "style.radius": Math.round((style.width ?? 900) * (frame === "phone" ? 0.12 : 0.018)) })])),
       colourWord("Frame", style.fill ?? "#f3f3f2", put("fill")),
-      corners, shadow,
+      corners, shadow, dark,
       picker("Pointer", style.pointer ?? "arrow", POINTERS, (pointer) => change([setting(layer, { "style.pointer": pointer })])),
       numberWord("Size", (style.pointer_size ?? 1) * 100, { low: 20, high: 800 }, (value) => put("pointer_size")(value / 100)),
       colourWord("Pointer", style.pointer_color ?? "#111111", put("pointer_color")),
@@ -173,7 +175,7 @@ function looks(layer) {
   if (layer.type === "html") return [numberWord("Width", style.width ?? 800, size, put("width")), numberWord("Height", style.height ?? 800, size, put("height"))];
   return [
     choices("Fit", style.fit ?? "cover", { cover: "Fill", contain: "Whole" }, (fit) => change([setting(layer, { "style.fit": fit })])),
-    corners, shadow,
+    corners, shadow, dark,
     word("In a window", () => asScreen(layer), { kind: "quiet" }),
     word("Fill the frame", () => change([setting(layer, { x: desk.film.width / 2, y: desk.film.height / 2, "style.width": desk.film.width, "style.height": desk.film.height })]), { kind: "quiet" }),
   ];

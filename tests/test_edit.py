@@ -1753,3 +1753,20 @@ def test_the_film_is_checked():
             assert said in str(reason)
         else:
             raise AssertionError(f"{wrong} was let through")
+
+
+def test_a_shadow_has_a_width_and_a_darkness(desk, tmp_path):
+    settings, studio, url, narro, wait = desk
+    film_with_a_clip(settings, studio, narro, tmp_path)
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.locator('#tracks [data-id="take"]').first.click()
+        expect(page.get_by_label("Darkness", exact=True)).to_have_count(0)
+        for label, value in (("Shadow", "22"), ("Darkness", "14")):
+            page.get_by_label(label, exact=True).fill(value)
+            page.keyboard.press("Enter")
+        settled(page)
+        assert layer_of(studio, "clip", "take")["style"]["shadow_strength"] == 0.14
+        drawn = page.evaluate("getComputedStyle(document.getElementById('film').contentDocument.querySelector('[data-layer=take]')).boxShadow")
+        assert drawn.startswith("rgba(0, 0, 0, 0.14)") and " 22px " in drawn, drawn
+        browser.close()

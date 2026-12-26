@@ -54,6 +54,7 @@ STYLE = {
         "stroke": ("color", None),
         "stroke_width": ("number", 0, 0, 200),
         "shadow": ("number", 0, 0, 200),
+        "shadow_strength": ("number", 0.45, 0, 1),
         "font": ("font", None),
     },
     "shape": {
@@ -65,6 +66,7 @@ STYLE = {
         "stroke": ("color", None),
         "stroke_width": ("number", 0, 0, 500),
         "shadow": ("number", 0, 0, 200),
+        "shadow_strength": ("number", 0.35, 0, 1),
     },
     "image": {
         "width": ("number", 800, 1, 10000),
@@ -72,6 +74,7 @@ STYLE = {
         "fit": ("choice", "cover", FITS),
         "radius": ("number", 0, 0, 5000),
         "shadow": ("number", 0, 0, 200),
+        "shadow_strength": ("number", 0.35, 0, 1),
     },
     "audio": {},
     "html": {
@@ -85,6 +88,7 @@ STYLE["screen"] = {
     "height": ("number", 600, 1, 10000),
     "radius": ("number", 24, 0, 5000),
     "shadow": ("number", 60, 0, 200),
+    "shadow_strength": ("number", 0.35, 0, 1),
     "frame": ("choice", "window", FRAMES),
     "fill": ("color", "#f3f3f2"),
     "pointer": ("choice", "arrow", POINTERS),
