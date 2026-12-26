@@ -54,7 +54,7 @@ The app opens on the list of your videos and posters. Press New, give it a title
 | Top row, left | back, forward, the list, show the scenes, Edit or Review, copy the video and moment for a chat with Claude |
 | Top row, middle | select (V); comment on a region (R), draw with the pen (P), rectangle (B) or arrow (A), erase (E); undo and redo; add a box, circle, picture, video, sound, captions, HTML, cursor or screen recording; text (T); the room the apps leave free; snap |
 | Top row, right | render a version, export, Ask Claude, light or dark, show the timeline (H), show the panel |
-| Second row | how the chosen layer looks: font, size, colours, alignment, corners; the x closes it |
+| Second row | how the chosen layer looks: font, size, colours, alignment, corners, shadow and its darkness; the x closes it |
 | Left panel | the scenes of a video or pages of a poster: click to go there, drag to reorder, right-click to rename, duplicate or delete |
 | The frame | drag to move, a corner to size, the round handle to turn, double-click text to type; drop files on it |
 | Timeline | a row for each layer: drag it to move, its edges to trim, its name to reorder; right-click it for more, such as its speed; diamonds are keyframes; scenes are above and music is below; comments have a row of their own under the scenes, each at its moment, and a click opens one. Drag the panel's top edge to make it taller |

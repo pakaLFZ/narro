@@ -354,3 +354,10 @@ The source is folio at its commit of 2026-12-26 (`spec/comments/region-comments.
 - A clip replaced under the same name is kept in `.cache` as it was, as a clone, which takes no room until the clip changes; a replaced version goes after an hour. A page's address holds the moment it was opened and always gives the clips of that moment. The open page hears of the new clip, plays the old one on, and goes over once it stands still; the picture before stays on top until the right one is drawn. The scenes at the left and the drawn sound follow.
 - A clip shorter than its layer rests on its last picture. It used to begin again and be sent back to its end, many times a second.
 - Checked by `tests/test_clips.py`.
+
+## Shadows
+
+"the app panel's shadow is too much, can u reduce shadow and the shadow width?"
+
+- A layer's shadow has two settings: `shadow`, how far it spreads in pixels, and `shadow_strength`, how dark it is from 0 to 1 (0.35 unless given, 0.45 for text). In the second row they are Shadow and Darkness; Darkness is there once the layer has a shadow.
+- Checked by `tests/test_edit.py`.

@@ -29,6 +29,7 @@
   const PAN = 0.7;
   const MOST_AHEAD = 1;
   const READY_BEFORE = 1.5;
+  const NEAR_END = 0.5;
   const HELD = 0.25;
   const glide = (p) => p * p * p * (10 + p * (6 * p - 15));
 
@@ -186,7 +187,7 @@
       borderRadius: `${style.radius ?? 0}px`,
       webkitTextStroke: style.stroke && style.stroke_width ? `${style.stroke_width}px ${style.stroke}` : "",
       paintOrder: "stroke fill",
-      textShadow: style.shadow ? `0 ${style.shadow / 4}px ${style.shadow}px rgb(0 0 0 / 0.45)` : "",
+      textShadow: style.shadow ? `0 ${style.shadow / 4}px ${style.shadow}px rgb(0 0 0 / ${style.shadow_strength ?? 0.45})` : "",
     });
   }
 
@@ -206,7 +207,7 @@
     const kept = { node, pieces: [], layer };
     const style = layer.style ?? {};
     const size = { width: `${style.width ?? 800}px`, height: `${style.height ?? 800}px` };
-    const lift = style.shadow ? `0 ${style.shadow / 3}px ${style.shadow}px rgb(0 0 0 / 0.35)` : "";
+    const lift = style.shadow ? `0 ${style.shadow / 3}px ${style.shadow}px rgb(0 0 0 / ${style.shadow_strength ?? 0.35})` : "";
     if (layer.type === "text") {
       useFont(style.font);
       dressText(node, style);
@@ -261,7 +262,7 @@
     const bar = frame === "window" || frame === "browser" ? Math.round(Math.max(24, width * 0.04)) : 0;
     const radius = style.radius ?? 24;
     const shadow = style.shadow ?? 60;
-    Object.assign(node.style, { width: `${width}px`, height: `${height}px`, borderRadius: `${radius}px`, overflow: "hidden", background: phone ? "#111111" : style.fill ?? "#f3f3f2", boxShadow: lift || `0 ${shadow / 3}px ${shadow}px rgb(0 0 0 / 0.35)` });
+    Object.assign(node.style, { width: `${width}px`, height: `${height}px`, borderRadius: `${radius}px`, overflow: "hidden", background: phone ? "#111111" : style.fill ?? "#f3f3f2", boxShadow: lift || `0 ${shadow / 3}px ${shadow}px rgb(0 0 0 / ${style.shadow_strength ?? 0.35})` });
     if (bar) {
       const top = document.createElement("div");
       top.style.cssText = `position:absolute;inset:0 0 auto;height:${bar}px;display:flex;align-items:center;gap:${bar * 0.2}px;padding:0 ${bar * 0.4}px`;
@@ -447,18 +448,21 @@
   }
 
   /* In the editor the browser plays the film's video layers; the render has the engine place them.
-     A clip makes one jump at a time, to the newest place asked for: a jump begun before the last one landed would throw that one's loading away, and a clip once late would never show again. While playing it lands ahead by as long as the last jump took. Past the end of its file a clip rests on its last picture: played there, it would begin again and be sent back to the end, over and over. */
-  const endOf = (media) => media.duration || Infinity;
+     A clip makes one jump at a time, to the newest place asked for: a jump begun before the last one landed would throw that one's loading away, and a clip once late would never show again. While playing it lands ahead by as long as the last jump took. */
+  /* The last place a clip is sent to: past the end of its file it rests on its last picture. */
+  const lastOf = (media) => media.duration - (playing ? 0.05 : 0.005) || Infinity;
+  /* A clip a little ahead of the film comes to its end before its layer does. It keeps its last picture: played again it would begin anew. */
+  const over = ({ media, time }) => playing && media.ended && time > media.duration - NEAR_END;
   function place(kept) {
     const { media, time, layer } = kept;
-    if (time === null || time === undefined || media.readyState === 0 || media.seeking) return;
+    if (time === null || time === undefined || media.readyState === 0 || media.seeking || over(kept)) return;
     if (kept.asked) {
       kept.took = Math.min(MOST_AHEAD, (performance.now() - kept.asked) / 1000);
       kept.asked = 0;
     }
-    if (Math.abs(media.currentTime - Math.min(time, endOf(media))) <= (playing ? 0.25 : 0.01)) return;
+    if (Math.abs(media.currentTime - Math.min(time, lastOf(media))) <= (playing ? 0.25 : 0.01)) return;
     kept.asked = performance.now();
-    media.currentTime = Math.min(time + (playing ? (kept.took ?? 0) * (layer.speed ?? 1) : 0), endOf(media));
+    media.currentTime = Math.min(time + (playing ? (kept.took ?? 0) * (layer.speed ?? 1) : 0), lastOf(media));
   }
   /* A clip whose loading broke, as when the server started again, is loaded again, later each time. */
   function attend(kept) {
@@ -481,7 +485,7 @@
       if (shown) place(kept);
       const speed = layer.speed ?? 1;
       if (media.playbackRate !== speed) media.playbackRate = speed;
-      if (shown && playing && media.paused && kept.time < endOf(media)) media.play().catch(() => {});
+      if (shown && playing && media.paused && !over(kept)) media.play().catch(() => {});
       if (!(shown && playing) && !media.paused) media.pause();
     }
   }

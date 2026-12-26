@@ -239,4 +239,9 @@ def test_a_clip_shorter_than_its_layer_rests_on_its_last_picture(desk):
             page.wait_for_function("() => parseFloat(document.getElementById('now').textContent.split(':')[1]) > 4")
             lowest, jumps = page.evaluate("[lowest, jumps]")
             assert lowest > 1.8 and jumps <= 3
+            page.keyboard.press("Space")
+            page.wait_for_timeout(700)
+            page.evaluate("jumps = 0")
+            page.wait_for_timeout(700)
+            assert page.evaluate("jumps") == 0
             engine_of_page.close()
