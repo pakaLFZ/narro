@@ -288,6 +288,12 @@ The source is folio at its commit of 2026-12-26 (`spec/comments/region-comments.
 
 - In full screen, where the traffic lights are away, the row begins at the edge. Back and Forward begin the row, as in folio.
 
+"the narro app is like frozen"
+
+- Back and Forward always move the whole window. The page of the picture replaces the one before it and is never a place in the history; it used to be one, so that a Back put the picture's page back to an empty one, and from then on no film could be drawn.
+- A film that is on its way, does not come or cannot be shown says so in the middle of the window, with nothing left there of the film before. It is asked for until it comes: after the server started again, and after a film with a mistake is mended. A part of the page that breaks does not keep the others from drawing, and is told.
+- Checked by `tests/test_opening.py`, in Chrome and in WebKit.
+
 ## Full screen
 
 "also, add an option for the currently being prepared video to be played in full screen"

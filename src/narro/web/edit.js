@@ -205,19 +205,22 @@ export function stageFor(slug) {
   stage = null;
   openPicture(slug, 3000);
 }
-/* The page of the picture is asked for again when it did not come, as when the server was away. */
+/* The page of the picture is asked for again when it did not come, as when the server was away, or when another came instead. It replaces the one before it: a page of its own in the history would take the next Back for itself, and leave the film without a place to be drawn. */
+const MOST_PATIENCE = 12000;
 function openPicture(slug, patience) {
   const frame = $("film");
-  clearTimeout(reopening);
-  reopening = setTimeout(() => shownSlug === slug && !stage && openPicture(slug, patience * 2), patience);
+  const again = () => {
+    clearTimeout(reopening);
+    reopening = setTimeout(() => shownSlug === slug && !stage && openPicture(slug, Math.min(MOST_PATIENCE, patience * 2)), patience);
+  };
+  again();
   frame.onload = () => {
-    const Stage = frame.contentDocument && frame.contentWindow.Stage;
-    if (!Stage) return;
-    stage = Stage;
+    stage = frame.contentDocument?.getElementById("stage") ? frame.contentWindow.Stage : null;
+    if (!stage) return again();
     frame.contentDocument.fonts.load('700 40px "Inter Variable"').finally(remount);
     remount();
   };
-  frame.src = api(`stage/${slug}/`);
+  frame.contentWindow.location.replace(api(`stage/${slug}/`));
 }
 
 function remount() {

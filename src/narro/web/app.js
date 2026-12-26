@@ -10,6 +10,10 @@ import { drawDesign, drawMusic, drawStrip, nameForm, newVideo, radio, showExport
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
 const RETRY_MS = 2000;
+const LATE_MS = 20000;
+const PATIENCE_MS = 5000;
+const AWAY = "narro does not answer. Trying again…";
+const REOPEN_MS = 60000;
 const STRIP_PICTURES = 24;
 const video = $("video");
 
@@ -97,29 +101,63 @@ async function flush() {
   else if (from !== slug) flush();
 }
 
+/* What the server holds is asked for until it comes, and the page says so when it does not. */
 let loads = 0;
+let asking;
+let trouble = null;
 async function load() {
   const asked = slug;
   const turn = ++loads;
+  const said = trouble;
+  clearTimeout(asking);
+  let fresh;
   try {
-    const answer = await fetch(api(`api/v/${asked}`));
-    if (!answer.ok) return toast("This video is not in the studio.");
-    const fresh = await answer.json();
-    if (asked !== slug || turn !== loads) return;
-    const first = !server;
-    const newestBefore = server?.versions.at(-1)?.v;
-    server = fresh;
-    overlay();
-    adopt(fresh);
-    if (first) setMode(fresh.film ? "edit" : "review", false);
-    const newest = state.versions.at(-1);
-    if (newest && (!current || (newest.v !== newestBefore && current.v === newestBefore && !busy() && mode === "review"))) showVersion(newest.v);
-    else if (newest && newestBefore && newest.v !== newestBefore && !exporting) toast(`Version ${newest.v} is ready.`, { label: "Watch", pick: () => { setMode("review"); showVersion(newest.v); draw(); } });
-    draw();
+    const answer = await fetch(api(`api/v/${asked}`), { signal: AbortSignal.timeout(LATE_MS) });
+    fresh = await answer.json();
+    if (!answer.ok) trouble = fresh.error;
   } catch {
-    /* the event stream reconnects and loads again */
+    if (asked === slug && turn === loads) trouble = AWAY;
+  }
+  if (asked !== slug || turn !== loads) return;
+  if (!fresh || fresh.error) {
+    asking = setTimeout(load, RETRY_MS);
+    if (state && trouble !== said) toast(trouble);
+    return drawOpening();
+  }
+  trouble = null;
+  try {
+    show(fresh);
+  } catch (reason) {
+    reportError(reason);
+    openAgain();
   }
 }
+function show(fresh) {
+  const first = !server;
+  const newestBefore = server?.versions.at(-1)?.v;
+  server = fresh;
+  overlay();
+  adopt(fresh);
+  const newest = state.versions.at(-1);
+  if (first) setMode(fresh.film ? "edit" : "review", false);
+  else if (!newest && desk.film && mode === "review") setMode("edit", false);
+  if (newest && (!current || (newest.v !== newestBefore && current.v === newestBefore && !busy() && mode === "review"))) showVersion(newest.v);
+  else if (newest && newestBefore && newest.v !== newestBefore && !exporting) toast(`Version ${newest.v} is ready.`, { label: "Watch", pick: () => { setMode("review"); showVersion(newest.v); draw(); } });
+  draw();
+}
+/* Until there is something to show, the page says what it waits for, and shows nothing of the video before. */
+function drawOpening() {
+  document.body.classList.toggle("opening", Boolean(slug) && !current && !desk.film);
+  $("opening").textContent = trouble ?? desk.wrong ?? (state ? "Nothing has been made here yet." : "Opening…");
+}
+/* A video that came and could not be shown is tried once more on a new page. */
+function openAgain() {
+  const before = Number(sessionStorage.getItem("narro.again"));
+  if (current || desk.film || pending() || Date.now() - before < REOPEN_MS) return;
+  sessionStorage.setItem("narro.again", Date.now());
+  location.reload();
+}
+addEventListener("error", (event) => event.error && toast("A part of this page broke.", { label: "Open it again", pick: () => location.reload() }));
 
 /* Version 0 is the film as it is being worked on, so a note can be about it before any render. */
 const versionOf = (number) => (number === 0 && desk.film ? { v: 0, fps: desk.film.fps, frames: Math.round(desk.film.duration * desk.film.fps), summary: "" } : state.versions.find((each) => each.v === number) ?? state.versions.at(-1) ?? { v: number, fps: 30, frames: 1 });
@@ -860,6 +898,7 @@ function folded() {
 }
 
 function drawTop() {
+  drawOpening();
   document.body.classList.toggle("at-home", !slug);
   $("home").hidden = Boolean(slug);
   if (!slug) {
@@ -1122,7 +1161,17 @@ video.addEventListener("seeked", () => {
   follow();
   drawTime();
 });
-video.addEventListener("error", () => video.src && toast("The video did not load. Reload the page."));
+video.addEventListener("error", () => {
+  if (!video.src) return;
+  const { src } = video;
+  const at = wanted ?? video.currentTime;
+  toast("The video did not load. Trying again…");
+  setTimeout(() => {
+    if (video.src !== src || !video.error) return;
+    wanted = at;
+    video.load();
+  }, RETRY_MS);
+});
 video.addEventListener("play", () => { drawTransport(); tick(); });
 video.addEventListener("pause", () => {
   if (beside && !video.ended) placeFrame(frameNow());
@@ -1270,12 +1319,19 @@ function clipsChanged() {
   if (!pending()) load();
 }
 
+let missing = null;
 function listen() {
   live = new EventSource(api("events"));
   live.onopen = () => {
+    clearTimeout(missing);
+    missing = null;
     if (slug) flush();
     loadVideos();
     loadLibrary();
+  };
+  live.onerror = () => {
+    if (live.readyState === EventSource.CLOSED) setTimeout(listen, RETRY_MS);
+    missing ??= setTimeout(() => toast(AWAY), PATIENCE_MS);
   };
   live.onmessage = (message) => {
     const event = JSON.parse(message.data);
@@ -1318,8 +1374,10 @@ async function enter() {
   video.pause();
   closeBeside();
   video.removeAttribute("src");
+  video.load();
+  clearTimeout(asking);
   $("hold").hidden = true;
-  server = state = current = selected = rendering = wanted = null;
+  server = state = current = selected = rendering = wanted = trouble = null;
   range = null;
   for (const each of [answer, fresh]) Object.assign(each, { text: "", files: [] });
   pause();
@@ -1393,6 +1451,12 @@ comments.setup({
 document.documentElement.dataset.theme = theme() === "dark" || (theme() === "system" && darkNow.matches) ? "dark" : "light";
 document.body.dataset.guides = "off";
 document.body.dataset.mode = mode;
-desk.choices = await fetch(api("api/choices")).then((answer) => answer.json());
+while (!desk.choices) {
+  desk.choices = await fetch(api("api/choices")).then((answer) => answer.json()).catch(() => null);
+  if (desk.choices) break;
+  document.body.classList.add("opening");
+  $("opening").textContent = AWAY;
+  await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+}
 listen();
 enter();

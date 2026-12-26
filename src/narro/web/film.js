@@ -27,8 +27,15 @@ export const desk = {
 
 const listeners = [];
 export const onChange = (listener) => listeners.push(listener);
+/* A part of the page that cannot draw a change does not keep it from the others. */
 export const tell = (what) => {
-  for (const listener of listeners) listener(what);
+  for (const listener of listeners) {
+    try {
+      listener(what);
+    } catch (reason) {
+      reportError(reason);
+    }
+  }
 };
 
 export const layerOf = (id) => desk.film?.layers.find((layer) => layer.id === id) ?? null;
