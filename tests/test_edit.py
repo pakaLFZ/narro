@@ -415,6 +415,64 @@ def test_nothing_done_by_hand_is_lost(desk):
         browser.close()
 
 
+def test_a_late_reading_takes_no_edit_back(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.evaluate("import('./film.js').then(film => film.pick(['hook']))")
+        settled(page)
+        first = layer_of(studio, "clip", "hook")
+
+        # The film is read after one edit, and that reading arrives only when the next edit has been answered.
+        page.evaluate("""() => {
+          const real = window.fetch;
+          window.held = [];
+          window.fetch = async (...all) => {
+            const answer = await real(...all);
+            const place = String(all[0]);
+            if (place.endsWith("api/v/clip") && held) await new Promise((done) => held.push(done));
+            if (place.endsWith("/film") && held?.length) setTimeout(() => {
+              const waiting = held;
+              held = null;
+              for (const done of waiting) done();
+            }, 50);
+            return answer;
+          };
+        }""")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("held.length > 0")
+        page.evaluate("""() => {
+          window.shown = [];
+          const look = () => {
+            const value = Number(document.querySelector("#design [aria-label='X']")?.value);
+            if (shown.at(-1) !== value) shown.push(value);
+            requestAnimationFrame(look);
+          };
+          look();
+        }""")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("held === null")
+        page.wait_for_timeout(900)
+        x = round(first["x"])
+        assert page.evaluate("shown") == [x + 1, x + 2]
+        assert page.locator("#toast").is_hidden()
+        page.keyboard.press("Meta+z")
+        page.keyboard.press("Meta+z")
+        settled(page)
+        assert layer_of(studio, "clip", "hook") == first
+
+        # The agent may still go back to a film that was here before.
+        path = studio.folder("clip") / "script" / "film.json"
+        before = path.read_text()
+        page.keyboard.press("ArrowRight")
+        settled(page)
+        path.write_text(before)
+        page.wait_for_function(f"Number(document.querySelector(\"#design [aria-label='X']\").value) === {x}")
+        expect(page.locator("#toast")).to_contain_text("Claude changed the film")
+        browser.close()
+
+
 def test_folders(desk):
     settings, studio, url, narro, wait = desk
     narro("new", "clip", "--title", "Clip")
@@ -1014,6 +1072,117 @@ def test_the_rows_go_along_with_the_playhead(desk):
         assert rows["left"] + 401 - start == pytest.approx(200, abs=second / 30 + 2)
         settled(page)
         assert layer_of(studio, "clip", "hook")["start"] > 0.4
+        browser.close()
+
+
+def test_only_what_changed_is_drawn_again(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        page.locator(".track[data-id='hook'] .bar").click()
+        settled(page)
+
+        def known():
+            page.evaluate("for (const node of document.querySelectorAll('#tracks *, #design *, #music *, #strip *, #dock-top *')) node.known = true")
+
+        def made_again():
+            """The rows, the parts of the panel and the lines in them that are new since the last look."""
+            found = page.evaluate("""() => {
+              const names = new Set();
+              for (const node of document.querySelectorAll("#tracks *, #design *, #music *, #strip *, #dock-top *")) {
+                if (node.known) continue;
+                const place = node.closest(".track[data-id], .line, .section, .track, #music, #strip, #dock-top");
+                names.add(place.dataset.id ?? (place.id || place.querySelector("input, .fold")?.getAttribute("aria-label") || place.className));
+              }
+              return [...names].sort();
+            }""")
+            known()
+            return found
+
+        # Something moved on the picture makes only its own two numbers again, and the server's answer nothing.
+        known()
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowDown")
+        settled(page)
+        assert made_again() == ["X", "Y"]
+        assert page.get_by_label("X", exact=True).input_value() == str(round(layer_of(studio, "clip", "hook")["x"]))
+
+        # A bar dragged along the time makes its own row again, and no other.
+        x, y = middle(page.locator(".track[data-id='hook'] .bar"))
+        drag(page, (x, y), (x + 60, y))
+        settled(page)
+        assert made_again() == ["hook"]
+        assert layer_of(studio, "clip", "hook")["start"] > 0.1
+
+        # Another scale moves every row and makes none again; only the numbers on the ruler are new.
+        before = box_of(page.locator(".track[data-id='hook'] .bar"))["width"]
+        page.keyboard.press("Meta+=")
+        page.wait_for_timeout(100)
+        assert box_of(page.locator(".track[data-id='hook'] .bar"))["width"] == pytest.approx(before * 1.5, rel=0.01)
+        assert set(made_again()) <= {"track ruler"}
+
+        # A row in another place is the same row, lying still.
+        rows = page.locator(".track[data-id]")
+        order = rows.evaluate_all("rows => rows.map(row => row.dataset.id)")
+        x, y = middle(page.locator(".track[data-id='hook'] .head .name"))
+        way = 1 if order[0] == "hook" else -1
+        drag(page, (x, y), (x, y + 26 * way))
+        settled(page)
+        moved = rows.evaluate_all("rows => rows.map(row => row.dataset.id)")
+        assert moved.index("hook") == order.index("hook") + way
+        assert made_again() == []
+        assert rows.evaluate_all("rows => rows.every(row => !row.style.transform && row.className === 'track')")
+
+        # Words that are no number give way to the number again.
+        field = page.get_by_label("X", exact=True)
+        value = field.input_value()
+        field.fill("far")
+        field.press("Enter")
+        settled(page)
+        assert page.get_by_label("X", exact=True).input_value() == value
+        browser.close()
+
+
+def test_a_time_or_a_frame_is_typed_to_go_there(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        now = page.locator("#now")
+        field = page.get_by_label("Time or frame to go to")
+        for words, shown in [("4.5", "0:04.50"), ("0:02.2", "0:02.20"), ("90f", "0:03.00"), ("+10", "0:03.33"), ("-10f", "0:03.00"), ("+1.5", "0:04.50"), ("3:00", "0:09.97"), ("-600", "0:00.00")]:
+            now.click()
+            expect(field).to_be_focused()
+            field.fill(words)
+            field.press("Enter")
+            expect(now).to_have_text(f"{shown} / 0:10.00")
+
+        # Words that name no moment, Escape and a click elsewhere leave the playhead where it is.
+        for leave in [lambda: (field.fill("soon"), field.press("Enter")), lambda: (field.fill("5"), field.press("Escape")), lambda: (field.fill("5"), page.mouse.click(*middle(page.locator("#dock-top"))))]:
+            now.click()
+            leave()
+            expect(field).to_have_count(0)
+            expect(now).to_have_text("0:00.00 / 0:10.00")
+
+        # The time stands still while it is typed, and runs again with the film.
+        page.keyboard.press(" ")
+        page.wait_for_timeout(400)
+        now.click()
+        value = field.input_value()
+        page.wait_for_timeout(300)
+        assert value != "0:00.00" and field.input_value() == value
+        shot(page, "time-typed")
+        field.press("Escape")
+        now.focus()
+        page.keyboard.press("Enter")
+        expect(field).to_be_focused()
+        field.fill("2")
+        field.press("Enter")
+        page.keyboard.press(" ")
+        page.wait_for_timeout(500)
+        page.keyboard.press(" ")
+        assert now.inner_text() > "0:02.10"
         browser.close()
 
 

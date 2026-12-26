@@ -1,5 +1,5 @@
 /* The timeline: a row for each layer, its keyframes, the scenes above and the sound below. A poster has its pages here instead. */
-import { $, clock, el, icon, iconButton, openMenu, within } from "./ui.js";
+import { $, clock, el, fill, icon, iconButton, keeper, openMenu, within } from "./ui.js";
 import { beats, change, desk, frameOf, gesture, isPoster, layerOf, onChange, pick, pickedLayers, setMusic, short, tell, toFrame } from "./film.js";
 import { PEAK_SECONDS, addKeys, drag, duplicate, heard, mark, markHere, paced, pause, peaksIn, play, removePicked, retime, retimed, runs, seek, split, takeOut } from "./edit.js";
 
@@ -21,6 +21,9 @@ let closer = 0;
 let sliding = false;
 let last = 0;
 export let chosenKey = null;
+
+/* Places are told in seconds, so another scale moves everything without making it again. */
+const along = (seconds) => `calc(${seconds} * var(--second))`;
 
 /* ---- how much of the film the rows show: all of it, or a closer look that stays as close when the window changes */
 const room = () => tracks.clientWidth - HEAD;
@@ -68,33 +71,79 @@ export function fitAll() {
 }
 const slider = el("input", { type: "range", min: 0, max: 100, step: "any", "aria-label": "Zoom of the timeline", oninput: () => zoomTo(whole() * (closest() / whole()) ** (slider.value / 100)), onpointerup: () => slider.blur() });
 
+const dock = keeper();
 export function drawDockTop() {
   if (!desk.film || isPoster()) return $("dock-top").replaceChildren();
   const [one] = pickedLayers();
-  $("dock-top").replaceChildren(
+  const keyable = Boolean(one) && one.type !== "audio";
+  dock.draw(() => fill($("dock-top"), dock.keep("buttons", [desk.playing, Boolean(desk.stretch), desk.looping, desk.recording, keyable], () => dockButtons(keyable))));
+  measure();
+  drawNow();
+}
+function keyHere() {
+  const [one] = pickedLayers();
+  addKeys(one, keyedOr(one));
+}
+const dockButtons = (keyable) => [
     iconButton(desk.playing ? "pause" : "play", desk.playing ? "Pause (Space)" : "Play (Space)", play),
     iconButton("loop", desk.stretch ? "Play the marked part again and again (L)" : "Play again at the end (L)", () => { desk.looping = !desk.looping; drawDockTop(); }, { "aria-pressed": desk.looping }),
     iconButton("expand", "Play full screen (F)", () => tell("cinema")),
-    el("div", { class: "time", id: "now" }),
+    el("div", { class: "time", id: "now", role: "button", tabindex: 0, "aria-label": "Go to a time or frame", "data-tip": "Go to a time (1:05.2), a frame (300f) or so many frames on (+10)", onclick: typeTime, onkeydown: (event) => {
+      if (event.key !== "Enter" || event.target !== event.currentTarget) return;
+      event.preventDefault();
+      event.stopPropagation();
+      typeTime();
+    } }),
     el("div", { class: "space" }),
     iconButton("split", "Split at the playhead (S)", split),
-    iconButton("key", "Keyframe here (K)", () => one && one.type !== "audio" && addKeys(one, keyedOr(one)), { disabled: !one || one.type === "audio" }),
+    iconButton("key", "Keyframe here (K)", keyHere, { disabled: !keyable }),
     iconButton("record", desk.recording ? "Stop recording motion" : "Record motion: what you move becomes keyframes", () => { desk.recording = !desk.recording; document.body.classList.toggle("recording", desk.recording); drawDockTop(); }, { "aria-pressed": desk.recording }),
     el("div", { class: "zooms" }, el("i", { class: "hair" }),
       iconButton("minus", "Zoom out (⌘−)", () => zoomBy(1 / 1.5), { "data-zoom": "out" }),
       slider,
       iconButton("plus", "Zoom in (⌘+)", () => zoomBy(1.5), { "data-zoom": "in" }),
       iconButton("zoom", "Zoom to what is chosen, or the scene (Z)", focusOn),
-      iconButton("fit", "Show the whole film, and back (⇧Z)", fitAll)));
-  measure();
-  drawNow();
-}
+      iconButton("fit", "Show the whole film, and back (⇧Z)", fitAll)),
+];
 export const keyedOr = (layer) => (layer.keys && Object.keys(layer.keys).length ? Object.keys(layer.keys) : ["x", "y", "scale"]);
+
+/* The moment that words name: "1:05.2" and "12.5" are times, "300f" is a frame, "+10" and "-10" are frames from here. */
+function momentOf(words) {
+  const [, sign, minutes, number, unit] = words.trim().match(/^([+-])?(?:(\d+):)?(\d+\.?\d*|\.\d+)\s*([fs]?)$/i) ?? [];
+  if (!number || (minutes && unit)) return null;
+  const { fps } = desk.film;
+  const frames = unit.toLowerCase() === "f" || (sign && !minutes && !unit && !number.includes("."));
+  const long = frames ? Number(number) / fps : Number(minutes ?? 0) * 60 + Number(number);
+  return sign ? toFrame(desk.now) + (sign === "-" ? -long : long) : long;
+}
+function typeTime() {
+  if ($("now").querySelector("input")) return;
+  pause();
+  const field = el("input", { class: "num-field", value: clock(Math.round(desk.now * desk.film.fps), desk.film.fps), "aria-label": "Time or frame to go to", spellcheck: "false", onblur: () => shut(), onkeydown: (event) => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const moment = event.key === "Enter" ? momentOf(field.value) : null;
+    shut();
+    if (moment !== null) seek(moment);
+  } });
+  let open = true;
+  const shut = () => {
+    if (!open) return;
+    open = false;
+    $("now").replaceChildren();
+    drawNow();
+  };
+  $("now").replaceChildren(field);
+  field.select();
+}
 
 export function drawNow() {
   if (!desk.film || isPoster()) return;
   const { fps, duration } = desk.film;
-  $("now")?.replaceChildren(el("b", {}, clock(Math.round(desk.now * fps), fps)), ` / ${clock(frameOf(duration), fps)}`);
+  const time = clock(Math.round(desk.now * fps), fps);
+  const whole = ` / ${clock(frameOf(duration), fps)}`;
+  if ($("now") && $("now").textContent !== time + whole && !$("now").querySelector("input")) $("now").replaceChildren(el("b", {}, time), whole);
   const head = $("head");
   if (!head) return;
   head.style.transform = `translateX(${desk.now * perSecond}px)`;
@@ -314,6 +363,10 @@ export function layerHead(layer, rowsOf, height) {
     pick([layer.id]);
     const { row: fresh, rows, ids } = rowsOf(layer.id);
     sortable(event, fresh, rows, height, (from, to) => {
+      for (const each of rows) {
+        each.classList.remove("lifted", "sliding");
+        each.style.transform = "";
+      }
       if (from === to) return;
       const at = desk.film.layers.findIndex((each) => each.id === ids[to]);
       change([{ do: "move", id: layer.id, at }]);
@@ -363,13 +416,17 @@ function timeMenu(at) {
   ];
 }
 
+/* A row shows nothing of how its layer looks on the picture, only when it moves there. */
+function rowKept(layer) {
+  const { x, y, scale, rotation, opacity, blur, style, path, lines, html, css, motion, keys, ...shown } = layer;
+  const shows = [shown, timesOf(layer), desk.picked.includes(layer.id), chosenKey?.id === layer.id && chosenKey.t, Boolean(peaksIn(layer))];
+  return drawn.keep(`layer ${layer.id}`, shows, () => layerRow(layer), layer);
+}
 function layerRow(layer) {
-  const left = layer.start * perSecond;
-  const wide = Math.max(4, (layer.end - layer.start) * perSecond);
   const on = desk.picked.includes(layer.id);
   const speed = layer.speed ?? 1;
   const name = layer.type === "text" ? layer.text.split("\n")[0] : layer.name;
-  const bar = el("div", { class: `bar ${layer.type} ${on ? "on" : ""} ${layer.hidden ? "off" : ""} ${layer.locked ? "locked" : ""}`, style: `left:${left}px;width:${wide}px`, onpointerdown: (event) => dragBar(event, layer, event.target.dataset.edge ?? "move"), oncontextmenu: (event) => {
+  const bar = el("div", { class: `bar ${layer.type} ${on ? "on" : ""} ${layer.hidden ? "off" : ""} ${layer.locked ? "locked" : ""}`, style: `left:${along(layer.start)};width:max(4px, ${along(layer.end - layer.start)})`, onpointerdown: (event) => dragBar(event, layer, event.target.dataset.edge ?? "move"), oncontextmenu: (event) => {
     event.preventDefault();
     if (!on) pick([layer.id]);
     openMenu(event.currentTarget, layerMenu(event), false, event);
@@ -377,11 +434,11 @@ function layerRow(layer) {
     waveOf(peaksIn(layer), layer.start, layer.end, layer.from, speed),
     el("i", { class: "grip start", "data-edge": "start" }),
     el("span", {}, speed === 1 ? name : `${speed}× ${name}`),
-    layer.in ? el("i", { class: "ramp in", style: `width:${Math.min(wide / 2, layer.in.seconds * perSecond)}px` }) : null,
-    layer.out ? el("i", { class: "ramp out", style: `width:${Math.min(wide / 2, layer.out.seconds * perSecond)}px` }) : null,
-    ...(layer.zooms ?? []).map((zoom) => el("i", { class: "zoomed", style: `left:${((zoom.start - (layer.from ?? 0)) / speed) * perSecond}px;width:${((zoom.end - zoom.start) / speed) * perSecond}px` })),
-    ...(layer.clicks ?? []).map((click) => el("i", { class: "clicked", style: `left:${((click.t - (layer.type === "screen" ? layer.from ?? 0 : 0)) / speed) * perSecond}px;width:${Math.max(3, ((click.until - click.t) / speed) * perSecond)}px` })),
-    ...timesOf(layer).map((t) => el("button", { type: "button", class: `diamond ${chosenKey?.id === layer.id && chosenKey.t === t ? "on" : ""}`, style: `left:${t * perSecond}px`, "aria-label": `Keyframe at ${(layer.start + t).toFixed(2)} seconds`, onpointerdown: (event) => dragKey(event, layer, t) })),
+    layer.in ? el("i", { class: "ramp in", style: `width:min(50%, ${along(layer.in.seconds)})` }) : null,
+    layer.out ? el("i", { class: "ramp out", style: `width:min(50%, ${along(layer.out.seconds)})` }) : null,
+    ...(layer.zooms ?? []).map((zoom) => el("i", { class: "zoomed", style: `left:${along((zoom.start - (layer.from ?? 0)) / speed)};width:${along((zoom.end - zoom.start) / speed)}` })),
+    ...(layer.clicks ?? []).map((click) => el("i", { class: "clicked", style: `left:${along((click.t - (layer.type === "screen" ? layer.from ?? 0 : 0)) / speed)};width:max(3px, ${along((click.until - click.t) / speed)})` })),
+    ...timesOf(layer).map((t) => el("button", { type: "button", class: `diamond ${chosenKey?.id === layer.id && chosenKey.t === t ? "on" : ""}`, style: `left:${along(t)}`, "aria-label": `Keyframe at ${(layer.start + t).toFixed(2)} seconds`, onpointerdown: (event) => dragKey(event, layer, t) })),
     el("i", { class: "grip end", "data-edge": "end" }));
   return el("div", { class: "track", "data-id": layer.id }, layerHead(layer, rowsOf, ROW), el("div", { class: "lane" }, bar));
 }
@@ -392,18 +449,26 @@ function drawTicks() {
   const { duration } = desk.film;
   const step = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120].find((each) => each * perSecond >= 56) ?? 300;
   const [from, until] = seenTime();
-  const marks = [];
+  const places = [];
   // The last label gives way to the handle that sets the length.
   for (let count = Math.max(0, Math.floor(from / step) - 1); count * step <= until + 1e-6; count += 1) {
     const at = count * step;
-    if ((duration - at) * perSecond > 30 || !at) marks.push(el("span", { class: "tick", style: `left:${at * perSecond}px` }, step < 1 ? `${at.toFixed(step === 0.25 ? 2 : 1)}` : `${Math.floor(at / 60)}:${String(Math.round(at % 60)).padStart(2, "0")}`));
+    if ((duration - at) * perSecond > 30 || !at) places.push(at);
   }
-  $("ticks").replaceChildren(...marks);
+  const ticks = $("ticks");
+  if (ticks.shown === `${step} ${places}`) return;
+  ticks.shown = `${step} ${places}`;
+  ticks.replaceChildren(...places.map((at) => el("span", { class: "tick", style: `left:${along(at)}` }, step < 1 ? `${at.toFixed(step === 0.25 ? 2 : 1)}` : `${Math.floor(at / 60)}:${String(Math.round(at % 60)).padStart(2, "0")}`)));
 }
 function drawSeen() {
   if (!$("ticks")) return;
   drawTicks();
-  for (const wave of tracks.querySelectorAll(".wave")) drawWave(wave);
+  const seen = [...seenTime(), perSecond, devicePixelRatio, document.documentElement.dataset.theme].join();
+  for (const wave of tracks.querySelectorAll(".wave")) {
+    if (wave.seen === seen) continue;
+    wave.seen = seen;
+    drawWave(wave);
+  }
 }
 
 /* The marked stretch on the ruler: its ends are dragged, and Shift and a drag on the ruler marks a new one. */
@@ -413,7 +478,7 @@ function stretchBand() {
     event.stopPropagation();
     if (!event.button) markFrom(event, edge === "start" ? end : start, desk.stretch[edge]);
   } });
-  return el("div", { class: "stretch", style: `left:${start * perSecond}px;width:${(end - start) * perSecond}px`, role: "group", "aria-label": "Marked stretch" }, grip("start"), grip("end"));
+  return el("div", { class: "stretch", style: `left:${along(start)};width:${along(end - start)}`, role: "group", "aria-label": "Marked stretch" }, grip("start"), grip("end"));
 }
 function markFrom(event, still, at) {
   const targets = targetsWithout([]).filter((each) => each !== at && each !== still);
@@ -426,7 +491,7 @@ function markFrom(event, still, at) {
 
 function ruler() {
   const { duration } = desk.film;
-  const end = el("i", { class: "finish", style: `left:${duration * perSecond}px`, role: "slider", "aria-label": "Length of the video", "aria-valuenow": duration, onpointerdown: (event) => {
+  const end = el("i", { class: "finish", style: `left:${along(duration)}`, role: "slider", "aria-label": "Length of the video", "aria-valuenow": duration, onpointerdown: (event) => {
     event.stopPropagation();
     const work = gesture();
     const targets = targetsWithout([]).filter((at) => at !== duration);
@@ -463,7 +528,7 @@ function scenesRow() {
   const write = (next) => change([{ do: "film", set: { scenes: next } }]);
   const chips = scenes.map((scene, index) => {
     const until = scenes[index + 1]?.start ?? duration;
-    return el("button", { type: "button", class: "chapter", style: `left:${scene.start * perSecond}px;width:${Math.max(8, (until - scene.start) * perSecond - 2)}px`, onpointerdown: (event) => {
+    return el("button", { type: "button", class: "chapter", style: `left:${along(scene.start)};width:max(8px, ${along(until - scene.start)} - 2px)`, onpointerdown: (event) => {
       event.stopPropagation();
       if (event.button) return;
       const chip = event.currentTarget;
@@ -533,11 +598,11 @@ function soundRow() {
     let at = 0;
     for (const section of score.sections) {
       const long = (section.beats * 60) / score.bpm;
-      if (at < film.duration) pieces.push(el("span", { class: "piece", style: `left:${at * perSecond}px;width:${Math.min(long, film.duration - at) * perSecond}px` }, section.chords.join(" ")));
+      if (at < film.duration) pieces.push(el("span", { class: "piece", style: `left:${along(at)};width:${along(Math.min(long, film.duration - at))}` }, section.chords.join(" ")));
       at += long;
     }
   }
-  const hits = (desk.music?.hits ?? []).map((hit, index) => el("button", { type: "button", class: "hit", style: `left:${hit.at * perSecond}px`, "aria-label": `${hit.sound} at ${hit.at.toFixed(2)} seconds`, onpointerdown: (event) => {
+  const hits = (desk.music?.hits ?? []).map((hit, index) => el("button", { type: "button", class: "hit", style: `left:${along(hit.at)}`, "aria-label": `${hit.sound} at ${hit.at.toFixed(2)} seconds`, onpointerdown: (event) => {
     event.stopPropagation();
     if (event.button) return;
     const mark = event.currentTarget;
@@ -546,7 +611,7 @@ function soundRow() {
     slide(event, { move(dx, _dy, next) {
       at = hit.at + dx / perSecond;
       at = within(at + pulled([at], targets, next), 0, film.duration);
-      mark.style.left = `${at * perSecond}px`;
+      mark.style.left = along(at);
     }, end: () => setMusic({ ...desk.music, hits: desk.music.hits.map((each, place) => (place === index ? { ...each, at: short(at) } : each)) }),
     still: () => openMenu(mark, [{ label: `Remove the ${hit.sound}`, icon: "trash", pick: () => setMusic({ ...desk.music, hits: desk.music.hits.filter((_, place) => place !== index) }) }]) });
   } }, hit.sound));
@@ -583,24 +648,37 @@ function drawWave(canvas) {
   }
 }
 
+const drawn = keeper();
+const inner = el("div", { class: "inner" });
+const plain = [el("i", { id: "pull" }), el("div", { id: "head", "aria-hidden": "true" })];
+const rest = el("div", { class: "track rest" }, el("div", { class: "head" }), el("div", { class: "lane" }));
+function clearTracks() {
+  drawn.forget();
+  inner.replaceChildren();
+  tracks.replaceChildren();
+}
 export function drawTracks() {
-  if (!desk.film) return tracks.replaceChildren();
+  if (!desk.film) return clearTracks();
   document.body.classList.toggle("poster", isPoster());
-  if (isPoster()) return tracks.replaceChildren();
+  if (isPoster()) return clearTracks();
   measure();
   const { scrollLeft, scrollTop } = tracks;
   const wide = desk.film.duration * perSecond;
   const lines = beats().length && perSecond * (60 / desk.score.bpm) > 9 ? `--beat:${(60 / desk.score.bpm) * perSecond}px;` : "--beat:100000px;";
-  tracks.replaceChildren(el("div", { class: "inner", style: `width:${HEAD + Math.max(wide + TAIL, tracks.clientWidth - HEAD)}px;--wide:${wide}px;${lines}` },
-    ruler(),
-    scenesRow(),
-    desk.notes.length ? commentsRow() : null,
-    ...desk.film.layers.map(layerRow),
-    el("div", { class: "track rest" }, el("div", { class: "head" }), el("div", { class: "lane" })),
-    soundRow(),
-    desk.stretch ? el("i", { class: "shade", style: `left:${HEAD + desk.stretch.start * perSecond}px;width:${(desk.stretch.end - desk.stretch.start) * perSecond}px` }) : null,
-    el("i", { id: "pull" }),
-    el("div", { id: "head", "aria-hidden": "true" })));
+  const { film, stretch, score, music } = desk;
+  const style = `width:${HEAD + Math.max(wide + TAIL, tracks.clientWidth - HEAD)}px;--second:${perSecond}px;--wide:${wide}px;${lines}`;
+  if (inner.getAttribute("style") !== style) inner.setAttribute("style", style);
+  drawn.draw(() => fill(inner, [
+    drawn.keep("ruler", [film.duration, stretch], ruler),
+    drawn.keep("scenes", [film.scenes, film.duration], scenesRow),
+    desk.notes.length ? drawn.keep("comments", [film.duration, film.fps, desk.notes, perSecond], commentsRow) : null,
+    ...film.layers.map(rowKept),
+    rest,
+    drawn.keep("sound", [film.duration, score, music, heard.name, heard.peaks.length], soundRow),
+    stretch ? drawn.keep("shade", stretch, () => el("i", { class: "shade", style: `left:calc(${HEAD}px + ${along(stretch.start)});width:${along(stretch.end - stretch.start)}` })) : null,
+    ...plain,
+  ].filter(Boolean)));
+  fill(tracks, [inner]);
   Object.assign(tracks, { scrollLeft, scrollTop });
   showPull(pull);
   drawSeen();

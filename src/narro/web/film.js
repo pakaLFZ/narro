@@ -182,6 +182,7 @@ async function flush() {
     const sent = path === "film" ? { edits: queue.slice(0, count).flatMap((each) => each.body.edits) } : body;
     try {
       state = await post(`api/v/${slug}/${path}`, sent);
+      formerly.add(state.revision);
       queue.splice(0, count);
     } catch (reason) {
       if (reason instanceof TypeError) {
@@ -207,8 +208,29 @@ function adoptLate() {
   if (late && !pending()) adopt(late, late.mine);
 }
 
+/* A state read before an edit from here can arrive after that edit was answered. A film that was here before is therefore read again, and taken only if the server still holds it: the agent may have gone back to it. */
+const formerly = new Set();
+async function readAgain() {
+  const { slug, revision } = desk;
+  const state = await stateOf(slug);
+  if (state && desk.revision === revision) adopt(state, false, true);
+}
+
+const same = (one, other) => {
+  if (one === other) return true;
+  if (!one || !other || typeof one !== "object" || typeof other !== "object" || Array.isArray(one) !== Array.isArray(other)) return false;
+  const names = Object.keys(one);
+  return names.length === Object.keys(other).length && names.every((name) => same(one[name], other[name]));
+};
+/* A layer the server holds as it is here stays the object it was, so what is drawn for it stays too. */
+function keepLayers(film) {
+  if (!film || !desk.film) return;
+  const here = new Map(desk.film.layers.map((layer) => [layer.id, layer]));
+  film.layers = film.layers.map((layer) => (same(here.get(layer.id), layer) ? here.get(layer.id) : layer));
+}
+
 /* What the server holds becomes what is shown, unless something here is still on its way there. */
-export function adopt(state, mine = false) {
+export function adopt(state, mine = false, sure = false) {
   if (state.slug !== desk.slug) return;
   if (held && state.film) {
     held = false;
@@ -223,6 +245,8 @@ export function adopt(state, mine = false) {
     return;
   }
   late = null;
+  if (!mine && !sure && state.revision !== desk.revision && formerly.has(state.revision)) return readAgain();
+  formerly.add(state.revision);
   const before = desk.film;
   if (before && !state.film && state.wrong) {
     desk.wrong = state.wrong;
@@ -230,6 +254,7 @@ export function adopt(state, mine = false) {
     return tell("wrong");
   }
   const other = !mine && before && state.film && desk.revision && state.revision !== desk.revision;
+  keepLayers(state.film);
   Object.assign(desk, { film: state.film, music: state.music, score: state.score, sound: state.sound, wrong: state.wrong, revision: state.revision });
   if (other) {
     const back = {};
@@ -239,7 +264,7 @@ export function adopt(state, mine = false) {
       go[name] = state.film[name];
     }
     if (JSON.stringify(back) !== JSON.stringify(go)) {
-      keepStep({ go: [{ do: "film", set: go }], back: [{ do: "film", set: back }] });
+      keepStep(structuredClone({ go: [{ do: "film", set: go }], back: [{ do: "film", set: back }] }));
       toast("Claude changed the film.", { label: "Undo", pick: undo });
     }
   }
@@ -252,6 +277,7 @@ export function enterFilm(slug) {
   Object.assign(desk, { slug, film: null, music: null, score: null, sound: null, wrong: null, revision: null, picked: [], stretch: null, notes: [], now: 0, playing: false, typing: false });
   held = false;
   late = moving = null;
+  formerly.clear();
   done.length = undone.length = 0;
 }
 

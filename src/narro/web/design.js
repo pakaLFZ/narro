@@ -1,5 +1,5 @@
 /* The panel and the row of options: what the chosen layer is and how it moves, the music, and the forms. The controls are folio's. */
-import { $, api, el, icon, iconButton, openMenu, openSheet, post, read, keep, shutSheet, toast, within, word } from "./ui.js";
+import { $, api, el, fill, icon, iconButton, keeper, openMenu, openSheet, post, read, keep, shutSheet, toast, within, word } from "./ui.js";
 import { change, desk, gesture, isPoster, onChange, pick, pickedLayers, setMusic, short, toFrame, upload, valued } from "./film.js";
 import { addKeys, addVoice, asScreen, boxOf, captionVoice, dragWithCursor, duplicate, paced, removePicked, runs, screenHeight, seek, stage, zoomsFor } from "./edit.js";
 import { layerHead } from "./tracks.js";
@@ -17,13 +17,18 @@ const SWATCHES = ["#111111", "#ffffff", "#ff2442", "#ff7a00", "#ffd60a", "#34c75
 const setting = (layer, set) => ({ do: "layer", id: layer.id, set });
 const round = (value, digits) => Number(value.toFixed(digits));
 
+const kept = { design: keeper(), strip: keeper(), music: keeper() };
+const folded = () => read("narro.folds", []);
+/* What the panel shows of a layer, made again only when these values change. */
+const part = (layer, name, shows, make) => kept.design.keep(name, [folded(), shows], make, layer);
+
 /* A part of the panel under its name, which folds it and is remembered. */
 function section(label, tools, ...content) {
-  const shut = read("narro.folds", []).includes(label);
+  const shut = folded().includes(label);
   return el("div", { class: `section ${shut ? "shut" : ""}` }, el("div", { class: "section-head" }, el("button", { type: "button", class: "fold", "aria-expanded": !shut, onclick: (event) => {
     const now = event.currentTarget.closest(".section").classList.toggle("shut");
     event.currentTarget.setAttribute("aria-expanded", !now);
-    const folds = read("narro.folds", []).filter((each) => each !== label);
+    const folds = folded().filter((each) => each !== label);
     keep("narro.folds", now ? [...folds, label] : folds);
   } }, icon("down", 14), el("span", {}, label)), el("span", { class: "space" }), ...tools), ...content.filter(Boolean));
 }
@@ -179,8 +184,12 @@ export function drawStrip() {
   $("strip").hidden = !shown;
   document.body.classList.toggle("strip", Boolean(shown));
   if (!shown) return;
-  $("strip").replaceChildren(...looks(one).filter(Boolean), small("x", "Close the options", () => pick([])));
-  $("strip").lastChild.classList.add("close");
+  const { type, style, ratio } = one;
+  kept.strip.draw(() => fill($("strip"), kept.strip.keep("looks", [type, style, ratio], () => {
+    const close = small("x", "Close the options", () => pick([]));
+    close.classList.add("close");
+    return [...looks(one).filter(Boolean), close];
+  }, one)));
 }
 
 /* ---- the panel: where it is and how it moves */
@@ -201,14 +210,19 @@ const unkeyed = () => (isPoster() ? null : el("i", { class: "unkeyed" }));
 function places(layer) {
   const at = (name) => stage?.valueOf(layer, name, desk.now - layer.start) ?? 0;
   const set = (name, times = 1) => (value) => [setting(layer, valued(stage, layer, name, value / times))];
-  const one = (label, name, rule, times = 1) => numberLine(label, at(name) * times, rule, set(name, times), keyButton(layer, name));
+  const one = (label, name, rule, times = 1) => {
+    const value = at(name) * times;
+    const keys = layer.keys?.[name];
+    return part(layer, name, [value, keys, keys && desk.now], () => numberLine(label, value, rule, set(name, times), keyButton(layer, name)));
+  };
   const far = { low: -10000, high: 10000 };
   const { style = {} } = layer;
   const sized = layer.type === "screen" || layer.type === "shape" || layer.type === "image" || layer.type === "video";
-  return [alignTools(layer), one("X", "x", far), one("Y", "y", far),
-    layer.type === "cursor" ? null : numberLine("Width", style.width ?? (layer.type === "shape" ? 400 : 840), { low: 1, high: 10000 }, (value) => [setting(layer, { "style.width": value })], unkeyed()),
-    sized ? numberLine("Height", style.height ?? 400, { low: 1, high: 10000 }, (value) => [setting(layer, { "style.height": value })], unkeyed()) : null,
-    one("Scale, %", "scale", { low: 0, high: 5000 }, 100), one("Turn, °", "rotation", { low: -36000, high: 36000 }), one("Opacity, %", "opacity", { low: 0, high: 100 }, 100), one("Blur", "blur", { low: 0, high: 200 }), easeAt(layer)].filter(Boolean);
+  const { width, height } = style;
+  return [part(layer, "aligns", desk.film.shape, () => alignTools(layer)), one("X", "x", far), one("Y", "y", far),
+    layer.type === "cursor" ? null : part(layer, "width", [layer.type, width], () => numberLine("Width", width ?? (layer.type === "shape" ? 400 : 840), { low: 1, high: 10000 }, (value) => [setting(layer, { "style.width": value })], unkeyed())),
+    sized ? part(layer, "height", height, () => numberLine("Height", height ?? 400, { low: 1, high: 10000 }, (value) => [setting(layer, { "style.height": value })], unkeyed())) : null,
+    one("Scale, %", "scale", { low: 0, high: 5000 }, 100), one("Turn, °", "rotation", { low: -36000, high: 36000 }), one("Opacity, %", "opacity", { low: 0, high: 100 }, 100), one("Blur", "blur", { low: 0, high: 200 }), part(layer, "ease", [layer.keys, layer.keys && desk.now], () => easeAt(layer))].filter(Boolean);
 }
 
 function alignTools(layer) {
@@ -360,17 +374,25 @@ function demoSections(layer) {
 }
 
 function layerPanel(layer) {
-  const top = el("div", { class: "section" }, naming(layer.name, small("copy", "Duplicate (⌘D)", duplicate), small("trash", "Delete (⌫)", removePicked)));
-  if (layer.type === "text") top.append(area("Text", layer.text, (text) => change([setting(layer, { text })])));
-  const parts = [top];
-  if (layer.type === "captions") parts.push(captionLines(layer));
-  if (layer.type === "screen" || layer.type === "cursor") parts.push(...demoSections(layer));
-  if (layer.type !== "audio") {
-    parts.push(section("Place", [], ...places(layer)));
-    if (!isPoster()) parts.push(section("Motion", [], ...comings(layer)));
+  const { type, name, text, start, end, speed, from } = layer;
+  const parts = [part(layer, "top", [type, name, text], () => {
+    const top = el("div", { class: "section" }, naming(name, small("copy", "Duplicate (⌘D)", duplicate), small("trash", "Delete (⌫)", removePicked)));
+    if (type === "text") top.append(area("Text", text, (next) => change([setting(layer, { text: next })])));
+    return top;
+  })];
+  if (type === "captions") parts.push(part(layer, "lines", layer.lines, () => captionLines(layer)));
+  if (type === "screen" || type === "cursor") {
+    const { x, y, scale, rotation, opacity, blur, keys, ...shown } = layer;
+    parts.push(...part(layer, "demo", [shown, desk.now, Boolean(stage)], () => demoSections(layer)));
   }
-  if (runs(layer)) parts.push(section("Speed and sound", [], ...sounds(layer)));
-  if (layer.type === "html") for (const [name, label] of [["html", "HTML"], ["css", "CSS"], ["motion", "Motion, with gsap and root"]]) parts.push(section(label, [], area(label, layer[name] ?? "", (value) => change([setting(layer, { [name]: value })]), { class: "field code", rows: 3 })));
+  if (type !== "audio") {
+    const place = part(layer, "place", null, () => section("Place", []));
+    fill(place, [place.firstChild, ...places(layer)]);
+    parts.push(place);
+    if (!isPoster()) parts.push(part(layer, "motion", [type, layer.in, layer.out, layer.loop], () => section("Motion", [], ...comings(layer))));
+  }
+  if (runs(layer)) parts.push(part(layer, "sound", [type, start, end, speed, from, layer.volume, layer.fade, layer.voice], () => section("Speed and sound", [], ...sounds(layer))));
+  if (type === "html") for (const [name, label] of [["html", "HTML"], ["css", "CSS"], ["motion", "Motion, with gsap and root"]]) parts.push(part(layer, label, layer[name], () => section(label, [], area(label, layer[name] ?? "", (value) => change([setting(layer, { [name]: value })]), { class: "field code", rows: 3 }))));
   return parts;
 }
 
@@ -400,6 +422,13 @@ function filmPanel() {
   return parts;
 }
 
+function filmKept() {
+  const { film, wrong, now, picked } = desk;
+  const { kind, shape, background, duration, fps, layers } = film;
+  const listed = isPoster() ? [Math.floor(now), picked, layers] : !layers.length;
+  return kept.design.keep("film", [folded(), kind, shape, background, duration, fps, wrong, listed], filmPanel, film);
+}
+
 /* Everything keeps its place in the middle when the frame takes another shape. */
 function refit(film, shape) {
   const across = shape.width / film.width;
@@ -423,11 +452,13 @@ function refit(film, shape) {
 
 export function drawDesign() {
   const panel = $("design");
-  if (!desk.film || !desk.choices) return panel.replaceChildren(el("div", { class: "empty" }, desk.wrong ?? ""));
+  if (!desk.film || !desk.choices) {
+    kept.design.forget();
+    return panel.replaceChildren(el("div", { class: "empty" }, desk.wrong ?? ""));
+  }
   const top = panel.scrollTop;
   const layers = pickedLayers();
-  const parts = layers.length === 1 ? layerPanel(layers[0]) : layers.length ? [el("div", { class: "section" }, naming(`${layers.length} layers`, small("copy", "Duplicate (⌘D)", duplicate), small("trash", "Delete (⌫)", removePicked)), el("div", { class: "empty" }, "Drag them together on the frame or in the timeline."))] : filmPanel();
-  panel.replaceChildren(...parts);
+  kept.design.draw(() => fill(panel, layers.length === 1 ? layerPanel(layers[0]) : layers.length ? [el("div", { class: "section" }, naming(`${layers.length} layers`, small("copy", "Duplicate (⌘D)", duplicate), small("trash", "Delete (⌫)", removePicked)), el("div", { class: "empty" }, "Drag them together on the frame or in the timeline."))] : filmKept()));
   panel.scrollTop = top;
 }
 
@@ -438,6 +469,12 @@ export function drawMusic() {
   const panel = $("music");
   if (!desk.film || !desk.choices) return panel.replaceChildren();
   const top = panel.scrollTop;
+  const { music, score } = desk;
+  const shows = [folded(), music, score?.bpm, score?.key, voices, voiceNow().id, speaking, spoken];
+  kept.music.draw(() => fill(panel, kept.music.keep("music", shows, musicPanel)));
+  panel.scrollTop = top;
+}
+function musicPanel() {
   const { music, score } = desk;
   const hits = music?.hits ? { hits: music.hits } : {};
   const take = Number(music?.seed ?? 1);
@@ -470,8 +507,7 @@ export function drawMusic() {
     parts.push(section("Sound effects", [], el("div", { class: "hits" }, ...desk.choices.hits.map((name) => word(name[0].toUpperCase() + name.slice(1), () => setMusic({ ...music, hits: [...(music.hits ?? []), { at: short(toFrame(desk.now)), sound: name }] }), { icon: "plus", kind: "quiet" })))));
   }
   parts.push(voiceSection());
-  panel.replaceChildren(...parts);
-  panel.scrollTop = top;
+  return parts;
 }
 
 /* ---- the voice: this machine's, or the person's own from ElevenLabs */
@@ -674,4 +710,11 @@ onChange((what) => {
     soon(false);
   }
 });
-for (const name of ["design", "music", "strip"]) $(name).addEventListener("focusout", () => setTimeout(() => !typing($(name)) && !$("menu").contains(document.activeElement) && soon(false)));
+/* A field that is left shows what the film holds, whatever was typed in it. */
+for (const name of ["design", "music", "strip"]) {
+  $(name).addEventListener("focusout", (event) => setTimeout(() => {
+    if (typing($(name)) || $("menu").contains(document.activeElement)) return;
+    if (event.target.matches("textarea, input")) kept[name].forget();
+    soon(false);
+  }));
+}
