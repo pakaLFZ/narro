@@ -2,6 +2,7 @@
 import copy
 import html
 import json
+import math
 import re
 from pathlib import Path
 
@@ -547,13 +548,70 @@ def change(film: dict, edits: list) -> dict:
     return check(film)
 
 
-def page(film: dict, slug: str) -> str:
-    """The film as the page the engine renders. Its picture layers of video are written out, because the engine reads them before the page runs; stage.js draws the rest."""
+def frame_at(film: dict, seconds: float) -> int:
+    """The first frame that shows what begins at that second; at the film's end, how many frames it has."""
+    return math.ceil(seconds * film["fps"] - 1e-3)
+
+
+def seen(film: dict) -> list:
+    """The layers that can be in the picture, without the fields that never change it."""
+    layers = []
+    for layer in film["layers"]:
+        if layer["type"] != "audio" and not layer.get("hidden"):
+            shown = dict(layer)
+            for name in ("name", "locked", "volume", "fade"):
+                shown.pop(name, None)
+            layers.append(shown)
+    return layers
+
+
+def part(film: dict, first: int, frames: int) -> dict:
+    """The film with only what those frames show. The layers keep their times."""
+    begin, last, until = first / film["fps"], (first + frames - 1) / film["fps"], (first + frames) / film["fps"]
+    layers = []
+    for layer in seen(film):
+        if layer["end"] <= begin or layer["start"] > last + 2e-6:
+            continue
+        if layer["type"] == "captions":
+            lines = []
+            for line in layer["lines"]:
+                if layer["start"] + line["end"] > begin - 1e-5 and layer["start"] + line["start"] < last + 1e-5:
+                    lines.append(line)
+            layer["lines"] = lines
+        if layer["type"] in {"text", "shape", "image"} and not {"keys", "in", "out", "loop"} & set(layer):
+            layer["start"], layer["end"] = max(layer["start"], begin), min(layer["end"], until)
+        layers.append(layer)
+    return film | {
+        "duration": frames / film["fps"],
+        "scenes": [],
+        "layers": layers,
+    }
+
+
+def from_zero(film: dict, first: int) -> dict:
+    """The part with its times counted from its own first frame, so that it reads the same wherever it stands in a film."""
+    layers = []
+    for layer in film["layers"]:
+        layers.append(layer | {
+            "start": round(layer["start"] - first / film["fps"], 7),
+            "end": round(layer["end"] - first / film["fps"], 7),
+        })
+    return film | {
+        "layers": layers,
+    }
+
+
+def page(film: dict, slug: str, first: int = 0) -> str:
+    """The film, or a part of it from its first frame on, as the page the engine renders. Its picture layers of video are written out, because the engine reads them before the page runs; stage.js draws the rest."""
+    begin = first / film["fps"]
     videos = []
     for index, layer in enumerate(film["layers"]):
-        if moving_picture(layer) and not layer.get("hidden") and layer["start"] < film["duration"]:
-            length = min(layer["end"], film["duration"]) - layer["start"]
-            videos.append(f"<video id=\"media-{layer['id']}\" class=\"clip\" muted playsinline preload=\"auto\" src=\"{html.escape(layer['src'])}\" data-start=\"{layer['start']:g}\" data-duration=\"{length:g}\" data-media-start=\"{layer['from']:g}\" data-playback-rate=\"{layer.get('speed', 1):g}\" data-track-index=\"{index + 2}\"></video>")
+        start = max(0, layer["start"] - begin)
+        if moving_picture(layer) and not layer.get("hidden") and start < film["duration"]:
+            length = min(layer["end"] - begin, film["duration"]) - start
+            skipped = max(0, begin - layer["start"]) * layer.get("speed", 1)
+            videos.append(f"<video id=\"media-{layer['id']}\" class=\"clip\" muted playsinline preload=\"auto\" src=\"{html.escape(layer['src'])}\" data-start=\"{start}\" data-duration=\"{length}\" data-media-start=\"{layer['from'] + skipped}\" data-playback-rate=\"{layer.get('speed', 1)}\" data-track-index=\"{index + 2}\"></video>")
+    moment = f"Number((({first} + Math.round(value * film.fps)) / film.fps).toFixed(6))" if first else "value"
     data = json.dumps(film, ensure_ascii=False).replace("</", "<\\/")
     return f"""<!doctype html>
 <html lang="en">
@@ -567,7 +625,7 @@ body {{ margin: 0; }}
 </style>
 </head>
 <body>
-<div id="stage" data-composition-id="{html.escape(slug)}" data-start="0" data-duration="{film['duration']:g}" data-fps="{film['fps']}" data-width="{film['width']}" data-height="{film['height']}">
+<div id="stage" data-composition-id="{html.escape(slug)}" data-start="0" data-duration="{film['duration']}" data-fps="{film['fps']}" data-width="{film['width']}" data-height="{film['height']}">
 {chr(10).join(videos)}
 </div>
 <script src="gsap.min.js"></script>
@@ -575,11 +633,11 @@ body {{ margin: 0; }}
 <script>
 const film = {data};
 Stage.mount(document.getElementById("stage"), film);
-const clock = {{ get t() {{ return this.now ?? 0; }}, set t(value) {{ this.now = value; Stage.paint(value); }} }};
+const clock = {{ get t() {{ return this.now ?? 0; }}, set t(value) {{ this.now = value; Stage.paint({moment}); }} }};
 const timeline = gsap.timeline({{ paused: true }});
 timeline.fromTo(clock, {{ t: 0 }}, {{ t: film.duration, duration: film.duration, ease: "none" }}, 0);
 window.__timelines = {{ "{html.escape(slug)}": timeline }};
-Stage.paint(0);
+Stage.paint({begin});
 </script>
 </body>
 </html>
