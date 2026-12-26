@@ -74,13 +74,19 @@ Measured on an M1 with 16 GB:
 |---|---|
 | Render a 10 s film, 1080x1920 at 30 fps | 6.0 s |
 | Render again when only the sound changed | 0.5 s |
+| Render a 116 s film, 1920x1080 at 60 fps, while other work used the machine | 305 to 362 s |
+| Render it again with one caption changed, 240 of its 6946 frames | 25 to 44 s |
 | Live pictures of 6 moments, without a render | 2.6 s |
 | A poster's PNG and PDF | 0.9 s |
 | Compose and mix 30 s of music | 0.45 to 0.66 s, by style |
 
 - A version's picture has a digest. When it matches an earlier version's, only the sound is made again.
+- A picture is kept in cells, the frames from one keyframe to the next, half a second at most. A cell's digest covers what its frames show (the layers visible in it, timed from its own first frame), the content of their media and fonts, the film's shape, rate and background, the page that draws it, the engine, the browser, ffmpeg and the encoder's settings. A render copies the cells earlier versions have, draws the runs between them, and joins them without encoding anything again.
+- A scene that moved by a whole number of frames keeps its cells. A clip at another speed is entered only where the engine takes the same frames of it, so its run may start earlier than the change.
+- A film with an html layer or picture that may move by a clock of its own, or an html layer that may reach another, is drawn whole, and the command says why. A font that is only named, not kept in the film's media, is taken to be the same as before.
+- The engine itself holds a film's picture under the most megabits a second. If the joined picture goes over at a join, the film is drawn whole.
 - The editor draws the film in the browser, so a change needs no render to be seen. A mix is kept and made once.
-- Checked by hand with the times above. No test holds a time.
+- `tests/test_cells.py` compares a joined picture with a whole render, frame by frame. The times above were checked by hand; no test holds a time.
 
 ## Layers and keyframes
 
@@ -147,6 +153,11 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 - Taking time out goes through every row, and so do the scenes and the sound effects, as one step to undo. A locked row stays. A sound or a video that runs across is cut in two there; anything else gets shorter. A music style fits itself to the scenes again; a track of your own is not cut.
 - `narro scene` does the same from the command line, at the end of a scene, by the same rules; what is seen until that end is seen until the new one. `tests/test_scene.py` compares it with the editor on one film.
 - Speed is a field of the layer, 0.5 to 8, kept at the same pitch. The editor, the mix and the render play it alike.
+<<<<<<< HEAD
+- The picture comes back by itself: a clip that falls behind makes one jump at a time, so that it can land; a clip or the whole picture that did not load, as when the server started again, is asked for again. "this state is lag as fuck. when I use this app, I expect u to explore the full mac performance. right now i nthis satte the video is not palyable at all"
+=======
+- Comments have a row under the scenes ("in terms of the track, consider add a track for delicated comments showing"), in place of the dots on the ruler; a film without comments has no such row. Each stands at its moment, or along its stretch, with its first words where there is room. One that would lie on another goes to a line below it. A filled dot is open, a ring is answered, a grey dot is done. A click goes to its moment and opens it at the right.
+>>>>>>> comments-row
 - Checked by `tests/test_edit.py` in Chrome and in WebKit, with real drags and wheels, at 1440 x 900 and 720 x 480, light and dark: the button and what stays, the height, the scroll bar and the playhead by pixel, zoom around the pointer, following, the marked stretch, time taken out and put in, comments, and a clip at twice its speed measured in the rendered file.
 
 What people's editors have in this panel, from their own pages. Premiere's site refuses automated reading, so its cells rest on what a search of helpx.adobe.com quoted, as do Final Cut Pro's pages on removing and on soloing clips and Descript's on its Split button. Resolve's are from its manuals for versions 12.5 and 18.5.
@@ -168,7 +179,7 @@ What people's editors have in this panel, from their own pages. Premiere's site 
 | Play a clip faster or slower | [Resolve](https://ltbits.github.io/davinci-resolve-manuals/DR18/DR18-RM18-MenuDescriptions.pdf), [CapCut](https://www.capcut.com/resource/capcut-desktop-tutorial), [Screen Studio](https://screen.studio/guide/speeding-up-the-video) | no | yes: waiting and typing in a recorded demo | addressed |
 | A key for snapping, and a line where it lands | key: [Final Cut Pro](https://support.apple.com/guide/final-cut-pro/snap-to-items-in-the-timeline-ver9f7888dc3/mac), [Resolve](https://ltbits.github.io/davinci-resolve-manuals/DR12/DR12-RM-14.pdf), [Premiere](https://helpx.adobe.com/premiere/desktop/get-started/keyboard-shortcuts/default-keyboard-shortcuts.html), [CapCut](https://www.capcut.com/resource/capcut-desktop-tutorial); the line is narro's own, as on the picture | a button, and no sign of what it snapped to | yes | addressed |
 | Move a layer's time by a frame | [Final Cut Pro](https://support.apple.com/guide/final-cut-pro/keyboard-shortcuts-ver90ba5929/mac), [CapCut](https://www.capcut.com/resource/capcut-desktop-tutorial) | no | yes: landing on a beat | addressed |
-| Markers and comments on the ruler | [Final Cut Pro](https://support.apple.com/guide/final-cut-pro/keyboard-shortcuts-ver90ba5929/mac), [Resolve](https://ltbits.github.io/davinci-resolve-manuals/DR18/DR18-RM18-MenuDescriptions.pdf), [CapCut](https://www.capcut.com/resource/capcut-desktop-tutorial), [Descript](https://help.descript.com/hc/en-us/articles/36492789575565-The-new-timeline-experience) | scenes are its markers; comments showed in Review only | yes: comments are how the person and the agent talk | addressed |
+| Markers and comments on the timeline | [Final Cut Pro](https://support.apple.com/guide/final-cut-pro/keyboard-shortcuts-ver90ba5929/mac), [Resolve](https://ltbits.github.io/davinci-resolve-manuals/DR18/DR18-RM18-MenuDescriptions.pdf), [CapCut](https://www.capcut.com/resource/capcut-desktop-tutorial), [Descript](https://help.descript.com/hc/en-us/articles/36492789575565-The-new-timeline-experience) | scenes are its markers; comments showed in Review only | yes: comments are how the person and the agent talk | addressed |
 | A menu on a clip | [Screen Studio](https://screen.studio/guide/trimming) | on scenes only | yes: it shows what can be done without knowing the keys | addressed |
 | Split, trim to the playhead, lock, hide or silence a row | [Final Cut Pro](https://support.apple.com/guide/final-cut-pro/keyboard-shortcuts-ver90ba5929/mac), [Premiere](https://helpx.adobe.com/premiere/desktop/edit-projects/change-clip-sequence/track-lock-to-prevent-changes.html), [CapCut](https://www.capcut.com/resource/capcut-desktop-tutorial), [Descript](https://help.descript.com/hc/en-us/articles/36587650567565-The-Split-button-how-to-split-scenes-and-layers-directly-in-the-timeline) | yes; a hidden sound is silent | yes | addressed |
 | Pictures along a video's bar | [Final Cut Pro](https://support.apple.com/guide/final-cut-pro/adjust-timeline-clip-appearance-verb8e5d346/mac), [Resolve](https://ltbits.github.io/davinci-resolve-manuals/DR12/DR12-RM-14.pdf) | no | no: the scenes have pictures at the left, and dragging on the ruler shows any frame | unaddressed |
