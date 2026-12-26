@@ -131,19 +131,3 @@ def test_a_busy_picture_is_written_within_the_rate(tmp_path):
     assert engine.busiest_second(settings, busy) <= engine.MOST_MEGABITS
     assert engine.probe(settings, busy)["frames"] == 180
     assert calm.read_bytes() == before
-
-
-def test_the_editor_gets_a_light_copy_of_a_heavy_clip(tmp_path):
-    settings = load()
-    ffmpeg = str(Path(settings["ffmpeg_bin"]) / "ffmpeg")
-    heavy, easy = tmp_path / "heavy.mp4", tmp_path / "easy.mp4"
-    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=gray:s=1920x1080:r=60:d=1,noise=alls=80:allf=t", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p", str(heavy)], check=True)
-    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=60:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(easy)], check=True)
-    before = heavy.read_bytes()
-    light = engine.light_copy(settings, heavy, tmp_path / "room")
-    assert light != heavy and heavy.read_bytes() == before
-    assert engine.busiest_second(settings, light) <= engine.LIGHT_MEGABITS
-    facts = engine.probe(settings, light)
-    assert (facts["width"], facts["frames"], facts["fps"]) == (1280, 60, 60)
-    assert engine.light_copy(settings, heavy, tmp_path / "room") == light
-    assert engine.light_copy(settings, easy, tmp_path / "room") == easy

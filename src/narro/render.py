@@ -5,7 +5,6 @@ import os
 import re
 import shutil
 import subprocess
-import threading
 from fractions import Fraction
 from html.parser import HTMLParser
 from pathlib import Path
@@ -19,9 +18,6 @@ STRIP_PICTURES = 24
 PROGRESS = "@hf-progress "
 SOUND_FILES = {"music.json", "music"}
 MOST_MEGABITS = 50
-LIGHT_MEGABITS = 20
-LIGHT = {}
-LIGHT_LOCK = threading.Lock()
 AAC_RATE = "256k"
 BT709 = "out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
@@ -210,28 +206,6 @@ def ease_rate(settings: dict, video: Path) -> bool:
     subprocess.run(command, check=True)
     eased.replace(video)
     return True
-
-
-def light_copy(settings: dict, clip: Path, room: Path) -> Path:
-    """What the editor plays for a clip: the clip, or for one too heavy to follow while it is edited a smaller copy, made once and kept in the room. A render always reads the clip itself."""
-    facts = clip.stat()
-    key = f"{clip.stem}-{facts.st_size}-{facts.st_mtime_ns}"
-    with LIGHT_LOCK:
-        if key not in LIGHT:
-            made = room / f"light-{key}.mp4"
-            if not made.exists() and busiest_second(settings, clip) <= LIGHT_MEGABITS:
-                made = clip
-            elif not made.exists():
-                room.mkdir(parents=True, exist_ok=True)
-                for old in room.glob(f"light-{clip.stem}-*.mp4"):
-                    old.unlink()
-                part = made.with_suffix(".part.mp4")
-                command = [tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(clip), "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-vf", "scale='min(1280,iw)':-2"]
-                command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", f"{LIGHT_MEGABITS / 2:g}M", "-bufsize", f"{LIGHT_MEGABITS / 2:g}M", "-g", "30", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(part)]
-                subprocess.run(command, check=True)
-                part.replace(made)
-            LIGHT[key] = made
-        return LIGHT[key]
 
 
 def clear_abandoned(target: Path) -> None:

@@ -15,7 +15,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import film as films
-from . import library, music, render, sound, stills, voice
+from . import comments, library, music, render, sound, stills, voice
+from .clips import Clips
 from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
 
 WEB = Path(__file__).parent / "web"
@@ -213,6 +214,7 @@ class Kitchen:
 
 def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
     kitchen = Kitchen(settings, studio, hub)
+    clips = Clips(settings)
     modules = Path(settings["engine"]) / "node_modules"
     shared = {
         "stage.js": films.STAGE,
@@ -334,16 +336,26 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 return self.answer_json({"error": f"narro failed: {reason}"}, 500)
 
         def stage(self, slug: str, name: str) -> None:
-            """The page the editor draws the film on. The render draws with the same stage.js."""
+            """The page the editor draws the film on. The render draws with the same stage.js. The page's address holds the moment it was opened, by which its clips are chosen, or `full` for the clips themselves."""
+            if name == "":
+                self.send_response(302)
+                self.send_header("Location", f"{time.time_ns()}/")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            first, within, rest = name.partition("/")
+            opened = clips.started
+            if within and (first.isdigit() or first == "full"):
+                opened = None if first == "full" else int(first)
+                name = rest
             if name == "":
                 return self.answer(200, STAGE_PAGE.encode(), "text/html; charset=utf-8")
+            if name == "clips":
+                return self.answer_json(clips.news(studio.folder(slug) / "script" / "media", opened))
             if name in shared:
                 return self.answer(200, shared[name].read_bytes(), mimetypes.guess_type(name)[0] or "font/woff2", "no-cache")
             if films.MEDIA.match(name):
-                clip = studio.folder(slug) / "script" / name
-                if clip.exists() and clip.suffix.lower() in {".mp4", ".mov", ".m4v"}:
-                    clip = render.light_copy(settings, clip, studio.folder(slug) / ".cache")
-                return self.file(clip, "no-cache")
+                return self.file(clips.playable(studio.folder(slug) / "script" / name, opened), "no-cache")
             return self.answer(404, b"Not found", "text/plain")
 
         def do_POST(self):
@@ -393,7 +405,7 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                     else:
                         voice.forget_key()
                     return self.answer_json(voice.offered(settings))
-                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|voice|rename|duplicate|discard|template|move|record)", rest)
+                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|comments|voice|rename|duplicate|discard|template|move|record)", rest)
                 if match:
                     return self.answer_json(self.work(match[1], match[2], body))
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)/op", rest)
@@ -493,6 +505,11 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 made = render.export(settings, studio, slug, body.get("v"), float(body.get("cover") or 0))
                 if settings["reveal_command"]:
                     subprocess.Popen([*settings["reveal_command"], made["video"]])
+                return made
+            if verb == "comments":
+                made = comments.export(settings, studio, slug, body.get("v"))
+                if settings["reveal_command"]:
+                    subprocess.Popen([*settings["reveal_command"], made["files"][0]])
                 return made
             if verb == "voice":
                 folder = studio.folder(slug) / "script" / "media"
@@ -618,7 +635,34 @@ STAGE_PAGE = """<!doctype html>
 @font-face { font-family: "Inter Variable"; src: url("inter.woff2") format("woff2"); font-weight: 100 900; }
 html, body { margin: 0; overflow: hidden; }
 #stage { position: relative; overflow: hidden; }
-</style></head><body><div id="stage"></div><script src="gsap.min.js"></script><script src="stage.js"></script></body></html>
+</style></head><body><div id="stage"></div><script src="gsap.min.js"></script><script src="stage.js"></script><script>
+/* While light copies are being made, asks for them now and then and plays each in place of its clip. The clip's own picture stays up until the copy has one. */
+let asking = false;
+async function renew() {
+  const { now, making, made } = await fetch("clips").then((answer) => answer.json());
+  if (made.length) history.replaceState(null, "", `../${now}/`);
+  for (const video of document.querySelectorAll("video")) {
+    const name = `media/${video.src.split("/media/").at(-1)}`;
+    if (!made.includes(name)) continue;
+    const { currentTime, paused, videoWidth, videoHeight } = video;
+    if (video.readyState >= 2) {
+      const picture = Object.assign(document.createElement("canvas"), { width: videoWidth, height: videoHeight });
+      picture.getContext("2d").drawImage(video, 0, 0);
+      video.poster = picture.toDataURL("image/jpeg");
+    }
+    video.src = name;
+    video.currentTime = currentTime;
+    if (!paused) video.play().catch(() => {});
+  }
+  asking = making;
+  if (making) soon();
+}
+const soon = () => setTimeout(() => renew().catch(() => { asking = false; }), 1000);
+document.addEventListener("loadstart", () => {
+  if (!asking) soon();
+  asking = true;
+}, true);
+</script></body></html>
 """
 
 

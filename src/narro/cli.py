@@ -261,6 +261,9 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("slug")
     verb.add_argument("--version", type=int)
     verb.add_argument("--cover", type=float, default=0, help="the second to take the cover picture from")
+    verb = verbs.add_parser("comments", help="a version's comments as files: a table for a spreadsheet, and markers for DaVinci Resolve and Premiere Pro")
+    verb.add_argument("slug")
+    verb.add_argument("--version", type=int, help="left out, the newest; 0 is the film as it is in the editor")
     verb = verbs.add_parser("render", help="render the script as the next version")
     verb.add_argument("slug")
     verb.add_argument("--summary", required=True, help="what this version changes, shown to the person")
@@ -542,6 +545,12 @@ def run(args, settings: dict) -> None:
         film = studio.film(args.slug)
         if film and film["kind"] == "video" and args.version is None and studio.version(args.slug).get("revision") != studio.revision(args.slug):
             print(f"The film has changed since that version. `narro render {args.slug}` makes a new one to export.")
+    elif args.verb == "comments":
+        from . import comments
+        made = comments.export(settings, studio, args.slug, args.version)
+        print(f"{made['comments']} comments on version {made['v']}")
+        for path in made["files"]:
+            print(path)
     elif args.verb == "render":
         from . import film as films
         def progress(percent):

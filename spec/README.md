@@ -310,3 +310,30 @@ The source is folio at its commit of 2026-12-26 (`spec/comments/region-comments.
 - Cuts follow [PySceneDetect's adaptive detector](https://www.scenedetect.com/docs/head/api/detectors.html): a frame's change against the average change around it. Tempo follows [Ellis](https://www.ee.columbia.edu/~dpwe/talks/ellis-coversong-mirex06-poster.pdf); it can come out at half or double.
 - Memory of the user's preferences: [UniVA](https://arxiv.org/pdf/2511.08521) names it as one of three levels of a video agent's memory.
 - Templates and taste are checked by `tests/test_edit.py`. Study, frames and compare are checked by `tests/test_study.py`, on made clips with known cuts, tempo and changes. narro's soft scene changes are not hard cuts, so for its own videos study also lists the scenes as written.
+
+## Comments taken elsewhere
+
+"each subsession can add features based on industry standard. ie, features for human reviewer, not just agents"
+
+`narro comments NAME` writes a version's comments, with their answers, beside its exports. The server does the same at `api/v/NAME/comments`; no button in the page asks for it yet.
+
+| File | For | How to open it |
+|---|---|---|
+| `.csv` | a spreadsheet: number, status, timecodes, frames, scene, comment, answers, place | open it |
+| `.edl` | DaVinci Resolve | right-click the timeline in the Media Pool, Timelines, Import, Timeline Markers from EDL |
+| `.xml` | Premiere Pro | File, Import; it makes an empty sequence with the markers, to lay the exported video in |
+
+- Frame.io offers the same three uses: [CSV, Premiere Pro and Resolve](https://help.frame.io/en/articles/9105309-comment-printing-and-comment-exporting), and gives the [steps in Resolve](https://help.frame.io/en/articles/4128691-import-comments-into-resolve-with-edl).
+- The marker lines of the EDL are as [Blackmagic's support describes them](https://forum.blackmagicdesign.com/viewtopic.php?p=752663): `C` the colour, `M` the words, `D` the length in frames. Open comments are blue, fixed ones cyan, done ones green. Its times begin at 01:00:00:00, where a Resolve timeline begins; for one that begins elsewhere, set Timelines, Starting Timecode.
+- The XML is Apple's [Final Cut Pro 7 interchange format](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/FinalCutPro_XML/Elements/Elements.html), whose sequences hold markers with a name, a comment, an in and an out.
+- Text that a spreadsheet would run as a formula gets an apostrophe in front, as [OWASP advises](https://owasp.org/www-community/attacks/CSV_Injection).
+- A comment on the whole video stands at the first frame and says so. A poster has no timeline and gets the table alone.
+- Checked by `tests/test_comments.py`, and the XML once by hand against Apple's published DTDs. Not opened in Premiere Pro or DaVinci Resolve, which are not on this Mac.
+
+## Light copies of clips
+
+"each subsession can add features based on industry standard. ie, features for human reviewer, not just agents"
+
+- The editor plays a light copy of each clip, at most 1280 pixels on its longer side with a key frame every 15 frames, made in the background and kept in the video's `.cache`. Until it is there, and in every render, the clip itself is used.
+- Premiere Pro calls these [proxies](https://helpx.adobe.com/il_en/premiere-pro/kb/ingest-proxy-workflow-premiere-pro-cc-2015.html) which are edited with, and exchanged for the full resolution files when those are needed. For a choice between the two the server says which is played: `clips`, asked for beside the film's frame (`stage/NAME/MOMENT/clips`), gives `copy` or `original` for each clip under `playing`. At `stage/NAME/full/` the frame plays the clips themselves. The page has no button for it yet.
+- Checked by `tests/test_clips.py`.
