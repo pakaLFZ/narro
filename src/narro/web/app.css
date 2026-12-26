@@ -446,6 +446,10 @@ dialog .hint { padding: 0; }
 #dock-top, #transport { flex: none; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px; }
 .time { padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-faint); white-space: nowrap; }
 .time b { font-weight: 500; color: var(--ink); }
+#now { position: relative; border-radius: 6px; line-height: 26px; }
+#now:hover:not(:has(input)) { background: var(--hover); }
+#now .num-field { width: 72px; margin: 0 -6px; text-align: left; }
+#now:has(input)::before { display: none; }
 .zooms { display: flex; align-items: center; gap: 2px; }
 .zooms input[type="range"] { width: 96px; }
 .no-dock .zooms { display: none; }

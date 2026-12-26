@@ -1144,6 +1144,48 @@ def test_only_what_changed_is_drawn_again(desk):
         browser.close()
 
 
+def test_a_time_or_a_frame_is_typed_to_go_there(desk):
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        now = page.locator("#now")
+        field = page.get_by_label("Time or frame to go to")
+        for words, shown in [("4.5", "0:04.50"), ("0:02.2", "0:02.20"), ("90f", "0:03.00"), ("+10", "0:03.33"), ("-10f", "0:03.00"), ("+1.5", "0:04.50"), ("3:00", "0:09.97"), ("-600", "0:00.00")]:
+            now.click()
+            expect(field).to_be_focused()
+            field.fill(words)
+            field.press("Enter")
+            expect(now).to_have_text(f"{shown} / 0:10.00")
+
+        # Words that name no moment, Escape and a click elsewhere leave the playhead where it is.
+        for leave in [lambda: (field.fill("soon"), field.press("Enter")), lambda: (field.fill("5"), field.press("Escape")), lambda: (field.fill("5"), page.mouse.click(*middle(page.locator("#dock-top"))))]:
+            now.click()
+            leave()
+            expect(field).to_have_count(0)
+            expect(now).to_have_text("0:00.00 / 0:10.00")
+
+        # The time stands still while it is typed, and runs again with the film.
+        page.keyboard.press(" ")
+        page.wait_for_timeout(400)
+        now.click()
+        value = field.input_value()
+        page.wait_for_timeout(300)
+        assert value != "0:00.00" and field.input_value() == value
+        shot(page, "time-typed")
+        field.press("Escape")
+        now.focus()
+        page.keyboard.press("Enter")
+        expect(field).to_be_focused()
+        field.fill("2")
+        field.press("Enter")
+        page.keyboard.press(" ")
+        page.wait_for_timeout(500)
+        page.keyboard.press(" ")
+        assert now.inner_text() > "0:02.10"
+        browser.close()
+
+
 def test_a_marked_stretch(desk):
     settings, studio, url, narro, wait = desk
     narro("new", "clip", "--title", "Clip")

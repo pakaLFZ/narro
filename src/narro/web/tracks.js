@@ -88,7 +88,12 @@ const dockButtons = (keyable) => [
     iconButton(desk.playing ? "pause" : "play", desk.playing ? "Pause (Space)" : "Play (Space)", play),
     iconButton("loop", desk.stretch ? "Play the marked part again and again (L)" : "Play again at the end (L)", () => { desk.looping = !desk.looping; drawDockTop(); }, { "aria-pressed": desk.looping }),
     iconButton("expand", "Play full screen (F)", () => tell("cinema")),
-    el("div", { class: "time", id: "now" }),
+    el("div", { class: "time", id: "now", role: "button", tabindex: 0, "aria-label": "Go to a time or frame", "data-tip": "Go to a time (1:05.2), a frame (300f) or so many frames on (+10)", onclick: typeTime, onkeydown: (event) => {
+      if (event.key !== "Enter" || event.target !== event.currentTarget) return;
+      event.preventDefault();
+      event.stopPropagation();
+      typeTime();
+    } }),
     el("div", { class: "space" }),
     iconButton("split", "Split at the playhead (S)", split),
     iconButton("key", "Keyframe here (K)", keyHere, { disabled: !keyable }),
@@ -102,12 +107,43 @@ const dockButtons = (keyable) => [
 ];
 export const keyedOr = (layer) => (layer.keys && Object.keys(layer.keys).length ? Object.keys(layer.keys) : ["x", "y", "scale"]);
 
+/* The moment that words name: "1:05.2" and "12.5" are times, "300f" is a frame, "+10" and "-10" are frames from here. */
+function momentOf(words) {
+  const [, sign, minutes, number, unit] = words.trim().match(/^([+-])?(?:(\d+):)?(\d+\.?\d*|\.\d+)\s*([fs]?)$/i) ?? [];
+  if (!number || (minutes && unit)) return null;
+  const { fps } = desk.film;
+  const frames = unit.toLowerCase() === "f" || (sign && !minutes && !unit && !number.includes("."));
+  const long = frames ? Number(number) / fps : Number(minutes ?? 0) * 60 + Number(number);
+  return sign ? toFrame(desk.now) + (sign === "-" ? -long : long) : long;
+}
+function typeTime() {
+  if ($("now").querySelector("input")) return;
+  pause();
+  const field = el("input", { class: "num-field", value: clock(Math.round(desk.now * desk.film.fps), desk.film.fps), "aria-label": "Time or frame to go to", spellcheck: "false", onblur: () => shut(), onkeydown: (event) => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const moment = event.key === "Enter" ? momentOf(field.value) : null;
+    shut();
+    if (moment !== null) seek(moment);
+  } });
+  let open = true;
+  const shut = () => {
+    if (!open) return;
+    open = false;
+    $("now").replaceChildren();
+    drawNow();
+  };
+  $("now").replaceChildren(field);
+  field.select();
+}
+
 export function drawNow() {
   if (!desk.film || isPoster()) return;
   const { fps, duration } = desk.film;
   const time = clock(Math.round(desk.now * fps), fps);
   const whole = ` / ${clock(frameOf(duration), fps)}`;
-  if ($("now") && $("now").textContent !== time + whole) $("now").replaceChildren(el("b", {}, time), whole);
+  if ($("now") && $("now").textContent !== time + whole && !$("now").querySelector("input")) $("now").replaceChildren(el("b", {}, time), whole);
   const head = $("head");
   if (!head) return;
   head.style.transform = `translateX(${desk.now * perSecond}px)`;
