@@ -636,26 +636,34 @@ STAGE_PAGE = """<!doctype html>
 html, body { margin: 0; overflow: hidden; }
 #stage { position: relative; overflow: hidden; }
 </style></head><body><div id="stage"></div><script src="gsap.min.js"></script><script src="stage.js"></script><script>
-/* While light copies are being made, asks for them now and then and plays each in place of its clip. The clip's own picture stays up until the copy has one. */
+/* While light copies are being made, asks for them now and then and plays each in place of its clip. The clip's own picture stays up until the copy has one. A clip that is playing goes on, and is replaced once it stands still. */
 let asking = false;
 async function renew() {
   const { now, making, made } = await fetch("clips").then((answer) => answer.json());
-  if (made.length) history.replaceState(null, "", `../${now}/`);
+  let playing = false;
   for (const video of document.querySelectorAll("video")) {
     const name = `media/${video.src.split("/media/").at(-1)}`;
-    if (!made.includes(name)) continue;
-    const { currentTime, paused, videoWidth, videoHeight } = video;
+    if (!made.includes(name) || video.dataset.light) continue;
+    if (!video.paused) {
+      playing = true;
+      continue;
+    }
+    const { currentTime, videoWidth, videoHeight } = video;
     if (video.readyState >= 2) {
       const picture = Object.assign(document.createElement("canvas"), { width: videoWidth, height: videoHeight });
       picture.getContext("2d").drawImage(video, 0, 0);
       video.poster = picture.toDataURL("image/jpeg");
     }
-    video.src = name;
+    video.src = `../${now}/${name}`;
+    video.dataset.light = "";
     video.currentTime = currentTime;
-    if (!paused) video.play().catch(() => {});
   }
-  asking = making;
-  if (making) soon();
+  if (made.length && !playing) {
+    history.replaceState(null, "", `../${now}/`);
+    for (const video of document.querySelectorAll("video")) delete video.dataset.light;
+  }
+  asking = making || playing;
+  if (asking) soon();
 }
 const soon = () => setTimeout(() => renew().catch(() => { asking = false; }), 1000);
 document.addEventListener("loadstart", () => {

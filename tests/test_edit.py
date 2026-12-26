@@ -1515,7 +1515,7 @@ def test_the_picture_comes_when_the_server_was_away(desk, tmp_path):
     with sync_playwright() as driver:
         browser = open_browser(driver, settings)
         page = browser.new_page(viewport={"width": 1440, "height": 900})
-        page.route(re.compile(r"/stage/clip/($|media/)"), away)
+        page.route(re.compile(r"/stage/clip/($|\d+/media/)"), away)
         page.goto(f"{url}v/clip")
         page.wait_for_function("document.getElementById('film').contentDocument?.querySelector('video')?.readyState === 4", timeout=20000)
         assert set(refused.values()) == {2}
