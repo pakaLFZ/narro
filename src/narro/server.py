@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import film as films
-from . import library, music, render, sound, voice
+from . import library, music, render, sound, stills, voice
 from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
 
 WEB = Path(__file__).parent / "web"
@@ -310,6 +310,10 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 match = re.fullmatch(r"stage/([a-z0-9-]+)/(.*)", rest)
                 if match:
                     return self.stage(match[1], unquote(match[2]))
+                match = re.fullmatch(r"still/([a-z0-9-]+)/(media/[A-Za-z0-9][A-Za-z0-9._-]*)/(\d+\.\d{3})\.jpg", unquote(rest))
+                if match:
+                    folder = studio.folder(match[1])
+                    return self.file(stills.still(settings, folder / "script" / match[2], float(match[3]), folder / ".cache"), "no-cache")
                 match = re.fullmatch(r"media/([a-z0-9-]+)/(\d+)/(video\.mp4|strip\.jpg)", rest)
                 if match:
                     return self.file(studio.version_folder(match[1], int(match[2])) / match[3])

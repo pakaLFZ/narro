@@ -3,6 +3,7 @@ import { $, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, pos
 import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, tell, undo } from "./film.js";
 import { addScreen, boxesNow, addText, addFiles, copy, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys } from "./edit.js";
 import { drawTracks, drawDockTop, dropKeyChoice, focusOn, fitAll, keyedOr, removeKey, rename, sortable, zoomBy } from "./tracks.js";
+import { forgetSheets, sheetOf } from "./rail.js";
 import * as comments from "./comment.js";
 import { drawDesign, drawMusic, drawStrip, nameForm, newVideo, radio, showExport } from "./design.js";
 
@@ -298,28 +299,7 @@ async function loadVideos() {
 }
 
 /* ---- the rail: a numbered sheet for each scene of a video, or page of a poster, drawn small by the same code as the frame */
-const drawnSheets = [];
 const RAIL_TALL = 150;
-function sheetOf(film, moment, index, wide) {
-  const seen = film.layers.filter((layer) => layer.type !== "audio" && !layer.hidden && layer.start <= moment && layer.end > moment);
-  const small = structuredClone({ ...film, layers: seen });
-  for (const layer of small.layers) {
-    delete layer.motion;
-    if (layer.src) layer.src = api(`stage/${slug}/${layer.src}`);
-    if (layer.style?.font?.startsWith("media/")) delete layer.style.font;
-  }
-  const kept = (drawnSheets[index] ??= { node: el("i", { class: "mini" }), drawn: window.Stage.create() });
-  const mark = JSON.stringify([small, moment]);
-  if (kept.mark !== mark) {
-    kept.mark = mark;
-    kept.drawn.mount(kept.node, small);
-    kept.drawn.paint(moment);
-    kept.drawn.follow(false);
-  }
-  kept.node.style.transform = `scale(${wide / film.width})`;
-  return kept.node;
-}
-
 function scenesNow() {
   const facts = mode === "review" || !desk.film ? current : { ...desk.film, scenes: desk.film.scenes.length ? desk.film.scenes : [{ name: "Scene 1", start: 0 }] };
   if (!facts) return null;
@@ -338,7 +318,7 @@ function drawRail() {
   const film = mode === "review" ? null : desk.film;
   const cards = scenes.map((scene, index) => {
     const moment = isPoster() ? index + 0.5 : Math.min(scene.start + 1.2, scene.start + (scene.until - scene.start) * 0.6);
-    const picture = film ? sheetOf(film, moment, index, wide) : null;
+    const picture = film ? sheetOf(slug, film, moment, index, wide) : null;
     const strip = film ? "" : `;background-image:url('${api(`media/${slug}/${current.v}/strip.jpg`)}');background-size:${wide * STRIP_PICTURES}px 100%;background-position-x:${(-Math.min(STRIP_PICTURES - 1, Math.floor((moment / facts.duration) * STRIP_PICTURES)) * wide)}px`;
     return el("button", { type: "button", class: "slide", "data-start": scene.start, "aria-label": scene.name, onpointerdown: (event) => {
       if (event.button || !film) return;
@@ -1206,7 +1186,7 @@ async function enter() {
   pause();
   hush();
   enterFilm(slug);
-  drawnSheets.length = 0;
+  forgetSheets();
   if (!slug) {
     document.title = "narro";
     drawTop();

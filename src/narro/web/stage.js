@@ -482,5 +482,5 @@
   return { mount, paint, follow, open, screenOf, valueOf, stateOf, sizeOf, node: (id) => nodes.get(id)?.node ?? null };
   }
 
-  window.Stage = { ...create(), create };
+  window.Stage = { ...create(), create, moves, inFile };
 })();

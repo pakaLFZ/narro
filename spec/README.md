@@ -133,6 +133,7 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 | Home | folio's list of decks, as the list of videos and posters, with its sort menu |
 
 - The timeline has no counterpart in folio, and is drawn from the same colours, sizes and buttons; what it does is under Timeline.
+- "the editor lags badly": a scene at the left is a still picture. A clip in it is one frame, made once by the server and kept in the video's `.cache` (the newest 200), so the scenes hold no video, decoder or connection. Only a scene whose look changed is drawn again, one after another, and it keeps its old picture until the new one is there. Checked by `tests/test_stills.py` in Chrome and in WebKit.
 - Checked by `tests/test_look.py`: 18 controls, light and dark, against values read from folio running with its desktop scripts (`tests/folio_look.json`). The one value left out is the paper behind a thumbnail, which the picture covers.
 
 ## Timeline
