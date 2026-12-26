@@ -126,12 +126,48 @@ let scrub = null;
 const frameNow = () => (current ? scrub ?? Math.min(current.frames - 1, Math.floor((wanted ?? video.currentTime) * current.fps + 1e-3)) : 0);
 
 function seekFrame(frame) {
+  rewind = 0;
+  placeFrame(frame);
+}
+function placeFrame(frame) {
   if (!current) return;
   scrub = null;
   const target = Math.max(0, Math.min(current.frames - 1, frame));
   const time = (target + 0.5) / current.fps;
   if (video.readyState === 0) wanted = time;
   else video.currentTime = time;
+}
+
+/* J, K and L: back, stop and forward, twice as fast with each press. No browser plays a clip backwards, so J seeks, one seek at a time. */
+const FASTEST = 8;
+let rewind = 0;
+let turned = null;
+function shuttle(way) {
+  if (way < 0) {
+    const going = rewind > 0;
+    const frame = frameNow();
+    video.pause();
+    rewind = going ? Math.min(FASTEST, rewind * 2) : 1;
+    turned = { at: performance.now(), frame };
+    drawTransport();
+    if (!going) requestAnimationFrame(goBack);
+    return;
+  }
+  rewind = 0;
+  if (way === 0) {
+    video.pause();
+    return drawTransport();
+  }
+  video.playbackRate = video.paused ? video.defaultPlaybackRate : Math.min(FASTEST, video.playbackRate * 2);
+  video.play().catch(() => {});
+}
+function goBack() {
+  if (!rewind) return drawTransport();
+  const frame = Math.max(0, turned.frame - Math.floor(((performance.now() - turned.at) / 1000) * rewind * current.fps));
+  if (!video.seeking && frame !== frameNow()) placeFrame(frame);
+  drawTime();
+  if (frame === 0 && frameNow() === 0) rewind = 0;
+  requestAnimationFrame(goBack);
 }
 
 function step(frames) {
@@ -146,6 +182,7 @@ function showVersion(number, frame = null) {
     if (frame !== null) seekFrame(frame);
     return;
   }
+  rewind = 0;
   const seconds = frame !== null ? (frame + 0.5) / version.fps : wanted ?? video.currentTime;
   const playing = !video.paused && frame === null;
   if (beside?.v === number) showBeside(slug, current);
@@ -215,6 +252,7 @@ function drawBeside() {
 }
 
 function togglePlay() {
+  if (rewind) return shuttle(0);
   if (video.paused) video.play().catch(() => {});
   else video.pause();
 }
@@ -606,6 +644,7 @@ function setMode(next, drawn = true) {
   $("edit").hidden = mode !== "edit";
   $("watch").hidden = mode !== "review";
   if (mode === "edit") {
+    rewind = 0;
     video.pause();
     closeBeside();
     stageFor(slug);
@@ -870,13 +909,14 @@ function toggleSound() {
 }
 function drawTransport() {
   const off = { disabled: !current };
+  const still = video.paused && !rewind;
   $("transport").replaceChildren(
     iconButton("back", "Back one frame (←)", () => step(-1), off),
-    iconButton(video.paused ? "play" : "pause", video.paused ? "Play (Space)" : "Pause (Space)", togglePlay, off),
+    iconButton(still ? "play" : "pause", still ? "Play (Space)" : "Pause (Space)", togglePlay, off),
     iconButton("next", "Forward one frame (→)", () => step(1), off),
     iconButton("expand", "Play full screen (F)", () => cinema(), off),
-    iconButton("loop", "Loop the note's range (L)", () => { looping = !looping; drawTransport(); }, { "aria-pressed": looping, ...off }),
-    word(`${video.playbackRate}×`, (event) => openMenu(event.currentTarget, SPEEDS.map((speed) => ({ label: `${speed}×`, on: speed === video.playbackRate, pick: () => { video.defaultPlaybackRate = video.playbackRate = speed; drawTransport(); } }))), { kind: "quiet", disabled: !current }),
+    iconButton("loop", "Loop the note's range (Shift L)", () => { looping = !looping; drawTransport(); }, { "aria-pressed": looping, ...off }),
+    word(rewind ? `−${rewind}×` : `${video.playbackRate}×`, (event) => openMenu(event.currentTarget, SPEEDS.map((speed) => ({ label: `${speed}×`, on: speed === video.playbackRate, pick: () => { video.defaultPlaybackRate = video.playbackRate = speed; drawTransport(); } }))), { kind: "quiet", disabled: !current }),
     iconButton(silent ? "mute" : "sound", silent ? "Sound on (M)" : "Sound off (M)", toggleSound, off),
     state?.versions.length > 1 ? iconButton("beside", beside ? "One version (S)" : "Two versions side by side (S)", sideBySide, { "aria-pressed": Boolean(beside) }) : "",
     state?.versions.length > 1 ? iconButton("swap", current.v === state.versions.at(-1).v ? "See the version before (C)" : "See the newest version (C)", compare) : "",
@@ -907,11 +947,22 @@ function drawTime() {
   comments.draw();
 }
 
+const marked = () => state.notes.filter((note) => note.frame !== null && (note.v === current.v || (note.v && note.status !== "done")));
+const secondOf = (note) => note.frame / versionOf(note.v).fps;
+/* The next comment along the filmstrip, or the one before, from the open one or else from the playhead. */
+function toComment(way) {
+  const notes = marked().sort((a, b) => secondOf(a) - secondOf(b));
+  const at = notes.findIndex((note) => note.id === selected);
+  const now = frameNow() / current.fps;
+  const further = way > 0 ? notes.find((note) => secondOf(note) > now) : notes.findLast((note) => secondOf(note) < now);
+  const note = at < 0 ? further : notes[at + way];
+  if (note) open(note);
+}
+
 function drawTimeline() {
   if (!current) return;
   $("scenes").replaceChildren(...current.scenes.map((scene) => el("div", { class: "scene", style: `left:${(scene.start / current.duration) * 100}%;width:${(scene.duration / current.duration) * 100}%` }, scene.name)));
-  const marks = state.notes.filter((note) => note.frame !== null && (note.v === current.v || (note.v && note.status !== "done")));
-  $("marks").replaceChildren(...marks.map((note) => {
+  $("marks").replaceChildren(...marked().map((note) => {
     const from = versionOf(note.v);
     const left = Math.min(1, note.frame / from.fps / current.duration);
     const width = note.end ? Math.min(1 - left, (note.end - note.frame) / from.fps / current.duration) : 0;
@@ -1068,9 +1119,11 @@ video.addEventListener("seeked", () => {
 video.addEventListener("error", () => video.src && toast("The video did not load. Reload the page."));
 video.addEventListener("play", () => { drawTransport(); tick(); });
 video.addEventListener("pause", () => {
-  if (beside && !video.ended) seekFrame(frameNow());
+  if (beside && !video.ended) placeFrame(frameNow());
+  video.playbackRate = video.defaultPlaybackRate;
   drawTransport();
 });
+video.addEventListener("ratechange", drawTransport);
 video.addEventListener("ended", () => looping && video.play());
 function tick() {
   if (video.paused) return;
@@ -1113,7 +1166,15 @@ addEventListener("keydown", (event) => {
     i: () => markRange("start"),
     o: () => markRange("end"),
     c: compare,
-    l: () => { looping = !looping; drawTransport(); },
+    ArrowUp: () => toComment(-1),
+    ArrowDown: () => toComment(1),
+    j: () => shuttle(-1),
+    k: () => shuttle(0),
+    l: () => {
+      if (!event.shiftKey) return shuttle(1);
+      looping = !looping;
+      drawTransport();
+    },
     m: toggleSound,
     s: state.versions.length > 1 && sideBySide,
     Escape: beside && (() => setBeside(null)),
@@ -1235,6 +1296,7 @@ async function enter() {
   const now = location.pathname.match(/\/v\/([a-z0-9-]+)$/)?.[1];
   if (now) keep("narro.opened", { ...read("narro.opened", {}), [now]: new Date().toISOString() });
   slug = location.pathname.match(/\/v\/([a-z0-9-]+)$/)?.[1] ?? null;
+  rewind = 0;
   video.pause();
   closeBeside();
   video.removeAttribute("src");

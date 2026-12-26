@@ -145,3 +145,70 @@ def test_the_filmstrip_shows_the_picture_under_the_pointer(desk, tmp_path):
         page.mouse.move(600, 300)
         assert not peek.is_visible() and problems == []
         browser.close()
+
+
+def test_the_keys_play_both_ways_and_go_from_comment_to_comment(desk):
+    settings, studio, url, narro, wait = desk
+    studio.create("clip", "A clip")
+    add_version(settings, studio, "clip", 1, "white")
+    with sync_playwright() as driver:
+        browser, page, problems = open_review(driver, settings, url)
+        speed = page.locator("#transport .word")
+        time_now = "document.getElementById('video').currentTime"
+
+        # L plays, faster with each press; K stops and the next play has its usual speed.
+        for shown in ("1×", "2×", "4×", "8×", "8×"):
+            page.keyboard.press("l")
+            expect(speed).to_have_text(shown)
+        page.keyboard.press("k")
+        expect(speed).to_have_text("1×")
+        assert page.evaluate("document.getElementById('video').paused")
+
+        # J goes back at the speed it says, and stops at the first frame.
+        strip = box_of(page.locator("#strip-pictures"))
+        page.mouse.click(strip["x"] + strip["width"] - 3, strip["y"] + strip["height"] / 2)
+        page.wait_for_function("!document.getElementById('video').seeking")
+        start = page.evaluate(f"[{time_now}, performance.now()]")
+        page.keyboard.press("j")
+        expect(speed).to_have_text("−1×")
+        page.wait_for_timeout(1000)
+        end = page.evaluate(f"[{time_now}, performance.now()]")
+        assert start[0] - end[0] == pytest.approx((end[1] - start[1]) / 1000, abs=0.3)
+        page.keyboard.press("j")
+        expect(speed).to_have_text("−2×")
+        page.keyboard.press("k")
+        expect(speed).to_have_text("1×")
+        rest = page.evaluate(time_now)
+        page.wait_for_timeout(300)
+        assert page.evaluate(time_now) == rest > 0
+        for _ in range(4):
+            page.keyboard.press("j")
+        page.wait_for_function(f"{time_now} < 0.03")
+        expect(speed).to_have_text("1×")
+        page.keyboard.press("j")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(200)
+        expect(speed).to_have_text("1×")
+
+        # Shift L is the loop.
+        page.keyboard.press("Shift+L")
+        assert page.get_by_role("button", name="Loop the note's range (Shift L)").get_attribute("aria-pressed") == "true"
+
+        # Down and Up go along the comments, in the order of their moments.
+        for part in (0.75, 0.25, 0.5):
+            page.mouse.click(strip["x"] + part * strip["width"], strip["y"] + strip["height"] / 2)
+            page.keyboard.press("r")
+            page.mouse.move(700, 300, steps=2)
+            page.keyboard.type(f"At {part}")
+            page.keyboard.press("Enter")
+            page.wait_for_timeout(200)
+            page.keyboard.press("Escape")
+        expect(page.locator(".card")).to_have_count(3)
+        page.mouse.click(strip["x"] + 2, strip["y"] + strip["height"] / 2)
+        chosen = page.locator(".card.on .mine")
+        for key, part in [("ArrowDown", 0.25), ("ArrowDown", 0.5), ("ArrowDown", 0.75), ("ArrowDown", 0.75), ("ArrowUp", 0.5)]:
+            page.keyboard.press(key)
+            expect(chosen).to_have_text(f"At {part}")
+            page.wait_for_function(f"Math.abs({time_now} - {part * 4}) < 0.08")
+        assert problems == []
+        browser.close()
