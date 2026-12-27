@@ -9,7 +9,9 @@ const EASE_WORDS = { linear: "Even", in: "Speeds up", out: "Slows down", inout: 
 const IN_WORDS = { fade: "Fade", rise: "Rise", drop: "Drop", left: "From the left", right: "From the right", pop: "Pop", zoom: "Zoom", blur: "Blur", wipe: "Wipe", words: "Word by word", type: "Typed" };
 const LOOP_WORDS = { float: "Float", pulse: "Pulse", wiggle: "Wiggle", spin: "Spin", drift: "Slow zoom" };
 let voices = { connected: false, mine: [], eleven: [], local: [{ id: "af_heart", name: "Heart, American" }] };
-const FONTS = ["", "PingFang SC", "Songti SC", "Kaiti SC", "Georgia", "Helvetica Neue", "Avenir Next", "Futura", "Didot", "Menlo", "Marker Felt"];
+const FONTS = WINDOWS
+  ? ["", "Microsoft YaHei", "SimSun", "KaiTi", "Georgia", "Arial", "Segoe UI", "Century Gothic", "Constantia", "Consolas", "Segoe Print"]
+  : ["", "PingFang SC", "Songti SC", "Kaiti SC", "Georgia", "Helvetica Neue", "Avenir Next", "Futura", "Didot", "Menlo", "Marker Felt"];
 const WEIGHTS = { 300: "Light", 400: "Regular", 500: "Medium", 600: "Semibold", 700: "Bold", 800: "Heavy", 900: "Black" };
 const FRAMES = { none: "No frame", window: "Window", browser: "Browser", phone: "Phone" };
 const POINTERS = { arrow: "Arrow", hand: "Hand", dot: "Dot", none: "No pointer" };
