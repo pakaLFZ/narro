@@ -630,7 +630,7 @@ function commentsRow() {
   }
   const buttons = lines.flatMap((line, index) => line.map(({ note, left, long }, place) => {
     const room = Math.max(long, Math.min(WORDS, (line[place + 1]?.left ?? duration * perSecond + TAIL) - left - 2));
-    const words = note.text || note.files[0].name;
+    const words = note.text || note.files[0]?.name || "Marked";
     return el("button", { type: "button", class: `comment ${note.status}`, style: `left:${left}px;top:${index * LINE + 3}px;min-width:${long}px;max-width:${room}px;--long:${long}px`, "aria-label": `Comment: ${words}`, onclick: () => tell({ note }) }, room < FEW ? null : el("span", {}, words));
   }));
   return el("div", { class: "track comments", style: `height:${lines.length * LINE + 4}px` }, el("div", { class: "head" }, icon("message", 14), el("span", { class: "name" }, "Comments")), el("div", { class: "lane" }, ...buttons));

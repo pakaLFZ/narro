@@ -88,9 +88,14 @@ def clean_drawing(shapes) -> list:
             if not (abs(x) < 10 and abs(y) < 10):
                 raise Refused("A point is [x, y], each from 0 to 1.")
             kept.append([round(min(1, max(0, x)), 5), round(min(1, max(0, y)), 5)])
+        width = shape.get("width")
+        if width is not None and (isinstance(width, bool) or not isinstance(width, (int, float)) or not 0 < width <= 50):
+            raise Refused("A shape's width is over 0 and at most 50 thousandths of the picture's longer side.")
+        thick = {} if width is None else {"width": width}
         cleaned.append({
             "type": shape["type"],
             "color": shape["color"],
+            **thick,
             "points": kept,
         })
     return cleaned
@@ -503,6 +508,9 @@ class Studio:
         if start is None or end is None or end <= start:
             end = None
         files = self.attached(slug, op.get("files"))
+        region = clean_place(op.get("region"), 4, "region")
+        drawing = clean_drawing(op.get("drawing", [])) if start is not None else []
+        text = "" if not op.get("text") and (files or region or drawing) else clean_text(op.get("text"))
         layer = str(op["layer"])[:40] if op.get("layer") else None
         # What made the thing pointed at, as it was then: it may be drawn again before anyone reads the comment.
         try:
@@ -515,12 +523,12 @@ class Studio:
             "v": version["v"],
             "frame": start,
             "end": end,
-            "text": clean_text(op.get("text")) if op.get("text") or not files else "",
+            "text": text,
             "files": files,
-            "region": clean_place(op.get("region"), 4, "region"),
+            "region": region,
             "point": clean_place(op.get("point"), 2, "point"),
             "place": str(op.get("place") or "")[:1200],
-            "drawing": clean_drawing(op.get("drawing", [])) if start is not None else [],
+            "drawing": drawing,
             "layer": layer,
             "sources": sources,
             "status": "open",

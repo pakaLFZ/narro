@@ -474,8 +474,9 @@ def draw_marks(path: Path, drawing) -> None:
         return
     picture = Image.open(path).convert("RGB")
     pen = ImageDraw.Draw(picture)
-    width = max(3, picture.width // 320)
     for shape in drawing:
+        width = round(shape["width"] / 1000 * max(picture.size)) if "width" in shape else picture.width // 320
+        width = max(3, width)
         points = [(x * picture.width, y * picture.height) for x, y in shape["points"]]
         if shape["type"] == "box":
             (ax, ay), (bx, by) = points[0], points[-1]

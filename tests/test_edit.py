@@ -640,7 +640,7 @@ def test_comments_as_in_folio(desk, tmp_path):
         start, end = on_frame(page, 200, 1300), on_frame(page, 600, 1500)
         drag(page, start, end)
         expect(bar).to_be_visible()
-        assert box_of(bar)["x"] - end[0] == pytest.approx(6, abs=1.5)
+        assert box_of(bar)["x"] - end[0] == pytest.approx(16, abs=1.5) and box_of(bar)["y"] - end[1] == pytest.approx(14, abs=1.5)
         page.keyboard.press("v")
         assert page.locator(".sketch .area").count() == 1
         field.fill("")
@@ -665,10 +665,10 @@ def test_comments_as_in_folio(desk, tmp_path):
         page.get_by_role("button", name="Pen (P)").click()
         drag(page, on_frame(page, 200, 1000), on_frame(page, 700, 1100))
         drag(page, on_frame(page, 200, 1300), on_frame(page, 700, 1400))
-        assert page.locator(".sketch .inks polyline").count() == 2
+        assert page.locator(".sketch .colours polyline").count() == 2
         page.get_by_role("button", name=re.compile("^Eraser")).click()
         drag(page, on_frame(page, 450, 1250), on_frame(page, 450, 1450))
-        assert page.locator(".sketch .inks polyline").count() == 1
+        assert page.locator(".sketch .colours polyline").count() == 1
         field.fill("Bigger")
         page.keyboard.press("Enter")
         page.wait_for_timeout(400)

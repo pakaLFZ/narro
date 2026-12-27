@@ -199,7 +199,8 @@ def print_notes(settings: dict, studio: Studio, slug: str, everything: bool) -> 
             if note.get("place"):
                 print(f"  place: {note['place']}")
         print_sources(studio, slug, note, reasons)
-        print(f"  {note['text']}")
+        silent = "" if note["files"] else "no words: look at what they marked in the picture"
+        print(f"  {note['text'] or silent}")
         print_attached(studio, slug, note, "  ")
         for reply in note["replies"]:
             print(f"    {reply['by']}: {reply['text']}")

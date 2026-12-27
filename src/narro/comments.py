@@ -30,7 +30,7 @@ def one_line(text: str) -> str:
 def said_by(entries: list) -> str:
     lines = []
     for entry in entries:
-        lines.append(f"{entry['by']}: {one_line(entry['text']) or 'a file'}")
+        lines.append(f"{entry['by']}: {one_line(entry['text']) or ('a file' if entry.get('files') else 'a mark, without words')}")
     return "\n".join(lines)
 
 
