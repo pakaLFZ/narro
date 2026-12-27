@@ -22,7 +22,11 @@ foreach ($folder in "bin", "node\bin", "ffmpeg", "licences") { New-Item (Join-Pa
 Run uv python install --no-bin 3.12
 # Never the .venv of this folder, which runs on a Python that others use too.
 $python = Split-Path (Run uv python find --managed-python --system --no-project 3.12)
-Copy-Item (Get-Item $python).FullName "$to\python" -Recurse
+# uv's folder may be a link; what is in it goes into a new folder, so that nothing below reaches the original.
+New-Item "$to\python" -ItemType Directory | Out-Null
+Copy-Item "$python\*" "$to\python" -Recurse
+$prefix = Run "$to\python\python.exe" -I -c "import sys; print(sys.prefix)"
+if ($prefix -ne "$to\python") { throw "The copied Python belongs to $prefix, not to $to\python. Nothing was changed." }
 $unused = "include", "libs", "tcl", "Scripts", "Lib\site-packages", "Lib\idlelib", "Lib\ensurepip", "Lib\tkinter", "Lib\turtledemo", "Lib\test", "DLLs\_tkinter.pyd", "DLLs\tcl86t.dll", "DLLs\tk86t.dll"
 foreach ($name in $unused) { if (Test-Path "$to\python\$name") { Remove-Item "$to\python\$name" -Recurse -Force } }
 New-Item "$to\python\Lib\site-packages" -ItemType Directory | Out-Null
@@ -30,8 +34,6 @@ $made = Join-Path $env:TEMP "narro-$PID"
 New-Item "$made\src" -ItemType Directory | Out-Null
 Copy-Item "$root\src\narro" "$made\src\narro" -Recurse
 Copy-Item "$root\pyproject.toml" $made
-$prefix = Run "$to\python\python.exe" -I -c "import sys; print(sys.prefix)"
-if ($prefix -ne "$to\python") { throw "The copied Python belongs to $prefix, not to $to\python. Nothing was installed." }
 Run uv pip install --quiet --python "$to\python\python.exe" --break-system-packages --link-mode copy $made
 Remove-Item $made -Recurse -Force
 Remove-Item "$to\python\Scripts" -Recurse -Force
