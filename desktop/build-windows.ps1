@@ -60,6 +60,8 @@ Copy-Item "$to\python\LICENSE.txt" "$to\licences\Python.txt"
 Run "$to\node\bin\node.exe" "$here\notices.mjs" $to "$to\NOTICES.txt"
 Copy-Item "$to\NOTICES.txt" $app
 
+# Rust writes the path of every library into the program; the home folder is not to be told with it.
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=home"
 Push-Location $here
 try {
     Run bun install
@@ -69,6 +71,7 @@ try {
     Pop-Location
 }
 Copy-Item "$here\src-tauri\target\release\narro.exe" $app
+Run "$to\node\bin\node.exe" "$here\names.mjs" $app
 
 $one = Join-Path $out "narro-$version-windows-portable.exe"
 $longest = Get-ChildItem $app -Recurse | ForEach-Object { $_.FullName.Length - $out.Length } | Sort-Object -Descending | Select-Object -First 1
