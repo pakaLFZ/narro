@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .render import tool
 from .store import Refused
+from .system import GENTLY, NICE, WINDOWS
 
 COPIED = {".mp4", ".mov", ".m4v"}
 KINDS = COPIED | {".webm"}
@@ -69,7 +70,7 @@ def versions(clip: Path) -> list:
 def snapshot(clip: Path, target: Path) -> None:
     """A copy of its own, so that writing over the clip does not reach it: a clone, which macOS and Linux make at once and without room where the disk can, or else a plain copy."""
     how = "-c" if sys.platform == "darwin" else "--reflink=auto"
-    if subprocess.run(["cp", how, str(clip), str(target)], capture_output=True).returncode:
+    if WINDOWS or subprocess.run(["cp", how, str(clip), str(target)], capture_output=True).returncode:
         shutil.copyfile(clip, target)
 
 
@@ -92,9 +93,9 @@ def make_copy(settings: dict, clip: Path, made: Path) -> None:
         return
     part = made.with_suffix(f".{os.getpid()}.part")
     for encoder in (HARDWARE, SOFTWARE):
-        command = ["nice", tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(clip), "-map", "0:v:0", "-map", "0:a:0?", "-c:a", "aac", "-vf", FIT, *encoder]
+        command = [*NICE, tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(clip), "-map", "0:v:0", "-map", "0:a:0?", "-c:a", "aac", "-vf", FIT, *encoder]
         command += ["-g", str(KEY_FRAME_EVERY), "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4", str(part)]
-        if subprocess.run(command, stdin=subprocess.DEVNULL).returncode == 0:
+        if subprocess.run(command, stdin=subprocess.DEVNULL, **GENTLY).returncode == 0:
             os.utime(part)
             part.replace(made)
             return

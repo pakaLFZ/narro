@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from . import music
+from .render import tool
 from .store import Refused
 from .synth import RATE, perform
 
@@ -30,7 +31,7 @@ def db(value: float) -> float:
 def decode(settings: dict, path: Path, start: float, length: float, speed: float = 1) -> np.ndarray:
     """A part of any audio or video file as stereo samples, played faster or slower at the same pitch; a file without sound gives silence."""
     count = round(length * RATE)
-    command = [str(Path(settings["ffmpeg_bin"]) / "ffmpeg"), "-v", "error", "-ss", f"{start:.4f}", "-t", f"{length * speed:.4f}", "-i", str(path), "-map", "0:a:0?", *([] if speed == 1 else ["-af", f"atempo={speed}"]), "-f", "f32le", "-ac", "2", "-ar", str(RATE), "-"]
+    command = [tool(settings, "ffmpeg"), "-v", "error", "-ss", f"{start:.4f}", "-t", f"{length * speed:.4f}", "-i", str(path), "-map", "0:a:0?", *([] if speed == 1 else ["-af", f"atempo={speed}"]), "-f", "f32le", "-ac", "2", "-ar", str(RATE), "-"]
     result = subprocess.run(command, capture_output=True)
     sound = np.zeros((2, count), np.float32)
     samples = np.frombuffer(result.stdout[: len(result.stdout) // 8 * 8], np.float32).reshape(-1, 2).T[:, :count]

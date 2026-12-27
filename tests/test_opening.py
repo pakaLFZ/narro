@@ -43,7 +43,7 @@ def enter(page, title):
 
 def stop_server(studio):
     pid = json.loads((studio.root / ".server.json").read_text())["pid"]
-    os.kill(pid, signal.SIGKILL)
+    os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
 
 
 def start_server(tmp_path):

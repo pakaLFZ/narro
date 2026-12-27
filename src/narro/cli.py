@@ -4,7 +4,6 @@ import json
 import os
 import re
 import shlex
-import signal
 import subprocess
 import sys
 import tempfile
@@ -17,6 +16,7 @@ from . import bank
 from .config import ConfigError, load
 from .film import RATES
 from .store import SLUG, Refused, Studio, new_id, now
+from .system import APART, PROGRAM, WINDOWS, in_utf8, put_link, stop as stop_process
 
 START_SECONDS = 10
 BEATS_A_LINE = 12
@@ -76,14 +76,14 @@ def start(settings: dict) -> str:
         if kept.get("build") == build_mark():
             return url
         # The server that answered to its own secret is from before an update; the page reconnects to the new one by itself.
-        os.kill(kept["pid"], signal.SIGTERM)
+        stop_process(kept["pid"])
         deadline = time.monotonic() + START_SECONDS
         while running(settings):
             if time.monotonic() > deadline:
                 raise Refused(f"The old server, process {kept['pid']}, did not stop.")
             time.sleep(0.05)
     log = open(Path(settings["studio"]) / ".server.log", "a")
-    process = subprocess.Popen([sys.executable, "-m", "narro.cli", "serve"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    process = subprocess.Popen([sys.executable, "-m", "narro.cli", "serve"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, **APART)
     deadline = time.monotonic() + START_SECONDS
     while time.monotonic() < deadline and process.poll() is None:
         url = running(settings)
@@ -168,22 +168,24 @@ def wait(settings: dict, studio: Studio, slug) -> None:
 
 
 def set_up(settings: dict) -> None:
-    """Gets the browser that draws the frames, for the app that holds everything else. What stands at "chrome" is a line that starts it, so its place stays the same when the browser is a newer one."""
+    """Gets the browser that draws the frames, for the app that holds everything else. What stands at "chrome" is a line that starts it, on Windows a link to its folder, so its place stays the same when the browser is a newer one."""
     from . import render as engine
     place = Path(settings["chrome"])
     if place.is_file():
         return
     environ = os.environ | {
-        "PATH": f"{settings['node_bin']}:{os.environ['PATH']}",
+        "PATH": os.pathsep.join([settings["node_bin"], os.environ["PATH"]]),
         "HYPERFRAMES_NO_TELEMETRY": "1",
         "DO_NOT_TRACK": "1",
     }
-    command = [engine.engine_command(settings), "browser"]
+    command = [*engine.engine_command(settings), "browser"]
     got = subprocess.run([*command, "ensure"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     told = subprocess.run([*command, "path"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     browser = Path(told.stdout.strip().split("\n")[-1])
     if told.returncode or not browser.is_file():
         raise Refused(f"The browser that draws the frames did not come:\n{(got.stdout + got.stderr)[-800:]}")
+    if WINDOWS:
+        return put_link(place.parent, browser.parent)
     part = place.with_suffix(".part")
     part.write_text(f"#!/bin/sh\nexec {shlex.quote(str(browser))} \"$@\"\n")
     part.chmod(0o755)
@@ -192,16 +194,16 @@ def set_up(settings: dict) -> None:
 
 def stop(settings: dict) -> None:
     if running(settings):
-        os.kill(kept_server(settings)["pid"], signal.SIGTERM)
+        stop_process(kept_server(settings)["pid"])
 
 
 def doctor(settings: dict) -> None:
     from . import render as engine
     checks = {
-        "engine": Path(engine.engine_command(settings)),
-        "node": Path(settings["node_bin"]) / "node",
-        "ffmpeg": Path(settings["ffmpeg_bin"]) / "ffmpeg",
-        "ffprobe": Path(settings["ffmpeg_bin"]) / "ffprobe",
+        "engine": Path(engine.engine_command(settings)[-1]),
+        "node": Path(settings["node_bin"]) / f"node{PROGRAM}",
+        "ffmpeg": Path(engine.tool(settings, "ffmpeg")),
+        "ffprobe": Path(engine.tool(settings, "ffprobe")),
         "chrome": Path(settings["chrome"]),
         "studio": Path(settings["studio"]),
     }
@@ -914,6 +916,7 @@ def run(args, settings: dict) -> None:
 
 
 def main() -> None:
+    in_utf8()
     args = parser().parse_args()
     try:
         run(args, load())

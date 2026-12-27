@@ -9,6 +9,10 @@ import pytest
 
 from narro.config import load
 from narro.store import Studio
+from narro.system import WINDOWS
+
+if WINDOWS and not sys.flags.utf8_mode:
+    pytest.exit("Set PYTHONUTF8=1 before the tests, as narro does for itself.", 2)
 
 
 @pytest.fixture
@@ -17,11 +21,13 @@ def desk(tmp_path):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
+    tell = "import sys; open(sys.argv[1], 'a').write(f'{sys.argv[2]} {sys.argv[3]}\\n')"
+    told = str(tmp_path / "finder.txt")
     settings |= {
         "studio": str(tmp_path / "studio"),
         "port": port,
-        "reveal_command": ["/bin/sh", "-c", f'echo "shown $0" >> "{tmp_path}/finder.txt"'],
-        "open_command": ["/bin/sh", "-c", f'echo "opened $0" >> "{tmp_path}/finder.txt"'],
+        "reveal_command": [sys.executable, "-c", tell, told, "shown"],
+        "open_command": [sys.executable, "-c", tell, told, "opened"],
     }
     config = tmp_path / "config.json"
     config.write_text(json.dumps(settings))

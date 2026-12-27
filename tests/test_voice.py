@@ -100,7 +100,7 @@ def test_a_wrong_key_is_refused_in_words(eleven, monkeypatch):
     assert "the key is wrong" in voice.offered(eleven)["trouble"]
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="the keychain is a Mac's")
+@pytest.mark.skipif(sys.platform not in {"darwin", "win32"}, reason="needs a keychain or the Credential Manager")
 def test_the_key_stays_in_the_keychain(eleven, monkeypatch):
     monkeypatch.delenv("ELEVENLABS_API_KEY")
     monkeypatch.setattr(voice, "SERVICE", "narro-elevenlabs-test")

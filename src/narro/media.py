@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .store import SLUG, Refused, Studio
+from .system import NOT_IN_NAMES, allowed_name
 
 SHELF = "media"
 KINDS = {
@@ -61,8 +62,8 @@ def shelf(studio: Studio) -> Path:
 def clean_name(name: str) -> str:
     """A name as a person would type it, without what a file's name cannot hold."""
     name = unicodedata.normalize("NFC", str(name))
-    name = re.sub(r"[/:\x00-\x1f]+", " ", name)
-    name = " ".join(name.split()).lstrip(".").strip()
+    name = re.sub(NOT_IN_NAMES, " ", name)
+    name = allowed_name(" ".join(name.split()).lstrip(".").strip())
     if not name:
         raise Refused("Give it a name.")
     return name[:120]

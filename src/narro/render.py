@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw
 
 from . import film as films
 from .store import Refused, Studio, now, write_json
+from .system import GENTLY, NICE, PROGRAM, WINDOWS, alive, stop
 
 STRIP_PICTURES = 24
 PROGRESS = "@hf-progress "
@@ -30,7 +31,7 @@ def browser(settings: dict) -> str:
 
 def environment(settings: dict) -> dict:
     return os.environ | {
-        "PATH": f"{settings['node_bin']}:{settings['ffmpeg_bin']}:{os.environ['PATH']}",
+        "PATH": os.pathsep.join([settings["node_bin"], settings["ffmpeg_bin"], os.environ["PATH"]]),
         "HYPERFRAMES_FFMPEG_PATH": tool(settings, "ffmpeg"),
         "HYPERFRAMES_FFPROBE_PATH": tool(settings, "ffprobe"),
         "HYPERFRAMES_BROWSER_PATH": browser(settings),
@@ -42,12 +43,15 @@ def environment(settings: dict) -> dict:
     }
 
 
-def engine_command(settings: dict) -> str:
-    return str(Path(settings["engine"]) / "node_modules" / ".bin" / "hyperframes")
+def engine_command(settings: dict) -> list:
+    modules = Path(settings["engine"]) / "node_modules"
+    if WINDOWS:
+        return [str(Path(settings["node_bin"]) / "node.exe"), str(modules / "hyperframes" / "bin" / "hyperframes.mjs")]
+    return [str(modules / ".bin" / "hyperframes")]
 
 
 def tool(settings: dict, name: str) -> str:
-    return str(Path(settings["ffmpeg_bin"]) / name)
+    return str(Path(settings["ffmpeg_bin"]) / f"{name}{PROGRAM}")
 
 
 class SceneReader(HTMLParser):
@@ -156,8 +160,8 @@ def engine_options(draft: bool, capped: bool) -> list:
 
 
 def run_engine(settings: dict, script: Path, target: Path, draft: bool, progress, capped: bool = False) -> None:
-    command = ["nice", "-n", "5", engine_command(settings), "render", str(script), "-o", str(target), "--workers", str(settings["workers"]), *engine_options(draft, capped)]
-    process = subprocess.Popen(command, env=environment(settings), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    command = [*NICE, *engine_command(settings), "render", str(script), "-o", str(target), "--workers", str(settings["workers"]), *engine_options(draft, capped)]
+    process = subprocess.Popen(command, env=environment(settings), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **GENTLY)
     log = []
     shown = -1
     try:
@@ -169,7 +173,7 @@ def run_engine(settings: dict, script: Path, target: Path, draft: bool, progress
                     shown = percent
                     progress(percent)
     except BaseException:
-        process.terminate()
+        stop(process.pid)
         process.wait()
         raise
     if process.wait() or not target.exists():
@@ -219,12 +223,9 @@ def clear_abandoned(target: Path) -> None:
     mark = target / "render.pid"
     if not mark.exists():
         return
-    try:
-        os.kill(int(mark.read_text()), 0)
-    except (ProcessLookupError, ValueError):
+    maker = mark.read_text()
+    if not maker.isdigit() or not alive(int(maker)):
         shutil.rmtree(target)
-    except PermissionError:
-        pass
 
 
 def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool = False, progress=lambda percent: None, whole: bool = False) -> dict:
@@ -239,7 +240,7 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
     if not film:
         if not (script / "index.html").exists():
             raise Refused(f"{script} has neither film.json nor index.html.")
-        lint = subprocess.run([engine_command(settings), "lint", str(script)], env=environment(settings), capture_output=True, text=True)
+        lint = subprocess.run([*engine_command(settings), "lint", str(script)], env=environment(settings), capture_output=True, text=True)
         if lint.returncode:
             raise Refused(f"The script has errors:\n{lint.stdout}{lint.stderr}")
     versions = studio.versions(slug)
@@ -344,7 +345,7 @@ def glimpse(settings: dict, studio: Studio, slug: str, moments: list, target: Pa
     else:
         shutil.copytree(folder / "script", room)
     asked = ",".join(f"{moment:g}" for moment in moments)
-    command = [engine_command(settings), "snapshot", str(room), "--at", asked, "--no-end", "--keep", "-o", str(target / "stills")]
+    command = [*engine_command(settings), "snapshot", str(room), "--at", asked, "--no-end", "--keep", "-o", str(target / "stills")]
     result = subprocess.run(command, env=environment(settings), stdin=subprocess.DEVNULL, capture_output=True, text=True)
     pictures = []
     for moment in moments:

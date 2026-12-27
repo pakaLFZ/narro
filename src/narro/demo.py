@@ -19,7 +19,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .record import HOLD_SECONDS, JOIN_SECONDS, LARGEST_ZOOM, LEAD_SECONDS, ROOM, SMALLEST_ZOOM
-from .render import BT709
+from .render import BT709, tool
 from .store import SLUG, Refused
 
 RATE = 60
@@ -692,7 +692,7 @@ def rounded(values: dict) -> dict:
 
 def write_video(settings: dict, frames: list, times: list, moments: list, size: tuple, target: Path) -> None:
     """Each video frame is the last picture the page had drawn by then."""
-    command = [str(Path(settings["ffmpeg_bin"]) / "ffmpeg"), "-v", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(RATE), "-i", "-"]
+    command = [tool(settings, "ffmpeg"), "-v", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(RATE), "-i", "-"]
     command += ["-vf", f"scale={size[0]}:{size[1]}:in_range=pc:in_color_matrix=bt601:{BT709}"]
     command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-movflags", "+faststart", str(target)]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE) as maker:

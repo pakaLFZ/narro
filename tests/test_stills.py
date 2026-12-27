@@ -12,6 +12,7 @@ from playwright.sync_api import sync_playwright
 
 from narro import stills
 from narro.config import load
+from narro.render import tool
 from narro.store import Refused
 
 COLOURS = {
@@ -24,7 +25,7 @@ COLOURS = {
 
 def make_clip(settings, path):
     """A second of each colour, tagged as a recording of the screen is."""
-    command = [str(Path(settings["ffmpeg_bin"]) / "ffmpeg"), "-v", "error"]
+    command = [tool(settings, "ffmpeg"), "-v", "error"]
     for colour in COLOURS:
         command += ["-f", "lavfi", "-i", f"color={colour}:s=1600x1000:r=30:d=1"]
     command += ["-filter_complex", f"concat=n={len(COLOURS)},scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int,format=yuv420p", "-colorspace", "bt709", "-color_range", "tv", "-c:v", "libx264", str(path)]

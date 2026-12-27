@@ -1,6 +1,7 @@
 """The pointer's log becomes a calm path that is exact where it matters, and the recorder is asked for in plain words when it is missing."""
 import os
 import subprocess
+import sys
 import time
 
 import numpy as np
@@ -9,6 +10,7 @@ import pytest
 from narro import record
 from narro.render import probe
 from narro.store import Refused
+from narro.system import WINDOWS
 
 
 def log(places, clicks=(), jitter=0.0, seconds=10):
@@ -125,6 +127,13 @@ def test_ten_minutes_are_tidied_fast():
     assert len(tidied["path"]) / 600 < 6
 
 
+@pytest.mark.skipif(not WINDOWS, reason="a Mac records")
+def test_windows_says_that_it_does_not_record(tmp_path):
+    with pytest.raises(Refused, match="does not record the screen on Windows yet"):
+        record.choices({})
+
+
+@pytest.mark.skipif(WINDOWS, reason="Windows does not record yet")
 def test_no_recorder_is_refused_in_plain_words(tmp_path):
     settings = {
         "recorder": str(tmp_path / "narro recorder.app"),
@@ -140,6 +149,7 @@ def test_no_recorder_is_refused_in_plain_words(tmp_path):
     assert record.state(tmp_path / "take") == {"state": "none"}
 
 
+@pytest.mark.skipif(WINDOWS, reason="Windows does not record yet")
 def test_a_missing_permission_and_a_dead_recorder_are_told(tmp_path):
     fake = tmp_path / "recorder"
     fake.write_text("#!/bin/sh\necho '{\"allowed\": false}' > \"$3.part\" && mv \"$3.part\" \"$3\"\n")
@@ -149,7 +159,7 @@ def test_a_missing_permission_and_a_dead_recorder_are_told(tmp_path):
     }
     with pytest.raises(Refused, match="turn on \"narro recorder\""):
         record.choices(settings)
-    gone = subprocess.Popen(["true"])
+    gone = subprocess.Popen([sys.executable, "-c", ""])
     gone.wait()
     (tmp_path / "state.json").write_text(f'{{"state": "recording", "pid": {gone.pid}}}')
     assert record.state(tmp_path)["state"] == "failed"

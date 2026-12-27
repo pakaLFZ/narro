@@ -18,6 +18,7 @@ from . import film as films
 from . import comments, library, media, music, render, sound, stills, styles, voice
 from .clips import KINDS, Clips, clips_in, mark_of
 from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
+from .system import WINDOWS, open_to_send
 
 WEB = Path(__file__).parent / "web"
 MAX_BODY = 4_000_000
@@ -27,6 +28,10 @@ SEE_THROUGH = {".svg", ".png", ".gif", ".webp"}
 SMALL_ENOUGH = 400_000
 MAX_MEDIA = 8_000_000_000
 WATCH_SECONDS = 0.4
+# Windows takes these from its registry, where another program may have written something else.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/svg+xml", ".svg")
 
 
 def build_mark() -> str:
@@ -662,7 +667,7 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
             if self.command == "HEAD":
                 return
             try:
-                with open(path, "rb") as file:
+                with open_to_send(path) as file:
                     file.seek(start)
                     left = end - start + 1
                     while left:
@@ -786,6 +791,7 @@ document.addEventListener("loadstart", lookAgain, true);
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    allow_reuse_address = not WINDOWS
 
 
 def serve(settings: dict) -> None:

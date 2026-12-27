@@ -7,7 +7,9 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from narro import media, sound
+from narro.render import tool
 from narro.store import Refused, Studio
+from narro.system import WINDOWS
 from test_edit import make, open_browser, shot
 
 
@@ -68,7 +70,8 @@ def test_nothing_outside_the_media_is_given(studio, tmp_path, name):
     studio.start("clip", "Clip", "vertical")
     for path in ["secret.txt", "studio/clip/talk.txt", "studio/clip/script/film.txt", "studio/.library/taste.txt"]:
         written(tmp_path / path)
-    media.shelf(studio).joinpath("link.txt").symlink_to(tmp_path / "secret.txt")
+    if not WINDOWS:
+        media.shelf(studio).joinpath("link.txt").symlink_to(tmp_path / "secret.txt")
     with pytest.raises(Refused, match="among the media"):
         media.find(studio, name)
 
@@ -156,7 +159,7 @@ def test_the_library_is_worked_by_hand(desk, tmp_path):
     settings, studio, url, narro, wait = desk
     narro("new", "clip", "--title", "Clip")
     picture = tmp_path / "blue sky.png"
-    subprocess.run([str(Path(settings["ffmpeg_bin"]) / "ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "color=blue:s=320x200", "-frames:v", "1", str(picture)], check=True)
+    subprocess.run([tool(settings, "ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "color=blue:s=320x200", "-frames:v", "1", str(picture)], check=True)
     with sync_playwright() as driver:
         browser = open_browser(driver, settings)
         page = browser.new_page(viewport={"width": 1200, "height": 800})

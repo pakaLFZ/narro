@@ -5,7 +5,6 @@ studio/<slug>/script/           the script being worked on: film.json, music.jso
 studio/<slug>/versions/v001/    video.mp4, strip.jpg, version.json and a copy of the script that made it
 studio/<slug>/talk.json         notes, replies, approval; written by the server and the CLI under one lock
 """
-import fcntl
 import hashlib
 import json
 import os
@@ -15,6 +14,8 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .system import locked, replace
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 ID = re.compile(r"^[A-Za-z0-9-]{6,64}$")
@@ -43,7 +44,7 @@ def new_id() -> str:
 def write_json(path: Path, value) -> None:
     part = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.part")
     part.write_text(json.dumps(value, indent=1, ensure_ascii=False))
-    part.replace(path)
+    replace(part, path)
 
 
 def clean_text(value) -> str:
@@ -155,8 +156,7 @@ class Studio:
 
     @contextmanager
     def film_lock(self, slug: str):
-        with open(self.folder(slug) / ".film.lock", "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with locked(self.folder(slug) / ".film.lock"):
             yield
 
     def edit(self, slug: str, edits: list) -> None:
@@ -348,8 +348,7 @@ class Studio:
     @contextmanager
     def talk(self, slug: str):
         folder = self.folder(slug)
-        with open(folder / ".lock", "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with locked(folder / ".lock"):
             talk = self.read_talk(slug)
             yield talk
             write_json(folder / "talk.json", talk)

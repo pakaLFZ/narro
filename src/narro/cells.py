@@ -206,7 +206,7 @@ def join_cells(settings: dict, cells: list, fps: int, target: Path) -> None:
         path = str(piece["video"].resolve()).replace("'", "'\\''")
         lines += [f"file '{path}'", f"inpoint {(piece['begin'] + 0.5) / fps:.6f}", f"outpoint {(piece['until'] - 0.5) / fps:.6f}"]
     listing = target.with_suffix(".txt")
-    listing.write_text("\n".join(lines))
+    listing.write_text("\n".join(lines), newline="\n")
     command = [engine.tool(settings, "ffmpeg"), "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-map", "0:v:0", "-c", "copy"]
     command += ["-bsf:v", f"filter_units=remove_types=7-8,setts=ts=N/({fps}*TB):duration=1/({fps}*TB)", str(target)]
     subprocess.run(command, check=True)
