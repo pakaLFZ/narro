@@ -2,10 +2,12 @@
 import shutil
 
 import pytest
+from playwright.sync_api import expect, sync_playwright
 
 from narro import cli
 from narro import render as engine
-from narro.store import Studio, now, write_json
+from narro.store import Refused, Studio, now, write_json
+from test_edit import drag, on_frame, open_film
 
 FIRST, SECOND, THIRD = "a" * 32, "b" * 32, "c" * 32
 
@@ -96,3 +98,42 @@ def test_a_list_that_was_cut_off_is_asked_for_again(studio, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         cli.print_notes({}, studio, "clip", False)
     assert studio.unread("clip")
+
+
+def test_a_comment_made_on_the_page_while_the_film_is_broken_reaches_the_agent(desk):
+    settings, studio, url, narro, _ = desk
+    narro("new", "clip", "--title", "Clip")
+    path = studio.folder("clip") / "script" / "film.json"
+    whole = path.read_text()
+    with sync_playwright() as driver:
+        browser, page = open_film(driver, settings, url, "clip")
+        path.write_text(whole[:200])
+        page.wait_for_timeout(900)
+        page.keyboard.press("b")
+        drag(page, on_frame(page, 200, 500), on_frame(page, 800, 900))
+        page.keyboard.type("Make this bigger")
+        page.keyboard.press("Enter")
+        page.wait_for_function("!Object.keys(localStorage).some((key) => key.startsWith('narro.outbox.') && JSON.parse(localStorage[key]).length)")
+        expect(page.get_by_text("Make this bigger").first).to_be_visible()
+        browser.close()
+    [note] = studio.read_talk("clip")["notes"]
+    assert (note["v"], note["frame"], note["sent"], note["sources"]) == (0, 0, True, [])
+    assert note["drawing"][0]["type"] == "box" and note["place"]
+    assert studio.unread("clip")
+    said = narro("notes", "clip")
+    assert "Make this bigger" in said and "at frame 0" in said and "no picture of it: film.json is not JSON" in said
+    path.write_text(whole)
+    assert "frame with their drawing: " in narro("notes", "clip")
+
+
+def test_only_a_broken_film_is_passed_over(studio):
+    path = studio.folder("clip") / "script" / "film.json"
+    path.write_bytes(b"\xff\xfe")
+    write(studio, FIRST, "Slower here", layer="hook", frame=90, end=120)
+    [note] = studio.read_talk("clip")["notes"]
+    assert (note["frame"], note["end"], note["layer"], note["sources"]) == (90, 120, "hook", [])
+    with pytest.raises(Refused, match="no version"):
+        write(studio, SECOND, "Louder", v=3)
+    path.unlink()
+    with pytest.raises(Refused, match="no version"):
+        write(studio, THIRD, "Calmer")
