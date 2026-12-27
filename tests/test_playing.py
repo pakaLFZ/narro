@@ -135,6 +135,15 @@ def test_the_soonest_needed_clips_are_loaded_first_and_none_when_the_film_is_lef
     assert kept == SCENES
 
 
+def test_clips_that_cannot_be_loaded_keep_no_other_waiting(desk, page):
+    settings, studio, url, *_ = desk
+    film_of_new_clips(settings, studio, "fresh")
+    for index in range(5):
+        page.route(f"**/media/take-{index}.mp4", lambda route: route.abort())
+    page.goto(f"{url}v/fresh")
+    page.wait_for_function(f"{STAGE}?.querySelector('[data-layer=\"take-8\"] video')?.readyState === 4", timeout=20000)
+
+
 def test_playing_never_makes_the_page_lay_itself_out(desk, page):
     settings, studio, url, *_ = desk
     film_of_new_clips(settings, studio, "fresh")
@@ -156,6 +165,22 @@ def test_playing_never_makes_the_page_lay_itself_out(desk, page):
       requestAnimationFrame(look);
     })""")
     assert sum(asked.values()) < 10, asked
+
+
+def test_no_clip_is_told_to_play_once_the_film_moves(desk, page):
+    """WebKit stops the page at each such call until the Mac's sound answers, which takes seconds on a busy Mac."""
+    settings, studio, url, *_ = desk
+    film_of_new_clips(settings, studio, "fresh")
+    page.goto(f"{url}v/fresh")
+    page.wait_for_function(f"[...({STAGE}?.querySelectorAll('video') ?? [])].filter((clip) => clip.videoWidth === {clips.LONGEST_SIDE} && clip.readyState === 4).length === {SCENES}", timeout=60000)
+    page.keyboard.press("Space")
+    page.wait_for_function("Number(document.querySelector('#now b').textContent.split(':')[1]) > 0", polling=20)
+    page.evaluate("() => { const { prototype } = document.getElementById('film').contentWindow.HTMLMediaElement; const { play } = prototype; window.told = 0; prototype.play = function () { told += 1; return play.call(this); }; }")
+    page.wait_for_function("Number(document.querySelector('#now b').textContent.split(':')[1]) > 5", timeout=20000)
+    into = page.evaluate(f"{STAGE}.querySelector('[data-layer=\"take-3\"] video').currentTime")
+    assert page.evaluate("told") == 0 and 0.2 < into < 1.2
+    page.keyboard.press("Space")
+    page.wait_for_function(f"[...{STAGE}.querySelectorAll('video')].every((clip) => clip.paused)")
 
 
 def test_a_film_is_made_ready_before_anyone_opens_it(desk):

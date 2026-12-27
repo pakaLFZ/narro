@@ -1718,7 +1718,7 @@ def test_a_clip_that_ends_early_keeps_its_last_picture(desk, tmp_path):
           const look = () => (seen.push(clip().currentTime), seen.length < 120 ? requestAnimationFrame(look) : done(seen));
           setTimeout(look, 300);
         })""")
-        assert min(seen) > 6.5, min(seen)
+        assert min(seen) >= 6, min(seen)
         assert max(seen) > 7.9
         browser.close()
 

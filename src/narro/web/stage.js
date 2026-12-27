@@ -37,6 +37,8 @@
   const MOST_LOADED = 24;
   const LOOK_EVERY = 200;
   const SOON = 5;
+  const REST_AFTER = 1000;
+  const REST_FOR = 100;
   const glide = (p) => p * p * p * (10 + p * (6 * p - 15));
 
   /* Where the pointer is, m seconds into the picture. A point marked as a glide is reached from the last one as a hand reaches it, on a slight arc. */
@@ -497,6 +499,7 @@
   }
   function drop(kept) {
     stopRenewal(kept);
+    clearTimeout(kept.resting);
     if (kept.media && !kept.written && moves(kept.layer)) letGo(kept.media);
     kept.node.remove();
   }
@@ -527,9 +530,11 @@
         letGo(media);
         continue;
       }
+      // One that cannot be loaded is tried again by itself, and keeps no other waiting.
+      if (media.error) continue;
       loaded += 1;
       if (!isWhole(kept)) unfinished += 1;
-      if (media.readyState < 4 && !media.error) coming += 1;
+      if (media.readyState < 4) coming += 1;
     }
   }
 
@@ -565,6 +570,7 @@
         follow(playing);
       };
       media.addEventListener("loadedmetadata", () => (media.currentTime = moment()));
+      media.addEventListener("error", () => kept.renewal === media && stopRenewal(kept));
       // WebKit may draw the first picture of a file just loaded, and stay on it, though it says it is at another moment. A jump by a hair makes it draw again.
       kept.nudging = setInterval(() => {
         tries += 1;
@@ -581,27 +587,37 @@
     return done;
   }
   function stopRenewal(kept) {
-    if (!kept.renewal) return;
-    clearInterval(kept.nudging);
-    letGo(kept.renewal);
-    kept.renewal.remove();
+    const media = kept.renewal;
+    if (!media) return;
     kept.renewal = null;
+    clearInterval(kept.nudging);
+    letGo(media);
+    media.remove();
   }
 
-  /* A layer that is not seen keeps its picture in the browser's memory, at twice the film's size on such a screen: some fifty megabytes for a large one. So one that is not needed for a while is not laid out at all, and is back some seconds before its turn. An html layer may measure itself, so it stays. */
-  function rest() {
-    for (const kept of nodes.values()) {
-      const { layer, node } = kept;
-      const away = layer.type !== "html" && (layer.hidden || now < layer.start - SOON || now >= layer.end + 1);
-      if (away !== Boolean(kept.away)) node.style.display = away ? "none" : "";
-      kept.away = away;
-    }
+  /* A layer that has been seen keeps its picture in the browser's memory, at twice the film's size on such a screen: some fifty megabytes for a large one. Taken out of the layout for a moment, it gives that back, and then stands ready again as if never seen. An html layer may measure itself, so it stays. */
+  function rest(kept) {
+    clearTimeout(kept.resting);
+    const { node, layer } = kept;
+    if (layer.type === "html") return;
+    kept.resting = setTimeout(() => {
+      node.style.display = "none";
+      kept.resting = setTimeout(() => (node.style.display = ""), REST_FOR);
+    }, REST_AFTER);
+  }
+  function awake(kept) {
+    clearTimeout(kept.resting);
+    kept.node.style.display = "";
   }
 
   function follow(plays) {
     const other = plays !== playing;
     playing = plays;
-    rest();
+    for (const kept of nodes.values()) {
+      const seen = kept.node.style.visibility !== "hidden";
+      if (seen !== Boolean(kept.seen)) (seen ? awake : rest)(kept);
+      kept.seen = seen;
+    }
     const live = clips();
     if (other || !playing || performance.now() - looked > LOOK_EVERY) feedClips();
     for (const kept of live) {
@@ -611,20 +627,19 @@
       // The next clip stands ready at its first picture before its turn comes.
       if (!shown && playing && now < layer.start && layer.start - now < READY_BEFORE && Math.abs(media.currentTime - inFile(layer, 0)) > 0.01 && !media.seeking && media.readyState) media.currentTime = inFile(layer, 0);
       if (shown) place(kept);
-      const speed = layer.speed ?? 1;
+      const speed = shown || !playing ? layer.speed ?? 1 : 0;
       if (media.playbackRate !== speed) media.playbackRate = speed;
       if (shown && playing && media.paused && !over(kept)) media.play().catch(() => {});
-      if (!(shown && playing) && !media.paused) media.pause();
+      if (!playing && !media.paused) media.pause();
     }
   }
-  /* One that rests is laid out again to be measured, until the next frame. */
-  function awake(id) {
-    const kept = nodes.get(id);
-    if (kept?.away) {
-      kept.node.style.display = "";
-      kept.away = false;
+  /* Sets every clip going at no speed, before the film and its sound begin; its turn then only gives it its speed. WebKit asks the Mac's sound for leave each time a clip is told to play while there is sound, also a muted one, and stops the whole page until the answer comes: some milliseconds, or seconds on a busy Mac. */
+  function ready() {
+    for (const { media } of clips()) {
+      if (!media.hasAttribute("src") || !media.paused || media.ended) continue;
+      media.playbackRate = 0;
+      media.play().catch(() => {});
     }
-    return kept;
   }
   /* Everything drawn is taken away, and every clip let go of. */
   function clear() {
@@ -634,7 +649,8 @@
 
   /* Where a screen's picture and pointer are inside the layer now, for the editor to put its handles on. */
   function screenOf(layer, moment) {
-    const kept = awake(layer.id);
+    const kept = nodes.get(layer.id);
+    if (kept) awake(kept);
     if (!kept?.whole) return null;
     const m = inFile(layer, moment - layer.start);
     const view = viewAt(layer.zooms ?? [], m);
@@ -645,17 +661,20 @@
 
   /* A text layer's own node, whole and still, to be typed in; the next mount builds it again. */
   function open(id) {
-    const kept = awake(id);
+    const kept = nodes.get(id);
     Object.assign(kept, { look: "", pieces: [] });
     kept.node.textContent = kept.layer.text;
     return kept.node;
   }
 
   const sizeOf = (id) => {
-    const node = awake(id)?.node;
-    return node ? { width: node.offsetWidth, height: node.offsetHeight } : null;
+    const kept = nodes.get(id);
+    if (!kept) return null;
+    awake(kept);
+    const { node } = kept;
+    return { width: node.offsetWidth, height: node.offsetHeight };
   };
-  return { mount, paint, follow, clear, renew, feedBy: (address) => (feed = address), playing: () => clips().filter(isFed).map(({ media, layer }) => ({ src: layer.src, from: media.src })), open, screenOf, valueOf, stateOf, sizeOf, node: (id) => nodes.get(id)?.node ?? null };
+  return { mount, paint, follow, ready, clear, renew, feedBy: (address) => (feed = address), playing: () => clips().filter(isFed).map(({ media, layer }) => ({ src: layer.src, from: media.src })), open, screenOf, valueOf, stateOf, sizeOf, node: (id) => nodes.get(id)?.node ?? null };
   }
 
   window.Stage = { ...create(), create, moves, inFile };

@@ -191,6 +191,7 @@ let plays = 0;
 async function begin() {
   const turn = (plays += 1);
   desk.waiting = false;
+  stage?.ready();
   if (heard.buffer) await openSpeaker();
   if (turn !== plays || !desk.playing || !desk.film) return;
   const { start, end } = played();

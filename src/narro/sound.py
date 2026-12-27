@@ -259,8 +259,8 @@ def mixed(settings: dict, cache: Path, script: Path, film, score, duration: floa
     return path
 
 
-def mixed_apart(settings: dict, cache: Path, script: Path, film, score, duration: float) -> Path:
-    """The same, made in a process of its own. A mix takes most of a gigabyte, which a server that made it would keep, and holds up everything else the server does meanwhile."""
+def mixed_apart(settings: dict, cache: Path, script: Path, film, score, duration: float, hurry: bool = True) -> Path:
+    """The same, made in a process of its own, which gives way to all others when there is no hurry. A mix takes most of a gigabyte, which a server that made it would keep, and holds up everything else the server does meanwhile."""
     path = cache / f"sound-{digest(script, film, score, duration)}.wav"
     if path.exists():
         return path
@@ -272,7 +272,7 @@ def mixed_apart(settings: dict, cache: Path, script: Path, film, score, duration
         "score": score,
         "duration": duration,
     }
-    result = subprocess.run([sys.executable, "-m", "narro.sound"], input=json.dumps(asked), capture_output=True, text=True)
+    result = subprocess.run([*([] if hurry else ["nice"]), sys.executable, "-m", "narro.sound"], input=json.dumps(asked), capture_output=True, text=True)
     if result.returncode:
         raise Refused(f"The film's sound could not be made: {(result.stderr.strip().splitlines() or ['it was stopped'])[-1]}")
     return path

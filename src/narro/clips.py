@@ -189,6 +189,11 @@ class Clips:
             self.busier += by
             self.calm.notify_all()
 
+    def rest(self) -> None:
+        """Waits until nothing is made that the person waits for."""
+        with self.calm:
+            self.calm.wait_for(lambda: not self.busier)
+
     def chosen(self, clip: Path, opened: int, full: bool) -> Path:
         """The version there was at that moment; of a clip added since, the first. The light copy, if it was there as well."""
         known = versions(clip)
@@ -219,8 +224,7 @@ class Clips:
     def work(self) -> None:
         while True:
             _, _, clip, version = self.waiting.get()
-            with self.calm:
-                self.calm.wait_for(lambda: not self.busier)
+            self.rest()
             if version.light.exists():
                 self.making.discard(version)
                 continue

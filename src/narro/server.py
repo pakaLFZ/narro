@@ -125,7 +125,7 @@ class Larder:
             "score": score,
         }
 
-    def mixed(self, slug: str, name: str) -> Path:
+    def mixed(self, slug: str, name: str, hurry: bool = True) -> Path:
         cache = self.studio.folder(slug) / ".cache"
         path = cache / f"sound-{name}.wav"
         with self.lock:
@@ -138,7 +138,7 @@ class Larder:
             score = self.score(slug, film)
             if name != sound.digest(script, film, score, film["duration"]):
                 raise Refused("The film has changed since that mix.")
-            return sound.mixed_apart(self.settings, cache, script, film, score, film["duration"])
+            return sound.mixed_apart(self.settings, cache, script, film, score, film["duration"], hurry)
 
     def played(self, film) -> list:
         """The files of the film's clips, the first seen first."""
@@ -148,9 +148,9 @@ class Larder:
                 names.append(layer["src"])
         return [Path(name).name for name in names]
 
-    def mix(self, slug: str, film) -> None:
+    def mix(self, slug: str, film, when: int) -> None:
         if film and film["kind"] != "poster":
-            self.mixed(slug, self.heard(slug)["sound"])
+            self.mixed(slug, self.heard(slug)["sound"], when == AT_ONCE)
 
     def copy(self, slug: str, film, when: int) -> None:
         media = self.studio.folder(slug) / "script" / "media"
@@ -169,7 +169,7 @@ class Larder:
         try:
             try:
                 film = self.studio.film(slug)
-                self.mix(slug, film)
+                self.mix(slug, film, when)
             finally:
                 if when == AT_ONCE:
                     self.clips.hold(-1)
@@ -179,7 +179,9 @@ class Larder:
 
     def work(self) -> None:
         while True:
-            self.stock(self.asked.get(), LATER)
+            slug = self.asked.get()
+            self.clips.rest()
+            self.stock(slug, LATER)
 
 
 def watch(studio: Studio, hub: Hub, larder: Larder) -> None:

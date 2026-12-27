@@ -177,6 +177,7 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 - Comments on the film move with the time, as the effects do; one in the time taken out goes to the cut. Layers, scenes, effects and comments are one step to undo. `narro scene` and `narro beats --snap` do not move comments yet.
 - `narro scene` does the same from the command line, at the end of a scene, by the same rules; what is seen until that end is seen until the new one. `tests/test_scene.py` compares it with the editor on one film.
 - Speed is a field of the layer, 0.5 to 8, kept at the same pitch. The editor, the mix and the render play it alike.
+- What made a film stick, and what it costs to play one, is under Playing without waiting.
 - The picture comes back by itself: a clip that falls behind makes one jump at a time, so that it can land; a clip or the whole picture that did not load, as when the server started again, is asked for again. "this state is lag as fuck. when I use this app, I expect u to explore the full mac performance. right now i nthis satte the video is not palyable at all"
 - Comments have a row under the scenes ("in terms of the track, consider add a track for delicated comments showing"), in place of the dots on the ruler; a film without comments has no such row. Each stands at its moment, or along its stretch, with its first words where there is room. One that would lie on another goes to a line below it. A filled dot is open, a ring is answered, a grey dot is done. A click goes to its moment and opens it at the right.
 - Checked by `tests/test_edit.py` in Chrome and in WebKit, with real drags and wheels, at 1440 x 900 and 720 x 480, light and dark: the button and what stays, the height, the scroll bar and the playhead by pixel, zoom around the pointer, following, the marked stretch, time taken out and put in, comments, and a clip at twice its speed measured in the rendered file.
@@ -387,6 +388,31 @@ The source is folio at its commit of 2026-12-26 (`spec/comments/region-comments.
 - A clip replaced under the same name is kept in `.cache` as it was, as a clone, which takes no room until the clip changes; a replaced version goes after an hour. A page's address holds the moment it was opened and always gives the clips of that moment. The open page hears of the new clip, plays the old one on, and goes over once it stands still; the picture before stays on top until the right one is drawn. The scenes at the left and the drawn sound follow.
 - A clip shorter than its layer rests on its last picture. It used to begin again and be sent back to its end, many times a second.
 - Checked by `tests/test_clips.py`.
+
+## Playing without waiting
+
+"when I open a video, I try to play it. It do not stuck, and that was the main problem. And see if you can improve the latency and stuff", "reduce the memory usage if possible and make sure that ... the speed and stuff, they are not impacted"
+
+What made it stick, found by timing every call the page makes in the Mac's own WebKit, on copies of the three heaviest films:
+
+| Cause | What it did | What is done now |
+|---|---|---|
+| Going over to a light copy, the page copied the clip's old picture with `drawImage` to lay it on top | WebKit stops the whole page for 1.0 s for each clip it has not drawn yet. A film whose clips an agent had just made froze 3 or 4 times, 5 s in all, just after play was pressed | A second player is made ready beneath the old one, and takes its place once it shows the same moment. No picture is copied |
+| Mix and light copies were begun when the film was opened | Play waited for the sound, and the copies were made while the film played | Both are made once a film has been left alone for 3 s, before anyone opens it. For a film opened sooner, the sound comes first and other films wait |
+| All clips were asked for at once, the first one seen sometimes last | WebKit opens [six connections](https://bugs.webkit.org/show_bug.cgi?id=32945) to one server, and all six were taken | The soonest needed clip is asked for first, at most 3 on their way, 4 not yet whole and 24 in all. One no longer needed is let go of as the [HTML standard](https://html.spec.whatwg.org/multipage/media.html#best-practices-for-authors-using-media-elements) advises, by taking its address away |
+| The comments and the timeline asked for places after they had changed the page | [Two full layouts](https://web.dev/articles/avoid-large-complex-layouts-and-layout-thrashing) with every frame, 85% of the page's script time | While the film plays, places are remembered, and what has not changed is not drawn again |
+
+Memory, only where it costs no speed:
+
+- The server kept 600 to 690 MB after one mix. A mix is made in a process of its own.
+- A layer that is not seen keeps its picture in the browser, some 50 MB for a large one on a Retina screen. The editor takes one that has left the screen out of the layout for a moment, which gives that back. The render does not.
+- Leaving a film lets go of all its clips. The newest rendered version is read whole only once Review is opened.
+- Light copies that the film no longer uses are kept up to 1 GB for each film. Beyond that the oldest go, once they are over an hour old.
+
+MEASURED
+
+- What films look and sound like has not changed: the mixes of the three films are the same byte for byte. `stage.js` is part of a cell's digest, so the first render of a film after this update draws all of it once.
+- Checked by `tests/test_playing.py` in Chrome and in WebKit: a film of nine new clips plays without standing still and takes no picture from a clip, the soonest needed clips are asked for first, nothing is laid out while playing, and mix and copies are there before the film is opened. The one-second stop itself shows only in the Mac's own WebKit, not in the one tests run, so the test counts the calls that cause it.
 
 ## Shadows
 
