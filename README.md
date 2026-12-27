@@ -44,6 +44,8 @@ narro reads `$NARRO_CONFIG`, else `./narro.json`, else `~/.config/narro/config.j
 
 To only use it, open the disk image of the [newest release](https://github.com/pakaLFZ/narro/releases/latest) on a Mac with Apple silicon and drag narro into Applications. All it runs on is inside; the first time, it gets the browser that draws the frames. Your videos are then in `Movies/narro`.
 
+The app also puts the `narro` command in place for your agent when it opens, as `~/.local/bin/narro`, and leaves a `narro` of your own alone; "Copy a line for your agent" in the narro menu gives the line with the path your agent needs.
+
 To build it:
 
 `desktop/build.sh --install` builds narro.app and puts it in `/Applications`. This is the build for every ordinary update: it uses the narro of this folder, takes a minute and sends nothing anywhere.
