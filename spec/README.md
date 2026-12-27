@@ -44,7 +44,7 @@ Checked by `tests/test_loop.py`: a drawn note reaches the agent with its exact f
 
 - `desktop/` is a [Tauri](https://v2.tauri.app) app. It runs the installed `narro` command, named by `command` in the config, for the editor's address, and shows that page in its own window. `desktop/build.sh --install` puts it in `/Applications`.
 - The window shows only narro's own address; any other link opens in the browser. A second start brings the open window forward.
-- The icon is a clapperboard, drawn in `desktop/icon.svg`.
+- The icon is a video camera drawn by hand as one unbroken line that never touches itself, on the white tile, in one family with paperbank's, canvae's and folio's ("use this icon", user, 2026-12-28; before that a clapperboard). It is `desktop/icon.svg`; at 16 and 24 px it is drawn larger with a slightly thinner line, so the gaps stay open.
 - The style is folio's desktop app's; see Layout.
 - Checked by: the editor's tests can run in the app's kind of browser engine with `NARRO_BROWSER=webkit`. The window itself has no automatic test.
 
