@@ -84,6 +84,14 @@ const ICONS = {
   magnet: '<path d="M6 3v8a6 6 0 0 0 12 0V3h-4v8a2 2 0 0 1-4 0V3zM6 7h4M14 7h4"/>',
 };
 
+export const WINDOWS = navigator.userAgent.includes("Windows");
+/* How far the top row is folded into its More menu: 0 shows every button, 3 only what cannot go. drawTop finds the least that fits. */
+export const row = { folds: 0 };
+/* The names of keys as they stand on the keyboard. */
+const keyed = (label) => (WINDOWS ? label.replace("⇧", "Shift+").replace("⌘", "Ctrl+").replace("Shift+Ctrl+", "Ctrl+Shift+") : label);
+/* Held while something is dragged, so that it does not snap. */
+export const freely = (event) => event.metaKey || (WINDOWS && event.ctrlKey);
+
 export const $ = (id) => document.getElementById(id);
 const base = new URL(document.baseURI);
 export const api = (path) => new URL(path, base).href;
@@ -92,7 +100,7 @@ export const within = (value, low, high) => Math.min(high, Math.max(low, value))
 export async function post(path, body) {
   const answer = await fetch(api(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const said = await answer.json().catch(() => ({ error: `The server answered ${answer.status}.` }));
-  if (!answer.ok) throw new Error(said.error);
+  if (!answer.ok) throw Object.assign(new Error(said.error), { needs: said.needs });
   return said;
 }
 
@@ -157,7 +165,7 @@ export function icon(name, size = 16) {
   return svg;
 }
 
-export const iconButton = (name, label, onclick, extra = {}) => el("button", { type: "button", class: "icon", "aria-label": label, "data-tip": label, onclick, ...extra }, icon(name));
+export const iconButton = (name, label, onclick, extra = {}) => el("button", { type: "button", class: "icon", "aria-label": keyed(label), "data-tip": keyed(label), onclick, ...extra }, icon(name));
 export const word = (label, onclick, extra = {}) => el("button", { type: "button", class: `word ${extra.kind ?? ""}`, onclick, disabled: extra.disabled, "aria-haspopup": extra.menu ? "menu" : undefined }, extra.icon ? icon(extra.icon, 14) : null, el("span", {}, label), extra.menu ? icon("down", 14) : null);
 export const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 

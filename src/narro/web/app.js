@@ -1,5 +1,5 @@
 /* The page around the picture: the top row, the scenes, the notes, the list of videos, and the review of rendered versions. */
-import { $, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, shutSheet, toast, within, word } from "./ui.js";
+import { $, WINDOWS, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, row, shutSheet, toast, within, word } from "./ui.js";
 import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, tell, undo } from "./film.js";
 import { addScreen, boxesNow, addText, addFiles, copy, cutScene, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, sceneCuts, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys, emptyStage, forgetPeaks } from "./edit.js";
 import { drawTracks, drawDockTop, dropKeyChoice, focusOn, fitAll, keyedOr, removeKey, rename, sortable, zoomBy } from "./tracks.js";
@@ -776,9 +776,24 @@ async function startRender() {
     rendering = 0;
     drawTop();
   } catch (reason) {
+    const again = exporting ? exportNow : startRender;
     exporting = false;
-    toast(reason.message);
+    tellWhy(reason, again);
   }
+}
+/* What draws the videos comes from Google once, when the person says so, and then what they asked for goes on. */
+function tellWhy(reason, again) {
+  if (reason.needs !== "browser") return toast(reason.message);
+  toast("To draw videos, narro needs Chrome Headless Shell from Google once, about 100 MB.", { label: "Get it", pick: () => getBrowser(again) });
+}
+async function getBrowser(again) {
+  toast("Getting it. narro goes on by itself once it is here.");
+  try {
+    await post("api/browser", {});
+  } catch (reason) {
+    return toast(reason.message, { label: "Try again", pick: () => getBrowser(again) });
+  }
+  again();
 }
 async function exportNow() {
   if (stale()) {
@@ -793,7 +808,7 @@ async function exportNow() {
     $("toast").hidden = true;
     showExport(made, $("export"));
   } catch (reason) {
-    toast(reason.message);
+    tellWhy(reason, exportNow);
   }
 }
 
@@ -833,6 +848,16 @@ async function copyPlace() {
   $("copy")?.toggleAttribute("data-copied", true);
   setTimeout(() => $("copy")?.toggleAttribute("data-copied", Date.now() < copiedUntil - 20), COPIED_MS);
   toast(`Copied ${text}`);
+}
+
+/* The line that tells an agent where the narro command is. A Mac has it in the app's own menu. */
+async function copyAgentLine() {
+  try {
+    await navigator.clipboard.writeText(await shell.invoke("agent_line"));
+    toast("Copied. Paste it to your agent.");
+  } catch (reason) {
+    toast(reason.message ?? reason);
+  }
 }
 
 /* ---- recording a window or the whole screen: the pointer is drawn afterwards, so it can glide and the view can follow it */
@@ -921,6 +946,12 @@ for (const name of ["scene", "stage"]) $(name).addEventListener("click", (event)
 /* What the row has no room for in a narrow window. */
 function folded() {
   const rows = [{ label: "All videos", pick: () => go("") }];
+  if (row.folds > 1) {
+    if (wayAt() > 0) rows.push({ label: "Back", pick: () => history.back() });
+    if (wayAt() < wayEnd()) rows.push({ label: "Forward", pick: () => history.forward() });
+    if (!isPoster()) rows.push({ label: paneOpen("dock") ? "Hide the timeline" : "Show the timeline", pick: () => setPane("dock", !paneOpen("dock")) });
+  }
+  if (row.folds > 2) rows.push({ label: paneOpen("rail") ? "Hide the scenes" : "Show the scenes", pick: () => setPane("rail", !paneOpen("rail")) });
   if (rendering === null) rows.push({ label: "Export", pick: exportNow });
   rows.push({ label: waiting() ? `Comments, ${waiting()} answered` : "Comments", pick: askClaude });
   rows.push({ label: `Theme: ${THEMES[theme()].label}`, pick: () => setTheme({ light: "dark", dark: "system", system: "light" }[theme()]) });
@@ -937,7 +968,31 @@ const versionButton = (label) => word(label, (event) => openMenu(event.currentTa
   draw();
 } }))), { menu: true });
 
+const MOST_FOLDS = 3;
+const LEAST_GAP = 4;
+/* No group of the row lies under the next, and the last one ends before the window's own buttons. */
+function rowFits() {
+  let end = 0;
+  for (const name of ["left-tools", "tools", "right-tools"]) {
+    const shown = [...$(name).children].filter((child) => child.getClientRects().length);
+    if (!shown.length) continue;
+    if (end && shown[0].getBoundingClientRect().left < end + LEAST_GAP) return false;
+    end = shown.at(-1).getBoundingClientRect().right;
+  }
+  return end <= innerWidth - ($("window-buttons").getClientRects().length ? $("window-buttons").offsetWidth : 0);
+}
 function drawTop() {
+  if (inCinema()) return layTop();
+  row.folds = 0;
+  layTop();
+  while (row.folds < MOST_FOLDS && !rowFits()) {
+    row.folds += 1;
+    layTop();
+  }
+}
+addEventListener("resize", drawTop);
+
+function layTop() {
   drawOpening();
   document.body.classList.toggle("at-home", !slug);
   $("home").hidden = Boolean(slug);
@@ -958,9 +1013,10 @@ function drawTop() {
   const review = mode === "review";
   const both = desk.film && versions.length;
   const approve = () => act({ kind: "approve", v: approved ? null : current.v });
-  $("left-tools").replaceChildren(...wayButtons(),
-    narrow.matches ? "" : iconButton("home", "All videos", () => go("")),
-    iconButton("left", rail ? "Hide the scenes" : "Show the scenes", () => setPane("rail", !rail), { "aria-expanded": rail, "data-pane": "" }),
+  const scenes = iconButton("left", rail ? "Hide the scenes" : "Show the scenes", () => setPane("rail", !rail), { "aria-expanded": rail, "data-pane": "" });
+  $("left-tools").replaceChildren(...(row.folds > 1 ? [] : wayButtons()),
+    row.folds ? "" : iconButton("home", "All videos", () => go("")),
+    row.folds > 2 ? "" : scenes,
     iconButton(MODES[mode].icon, `Mode: ${MODES[mode].label}`, (event) => openMenu(event.currentTarget, Object.entries(MODES).map(([name, each]) => ({ label: each.label, about: each.about, on: name === mode, pick: () => setMode(name) }))), { disabled: !both }),
     iconButton("copy", "Copy video and moment", copyPlace, { id: "copy", "data-copied": Date.now() < copiedUntil }));
   if (review) {
@@ -968,24 +1024,24 @@ function drawTop() {
     comments.drawInk();
     $("tools").replaceChildren(...(current ? [...comments.toolButtons(["cursor", "region", "pen", "box"]), hair(), ...comments.toolButtons(["arrow", "eraser"]),
       iconButton("undo", "Undo the last mark", comments.undoMark, { disabled: !comments.draft?.marks.length && !comments.draft?.region, "data-tool-button": "" }), hair(),
-      versionButton(narrow.matches ? `v${current.v}` : `Version ${current.v}`),
-      narrow.matches ? iconButton("check", approved ? "Approved" : "Approve", approve, { "aria-pressed": approved }) : word(approved ? "Approved" : "Approve", approve, { icon: approved ? "check" : undefined }),
+      versionButton(row.folds ? `v${current.v}` : `Version ${current.v}`),
+      row.folds ? iconButton("check", approved ? "Approved" : "Approve", approve, { "aria-pressed": approved }) : word(approved ? "Approved" : "Approve", approve, { icon: approved ? "check" : undefined }),
     ] : []));
   } else {
     drawTools();
   }
   $("right-tools").replaceChildren(
-    rendering !== null ? el("span", { class: "chip rendering", style: `--done:${rendering}%` }, `Rendering ${rendering}%`) : "",
-    recording ? el("button", { type: "button", class: "chip live", onclick: stopRecording }, recording.stopping ? "Finishing…" : `Stop recording ${clock(Math.floor((Date.now() - recording.since) / 1000), 1).slice(0, -3)}`) : "",
-    !review && versions.length && !narrow.matches ? versionButton(`v${versions.at(-1).v}`) : "",
-    desk.film && !isPoster() && !narrow.matches ? iconButton("film", "Render a version", startRender, { disabled: !stale() || rendering !== null }) : "",
-    isPoster() && !narrow.matches ? iconButton("expand", "Show full screen (F)", () => cinema()) : "",
-    ...(narrow.matches ? [iconButton("more", "More", (event) => openMenu(event.currentTarget, folded()), { id: "export", class: `icon ${waiting() ? "dot" : ""}` })] : [
+    rendering !== null ? el("span", { class: "chip rendering", style: `--done:${rendering}%` }, row.folds > 2 ? `${rendering}%` : `Rendering ${rendering}%`) : "",
+    recording ? el("button", { type: "button", class: "chip live", onclick: stopRecording }, recording.stopping ? "Finishing…" : `${row.folds > 2 ? "Stop" : "Stop recording"} ${clock(Math.floor((Date.now() - recording.since) / 1000), 1).slice(0, -3)}`) : "",
+    !review && versions.length && !row.folds ? versionButton(`v${versions.at(-1).v}`) : "",
+    desk.film && !isPoster() && !row.folds ? iconButton("film", "Render a version", startRender, { disabled: !stale() || rendering !== null }) : "",
+    isPoster() && !row.folds ? iconButton("expand", "Show full screen (F)", () => cinema()) : "",
+    ...(row.folds ? [iconButton("more", "More", (event) => openMenu(event.currentTarget, folded()), { id: "export", class: `icon ${waiting() ? "dot" : ""}` })] : [
       iconButton("download", "Export", exportNow, { disabled: rendering !== null || !(desk.film || current), id: "export" }),
       iconButton("inbox", "Comments", askClaude, { class: `icon ${waiting() ? "dot" : ""}` }),
       themeButton(),
     ]),
-    isPoster() ? "" : iconButton("bottom", dock ? "Hide the timeline (H)" : "Show the timeline (H)", () => setPane("dock", !dock), { "aria-expanded": dock, "data-pane": "" }),
+    isPoster() || row.folds > 1 ? "" : iconButton("bottom", dock ? "Hide the timeline (H)" : "Show the timeline (H)", () => setPane("dock", !dock), { "aria-expanded": dock, "data-pane": "" }),
     iconButton("right", panel ? "Hide the panel" : "Show the panel", () => setPane("panel", !panel), { "aria-expanded": panel, "data-pane": "" }));
 }
 
@@ -1111,7 +1167,8 @@ function drawNotes() {
   list.replaceChildren(
     editing() || !current ? "" : el("div", { class: "version" }, el("b", {}, `Version ${current.v}. `), current.summary),
     notes.length ? "" : el("div", { class: "empty" }, "Choose Region (R), point at the picture and type. Claude gets the place, the moment and your words."),
-    ...notes.map(card));
+    ...notes.map(card),
+    shell && WINDOWS ? word("Copy a line for your agent", copyAgentLine, { kind: "quiet", icon: "copy" }) : "");
   list.scrollTop = top;
   if (typing) {
     $("reply")?.focus();
@@ -1476,9 +1533,23 @@ onChange((what) => {
 onChange((what) => what?.record && (recording ? stopRecording() : chooseRecording(what.record)));
 new ResizeObserver(() => requestAnimationFrame(drawRail)).observe($("rail"));
 markPanes();
-if (shell) document.documentElement.dataset.app = "mac";
+if (shell) document.documentElement.dataset.app = WINDOWS ? "windows" : "mac";
+if (shell && WINDOWS) {
+  $("window-buttons").hidden = false;
+  for (const button of $("window-buttons").children) button.addEventListener("click", () => shell.invoke(`plugin:window|${button.dataset.does}`, { label: "main" }));
+  const drawMaximised = () => shell.invoke("plugin:window|is_maximized", { label: "main" }).then((maximised) => {
+    document.documentElement.toggleAttribute("data-maximised", maximised);
+    $("window-buttons").children[1].setAttribute("aria-label", maximised ? "Restore" : "Maximise");
+  });
+  addEventListener("resize", drawMaximised);
+  drawMaximised();
+}
 /* In full screen the traffic lights are away, so the row begins at the edge. */
-const placeLights = () => shell && shell.invoke("plugin:window|is_fullscreen", { label: "main" }).then((full) => document.documentElement.toggleAttribute("data-full", full)).catch(() => {});
+const placeLights = () => shell && shell.invoke("plugin:window|is_fullscreen", { label: "main" }).then((full) => {
+  if (document.documentElement.hasAttribute("data-full") === Boolean(full)) return;
+  document.documentElement.toggleAttribute("data-full", full);
+  drawTop();
+}).catch(() => {});
 /* The window still says it is full screen while it shrinks, and sends no resize once it is not. */
 let settling = [];
 addEventListener("resize", () => {

@@ -1,15 +1,17 @@
 /* The panel and the row of options: what the chosen layer is and how it moves, the music, and the forms. The controls are folio's. */
-import { $, api, el, fill, icon, iconButton, keeper, openMenu, openSheet, post, read, keep, shutSheet, toast, within, word } from "./ui.js";
+import { $, WINDOWS, api, el, fill, icon, iconButton, keeper, openMenu, openSheet, post, read, keep, shutSheet, toast, within, word } from "./ui.js";
 import { change, desk, gesture, isPoster, onChange, pick, pickedLayers, setMusic, short, toFrame, upload, valued } from "./film.js";
 import { addKeys, addVoice, asScreen, boxOf, captionVoice, dragWithCursor, duplicate, paced, removePicked, runs, screenHeight, seek, stage, zoomsFor } from "./edit.js";
 import { layerHead } from "./tracks.js";
-import { chooseMedia, openInFinder } from "./media.js";
+import { FINDER, chooseMedia, openInFinder } from "./media.js";
 
 const EASE_WORDS = { linear: "Even", in: "Speeds up", out: "Slows down", inout: "Smooth", back: "Overshoots", bounce: "Bounces", elastic: "Springs", hold: "Holds, then jumps" };
 const IN_WORDS = { fade: "Fade", rise: "Rise", drop: "Drop", left: "From the left", right: "From the right", pop: "Pop", zoom: "Zoom", blur: "Blur", wipe: "Wipe", words: "Word by word", type: "Typed" };
 const LOOP_WORDS = { float: "Float", pulse: "Pulse", wiggle: "Wiggle", spin: "Spin", drift: "Slow zoom" };
 let voices = { connected: false, mine: [], eleven: [], local: [{ id: "af_heart", name: "Heart, American" }] };
-const FONTS = ["", "PingFang SC", "Songti SC", "Kaiti SC", "Georgia", "Helvetica Neue", "Avenir Next", "Futura", "Didot", "Menlo", "Marker Felt"];
+const FONTS = WINDOWS
+  ? ["", "Microsoft YaHei", "SimSun", "KaiTi", "Georgia", "Arial", "Segoe UI", "Century Gothic", "Constantia", "Consolas", "Segoe Print"]
+  : ["", "PingFang SC", "Songti SC", "Kaiti SC", "Georgia", "Helvetica Neue", "Avenir Next", "Futura", "Didot", "Menlo", "Marker Felt"];
 const WEIGHTS = { 300: "Light", 400: "Regular", 500: "Medium", 600: "Semibold", 700: "Bold", 800: "Heavy", 900: "Black" };
 const FRAMES = { none: "No frame", window: "Window", browser: "Browser", phone: "Phone" };
 const POINTERS = { arrow: "Arrow", hand: "Hand", dot: "Dot", none: "No pointer" };
@@ -382,7 +384,7 @@ function demoSections(layer) {
 function layerPanel(layer) {
   const { type, name, text, start, end, speed, from } = layer;
   const parts = [part(layer, "top", [type, name, text, layer.src], () => {
-    const top = el("div", { class: "section" }, naming(name, layer.src ? small("folder", "Open in Finder", () => openInFinder({ id: `${desk.slug}/script/${layer.src}` })) : "", small("copy", "Duplicate (⌘D)", duplicate), small("trash", "Delete (⌫)", removePicked)));
+    const top = el("div", { class: "section" }, naming(name, layer.src ? small("folder", `Open in ${FINDER}`, () => openInFinder({ id: `${desk.slug}/script/${layer.src}` })) : "", small("copy", "Duplicate (⌘D)", duplicate), small("trash", "Delete (⌫)", removePicked)));
     if (type === "text") top.append(area("Text", text, (next) => change([setting(layer, { text: next })])));
     return top;
   })];
@@ -538,7 +540,7 @@ const voiceNow = () => everyVoice().find((voice) => voice.id === read("narro.voi
 function chooseVoice(anchor) {
   const now = voiceNow();
   const rows = (group, about) => group.map((voice) => ({ label: voice.name, about, on: voice.id === now.id, pick: () => { keep("narro.voice", voice.id); drawMusic(); } }));
-  openMenu(anchor, [...rows(voices.mine, "Your own, by ElevenLabs"), ...rows(voices.local, "On this Mac"), ...rows(voices.eleven, "ElevenLabs")], true);
+  openMenu(anchor, [...rows(voices.mine, "Your own, by ElevenLabs"), ...rows(voices.local, `On this ${WINDOWS ? "PC" : "Mac"}`), ...rows(voices.eleven, "ElevenLabs")], true);
 }
 
 function voiceSection() {
@@ -593,7 +595,7 @@ function connectForm(anchor) {
     }
     field.value = "";
   };
-  dialog.replaceChildren(el("form", { onsubmit: done }, el("label", { class: "asked" }, "ElevenLabs API key", field), el("div", { class: "hint" }, "Make one at elevenlabs.io under API keys. It needs Text to Speech and reading Voices; to clone from here, also writing Voices. Give it a credit limit there. It is kept in this Mac's keychain."), refused, el("div", { class: "row end" }, word("Cancel", () => dialog.close()), el("button", { type: "submit", class: "word solid" }, "Connect"))));
+  dialog.replaceChildren(el("form", { onsubmit: done }, el("label", { class: "asked" }, "ElevenLabs API key", field), el("div", { class: "hint" }, "Make one at elevenlabs.io under API keys. It needs Text to Speech and reading Voices; to clone from here, also writing Voices. Give it a credit limit there. ", WINDOWS ? "It is kept in the Credential Manager of Windows." : "It is kept in this Mac's keychain."), refused, el("div", { class: "row end" }, word("Cancel", () => dialog.close()), el("button", { type: "submit", class: "word solid" }, "Connect"))));
   hang(dialog, anchor);
   field.focus();
 }

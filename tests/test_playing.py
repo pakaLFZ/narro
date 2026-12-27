@@ -41,7 +41,7 @@ STAGE = "document.getElementById('film').contentDocument"
 def new_clip(settings, path, seconds, rate="8M"):
     path.parent.mkdir(parents=True, exist_ok=True)
     source = f"testsrc2=s=1920x1080:r=60:d={seconds},noise=alls=20:allf=t"
-    subprocess.run([engine.tool(settings, "ffmpeg"), "-v", "error", "-f", "lavfi", "-i", source, *clips.HARDWARE[:2], "-b:v", rate, "-pix_fmt", "yuv420p", str(path)], check=True)
+    subprocess.run([engine.tool(settings, "ffmpeg"), "-v", "error", "-f", "lavfi", "-i", source, *clips.ENCODERS[0][:2], "-b:v", rate, "-pix_fmt", "yuv420p", str(path)], check=True)
 
 
 def film_of_new_clips(settings, studio, slug):

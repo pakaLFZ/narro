@@ -1,5 +1,4 @@
 """What is kept from one video to the next: templates to start from, a style for each folder, and the person's taste in their own words. The agent and the person read and change the same lists."""
-import fcntl
 import json
 import re
 import shutil
@@ -10,6 +9,7 @@ from pathlib import Path
 from . import film as films
 from . import styles, trace
 from .store import Refused, Studio, clean_text, now, write_json
+from .system import locked
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 MAX_TASTE = 200
@@ -266,8 +266,7 @@ def taste(studio: Studio) -> list:
 @contextmanager
 def changing_taste(studio: Studio):
     folder = room(studio)
-    with open(folder / ".lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locked(folder / ".lock"):
         kept = taste(studio)
         yield kept
         write_json(folder / "taste.json", kept)

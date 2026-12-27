@@ -7,8 +7,12 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from narro import media, sound
+from narro.render import tool
 from narro.store import Refused, Studio
+from narro.system import WINDOWS
 from test_edit import make, open_browser, shot
+
+FINDER = "Open in Explorer" if WINDOWS else "Open in Finder"
 
 
 @pytest.fixture
@@ -68,7 +72,8 @@ def test_nothing_outside_the_media_is_given(studio, tmp_path, name):
     studio.start("clip", "Clip", "vertical")
     for path in ["secret.txt", "studio/clip/talk.txt", "studio/clip/script/film.txt", "studio/.library/taste.txt"]:
         written(tmp_path / path)
-    media.shelf(studio).joinpath("link.txt").symlink_to(tmp_path / "secret.txt")
+    if not WINDOWS:
+        media.shelf(studio).joinpath("link.txt").symlink_to(tmp_path / "secret.txt")
     with pytest.raises(Refused, match="among the media"):
         media.find(studio, name)
 
@@ -156,7 +161,7 @@ def test_the_library_is_worked_by_hand(desk, tmp_path):
     settings, studio, url, narro, wait = desk
     narro("new", "clip", "--title", "Clip")
     picture = tmp_path / "blue sky.png"
-    subprocess.run([str(Path(settings["ffmpeg_bin"]) / "ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "color=blue:s=320x200", "-frames:v", "1", str(picture)], check=True)
+    subprocess.run([tool(settings, "ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "color=blue:s=320x200", "-frames:v", "1", str(picture)], check=True)
     with sync_playwright() as driver:
         browser = open_browser(driver, settings)
         page = browser.new_page(viewport={"width": 1200, "height": 800})
@@ -225,31 +230,31 @@ def test_every_folder_file_and_layer_opens_in_the_finder(desk, tmp_path):
         browser = open_browser(driver, settings)
         page = browser.new_page(viewport={"width": 1200, "height": 800})
         page.goto(url + "?media=")
-        here = page.get_by_role("button", name="Open in Finder", exact=True)
+        here = page.get_by_role("button", name=FINDER, exact=True)
         here.click()
         finder(page, f"opened {root}")
         page.get_by_role("button", name="Options for tool.app").click()
-        page.get_by_role("menuitem", name="Open in Finder").click()
-        finder(page, f"shown {root}/tool.app")
+        page.get_by_role("menuitem", name=FINDER).click()
+        finder(page, f"shown {root / 'tool.app'}")
         page.get_by_role("button", name="Options for launch").click()
-        page.get_by_role("menuitem", name="Open in Finder").click()
-        finder(page, f"opened {root}/launch")
+        page.get_by_role("menuitem", name=FINDER).click()
+        finder(page, f"opened {root / 'launch'}")
         page.get_by_role("button", name="Open folder launch").click()
         page.get_by_role("button", name="Open folder 1 Post").click()
         here.click()
-        finder(page, f"opened {root}/launch/1 Post")
+        finder(page, f"opened {root / 'launch' / '1 Post'}")
         page.get_by_role("button", name="Options for logo.svg").click()
-        page.get_by_role("menuitem", name="Open in Finder").click()
-        finder(page, f"shown {root}/launch/1 Post/logo.svg")
+        page.get_by_role("menuitem", name=FINDER).click()
+        finder(page, f"shown {root / 'launch' / '1 Post' / 'logo.svg'}")
         shot(page, "open-in-finder")
         page.goto(url + "v/clip")
         make(page, "From the media library")
         page.get_by_label("Search the media").fill("logo")
         page.get_by_role("button", name="logo.svg", exact=True).click()
-        page.locator("#design").get_by_role("button", name="Open in Finder").click()
-        finder(page, f"shown {studio.root}/clip/script/media/logo.svg")
+        page.locator("#design").get_by_role("button", name=FINDER).click()
+        finder(page, f"shown {studio.root / 'clip' / 'script' / 'media' / 'logo.svg'}")
         shot(page, "layer-finder")
         page.locator(".track .bar", has_text="logo").click(button="right")
-        page.get_by_role("menuitem", name="Open in Finder").click()
-        finder(page, f"shown {studio.root}/clip/script/media/logo.svg")
+        page.get_by_role("menuitem", name=FINDER).click()
+        finder(page, f"shown {studio.root / 'clip' / 'script' / 'media' / 'logo.svg'}")
         browser.close()

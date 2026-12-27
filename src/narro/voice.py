@@ -14,6 +14,10 @@ import uuid
 from pathlib import Path
 
 from .store import Refused
+from .system import WINDOWS
+
+if WINDOWS:
+    from . import credentials
 
 LOCAL = {
     "af_heart": "Heart, American",
@@ -34,6 +38,8 @@ LINE_LETTERS = 30
 def read_key() -> str:
     if os.environ.get("ELEVENLABS_API_KEY"):
         return os.environ["ELEVENLABS_API_KEY"]
+    if WINDOWS:
+        return credentials.read(SERVICE)
     if not shutil.which("security"):
         return ""
     found = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-w"], capture_output=True, text=True)
@@ -46,15 +52,20 @@ def keep_key(settings: dict, key: str) -> None:
     if not re.fullmatch(r"[A-Za-z0-9_-]{16,200}", key):
         raise Refused("That is not an ElevenLabs API key. It is one word of letters and digits.")
     ask(settings, "/v2/voices?page_size=1", key=key)
-    if not shutil.which("security"):
+    if WINDOWS:
+        credentials.keep(SERVICE, "elevenlabs", key)
+    elif shutil.which("security"):
+        order = f"add-generic-password -U -s {SERVICE} -a elevenlabs -w {key}\n"
+        subprocess.run(["security", "-i"], input=order, capture_output=True, text=True)
+    else:
         raise Refused("There is no keychain here. Set ELEVENLABS_API_KEY for narro instead.")
-    order = f"add-generic-password -U -s {SERVICE} -a elevenlabs -w {key}\n"
-    kept = subprocess.run(["security", "-i"], input=order, capture_output=True, text=True)
-    if kept.returncode or read_key() != key:
+    if read_key() != key:
         raise Refused("The keychain did not take the key.")
 
 
 def forget_key() -> None:
+    if WINDOWS:
+        return credentials.forget(SERVICE)
     subprocess.run(["security", "delete-generic-password", "-s", SERVICE], capture_output=True)
 
 
@@ -222,7 +233,7 @@ def speak_here(settings: dict, text: str, voice: str, target: Path) -> None:
     written = target.with_suffix(".txt")
     written.write_text(text)
     try:
-        result = subprocess.run([engine_command(settings), "tts", "--text-file", str(written), "-v", voice, "-o", str(target)], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        result = subprocess.run([*engine_command(settings), "tts", "--text-file", str(written), "-v", voice, "-o", str(target)], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     finally:
         written.unlink()
     if result.returncode or not target.exists():

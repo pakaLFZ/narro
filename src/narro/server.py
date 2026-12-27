@@ -18,6 +18,7 @@ from . import film as films
 from . import comments, library, media, music, render, sound, stills, styles, voice
 from .clips import AT_ONCE, KINDS, LATER, Clips, clips_in, mark_of
 from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
+from .system import WINDOWS, open_to_send
 from .trace import keep, place_of
 
 WEB = Path(__file__).parent / "web"
@@ -31,6 +32,10 @@ WATCH_SECONDS = 0.4
 IDLE_SECONDS = 3
 SETTLED_SECONDS = 3
 RECENT_SECONDS = 24 * 3600
+# Windows takes these from its registry, where another program may have written something else.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/svg+xml", ".svg")
 
 
 def build_mark() -> str:
@@ -299,6 +304,7 @@ class Kitchen:
         self.lock = threading.Lock()
 
     def start(self, slug: str, summary: str) -> None:
+        render.browser(self.settings)
         if not self.lock.acquire(blocking=False):
             raise Refused("A render is already running.")
         threading.Thread(target=self.cook, args=(slug, summary), daemon=True).start()
@@ -519,6 +525,9 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub, larder: 
                 if rest == "tell":
                     hub.tell(body)
                     return self.answer_json({"ok": True})
+                if rest == "api/browser":
+                    render.get_browser(settings)
+                    return self.answer_json({"ok": True})
                 if rest == "api/videos":
                     return self.answer_json(self.begin(body))
                 if rest == "api/library":
@@ -548,6 +557,8 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub, larder: 
                         "slug": match[1],
                     })
                 return self.answer_json({"ok": True})
+            except render.NoBrowser as reason:
+                return self.answer_json({"error": str(reason), "needs": "browser"}, 400)
             except (Refused, json.JSONDecodeError) as reason:
                 return self.answer_json({"error": str(reason)}, 400)
             except (BrokenPipeError, ConnectionResetError):
@@ -741,7 +752,7 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub, larder: 
             if self.command == "HEAD":
                 return
             try:
-                with open(path, "rb") as file:
+                with open_to_send(path) as file:
                     file.seek(start)
                     left = end - start + 1
                     while left:
@@ -838,6 +849,7 @@ document.addEventListener("loadstart", lookAgain, true);
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    allow_reuse_address = not WINDOWS
 
 
 def serve(settings: dict) -> None:

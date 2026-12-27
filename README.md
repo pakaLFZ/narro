@@ -54,6 +54,14 @@ To build it:
 
 Both need [Bun](https://bun.sh), [Rust](https://rustup.rs) and, to publish, [uv](https://docs.astral.sh/uv/). Without the app, `narro open` shows the same editor in the browser.
 
+## Windows
+
+narro for Windows does all of the above but one thing: it does not record the screen yet. Record with the Snipping Tool and add the video to the film. Shortcuts with Cmd are with Ctrl. The videos are in `Videos\narro`, the ElevenLabs key in the Credential Manager of Windows, and the `narro` command for your agent is put in place when the app opens, as `narro.cmd` in `%LOCALAPPDATA%\Microsoft\WindowsApps`; a `narro` of your own is left alone. There is nothing to install: the app is one exe, which unpacks what it runs on into `%LOCALAPPDATA%\narro\runtime` when it is first opened. It is not signed, so Windows may ask whether to run it. The first time a video is drawn, narro asks before it gets Chrome Headless Shell from Google, about 100 MB; after that everything but the ElevenLabs voices works without the internet.
+
+To remove narro completely, delete the exe, `narro` and `narro.cmd` in `%LOCALAPPDATA%\Microsoft\WindowsApps`, and the folders `%LOCALAPPDATA%\narro`, `%APPDATA%\io.github.pakalfz.narro`, `%LOCALAPPDATA%\io.github.pakalfz.narro` and, if no other program uses HyperFrames, `%USERPROFILE%\.cache\hyperframes`. Your videos in `Videos\narro` stay until you delete them too.
+
+To build it, fill `toolchain/` as above, with `ffmpeg.exe` and `ffprobe.exe` of the release essentials from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/), and run `powershell -ExecutionPolicy Bypass -File desktop\build-windows.ps1`. It needs uv, Bun, Rust and Node, and leaves the one exe in `desktop/published`, beside the folder it is made from. In a config written by hand, `open_command` is `["rundll32", "url.dll,FileProtocolHandler"]` and `reveal_command` is `["explorer", "/select,"]`. Set `PYTHONUTF8=1` before the tests.
+
 ## Make a video by hand
 
 The app opens on the list of your videos and posters. Press New, give it a title, choose a shape or one of your templates, and press Create. In a folder with a style, a new one starts with the style's backdrop, logo and type.
@@ -124,7 +132,7 @@ narro find 0.674
 narro notes NAME --context
 ```
 
-The first puts a chart in with what made it, the second says what made it and what has changed since, the third finds a number over all your films with the layer and the seconds it is shown, and the last tells an agent everything about a film it has not seen. Scripts and data of up to 5 MB are copied into the film's folder, under `script/made-from`, and go where it goes. Larger data stays where it is; its path is noted on this Mac only. An exported MP4 carries only the names and checksums of what its pictures were made from, which `narro trace FILE.mp4` reads back; `narro export NAME --plain` leaves them out.
+The first puts a chart in with what made it, the second says what made it and what has changed since, the third finds a number over all your films with the layer and the seconds it is shown, and the last tells an agent everything about a film it has not seen. Scripts and data of up to 5 MB are copied into the film's folder, under `script/made-from`, and go where it goes. Larger data stays where it is; its path is noted on this computer only. An exported MP4 carries only the names and checksums of what its pictures were made from, which `narro trace FILE.mp4` reads back; `narro export NAME --plain` leaves them out.
 
 Your taste is a list of what you like and what to avoid. Claude reads it before making anything and adds only what you said. You can add to it or strike things out.
 
@@ -194,6 +202,7 @@ Export renders the video if it changed, writes an MP4 and a cover picture, and s
 ## Built on
 
 - [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache 2.0) turns the film into the MP4.
-- [GSAP](https://gsap.com) and [Inter](https://rsms.me/inter/) draw it.
+- [GSAP](https://gsap.com) moves the layers. It is not under narro's Apache 2.0 licence: it is copyright GreenSock, belongs to Webflow, and is under its own [Standard "No Charge" GSAP License](https://gsap.com/standard-license), which limits its use in tools that build animations without code. Read it before you build on narro.
+- [Inter](https://rsms.me/inter/) is the typeface.
 - [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) speaks, if you installed `[voice]`.
 - [retake](https://github.com/rafabittt/retake) (MIT) is the reference for notes on exact frames that go from open to fixed to approved. No code is copied.

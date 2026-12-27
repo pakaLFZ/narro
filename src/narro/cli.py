@@ -3,8 +3,6 @@ import argparse
 import json
 import os
 import re
-import shlex
-import signal
 import subprocess
 import sys
 import tempfile
@@ -17,6 +15,7 @@ from . import bank, skill, trace
 from .config import ConfigError, load
 from .film import RATES
 from .store import SLUG, Refused, Studio, new_id, now
+from .system import APART, PROGRAM, in_utf8, quoted, stop as stop_process
 
 START_SECONDS = 10
 BEATS_A_LINE = 12
@@ -76,14 +75,14 @@ def start(settings: dict) -> str:
         if kept.get("build") == build_mark():
             return url
         # The server that answered to its own secret is from before an update; the page reconnects to the new one by itself.
-        os.kill(kept["pid"], signal.SIGTERM)
+        stop_process(kept["pid"])
         deadline = time.monotonic() + START_SECONDS
         while running(settings):
             if time.monotonic() > deadline:
                 raise Refused(f"The old server, process {kept['pid']}, did not stop.")
             time.sleep(0.05)
     log = open(Path(settings["studio"]) / ".server.log", "a")
-    process = subprocess.Popen([sys.executable, "-m", "narro.cli", "serve"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    process = subprocess.Popen([sys.executable, "-m", "narro.cli", "serve"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, **APART)
     deadline = time.monotonic() + START_SECONDS
     while time.monotonic() < deadline and process.poll() is None:
         url = running(settings)
@@ -100,8 +99,9 @@ def clock(seconds: float) -> str:
 def as_typed(slug: str) -> str:
     """This very command, to make the same thing again for whichever film holds the record."""
     verb, *words = sys.argv[1:]
-    words[words.index(slug)] = "{video}"
-    return shlex.join(["narro", verb, *words]).replace("'{video}'", "{video}", 1)
+    line = [quoted(word) for word in ["narro", verb, *words]]
+    line[words.index(slug) + 2] = "{video}"
+    return " ".join(line)
 
 
 class Reasons:
@@ -231,41 +231,18 @@ def wait(settings: dict, studio: Studio, slug) -> None:
     raise Refused("The reviewer stopped while waiting. `narro wait` starts it again.")
 
 
-def set_up(settings: dict) -> None:
-    """Gets the browser that draws the frames, for the app that holds everything else. What stands at "chrome" is a line that starts it, so its place stays the same when the browser is a newer one."""
-    from . import render as engine
-    place = Path(settings["chrome"])
-    if place.is_file():
-        return
-    environ = os.environ | {
-        "PATH": f"{settings['node_bin']}:{os.environ['PATH']}",
-        "HYPERFRAMES_NO_TELEMETRY": "1",
-        "DO_NOT_TRACK": "1",
-    }
-    command = [engine.engine_command(settings), "browser"]
-    got = subprocess.run([*command, "ensure"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    told = subprocess.run([*command, "path"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    browser = Path(told.stdout.strip().split("\n")[-1])
-    if told.returncode or not browser.is_file():
-        raise Refused(f"The browser that draws the frames did not come:\n{(got.stdout + got.stderr)[-800:]}")
-    part = place.with_suffix(".part")
-    part.write_text(f"#!/bin/sh\nexec {shlex.quote(str(browser))} \"$@\"\n")
-    part.chmod(0o755)
-    part.replace(place)
-
-
 def stop(settings: dict) -> None:
     if running(settings):
-        os.kill(kept_server(settings)["pid"], signal.SIGTERM)
+        stop_process(kept_server(settings)["pid"])
 
 
 def doctor(settings: dict) -> None:
     from . import render as engine
     checks = {
-        "engine": Path(engine.engine_command(settings)),
-        "node": Path(settings["node_bin"]) / "node",
-        "ffmpeg": Path(settings["ffmpeg_bin"]) / "ffmpeg",
-        "ffprobe": Path(settings["ffmpeg_bin"]) / "ffprobe",
+        "engine": Path(engine.engine_command(settings)[-1]),
+        "node": Path(settings["node_bin"]) / f"node{PROGRAM}",
+        "ffmpeg": Path(engine.tool(settings, "ffmpeg")),
+        "ffprobe": Path(engine.tool(settings, "ffprobe")),
         "chrome": Path(settings["chrome"]),
         "studio": Path(settings["studio"]),
     }
@@ -383,7 +360,7 @@ def parser() -> argparse.ArgumentParser:
     goes = does.add_parser("move", help="put a file of the library in another folder")
     goes.add_argument("file")
     goes.add_argument("folder", nargs="?", help="left out, the library itself")
-    does.add_parser("path", help="where a file is on this Mac").add_argument("file")
+    does.add_parser("path", help="where a file is on this computer").add_argument("file")
     does.add_parser("drop", help="put a file of the library in the studio's bin").add_argument("file")
     verb = verbs.add_parser("add", help="give a video a file from anywhere, with the script and the data it was made from, and print the src for its layer; done again after a redraw, it goes in place of the one before")
     verb.add_argument("slug")
@@ -431,7 +408,7 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("--captions", action="store_true", help="put the words in a captions layer, timed to the voice")
     verb = verbs.add_parser("voices", help="the voices to speak with, the person's own from ElevenLabs first")
     does = verb.add_subparsers(dest="does")
-    does.add_parser("connect", help="for the person: type the ElevenLabs key, which goes into the keychain")
+    does.add_parser("connect", help="for the person: type the ElevenLabs key, which goes into the keychain, or the Credential Manager of Windows")
     does.add_parser("disconnect")
     verb = verbs.add_parser("export", help="the files to upload, checked for each app")
     verb.add_argument("slug")
@@ -697,9 +674,9 @@ def tell_media(args, settings: dict, studio: Studio) -> None:
             path = Path(name).expanduser()
             if not path.is_file():
                 path = media.find(studio, name)
-            print(media.add(studio, path, args.folder).relative_to(studio.root))
+            print(media.add(studio, path, args.folder).relative_to(studio.root).as_posix())
     elif args.does == "move":
-        print(media.move(studio, args.file, args.folder).relative_to(studio.root))
+        print(media.move(studio, args.file, args.folder).relative_to(studio.root).as_posix())
     else:
         media.drop(studio, args.file)
     tell(settings, {"type": "media"})
@@ -1132,7 +1109,8 @@ def run(args, settings: dict) -> None:
         from .server import serve
         serve(settings)
     elif args.verb == "setup":
-        set_up(settings)
+        from .render import get_browser
+        get_browser(settings)
     elif args.verb == "stop":
         stop(settings)
     elif args.verb == "doctor":
@@ -1140,6 +1118,7 @@ def run(args, settings: dict) -> None:
 
 
 def main() -> None:
+    in_utf8()
     args = parser().parse_args()
     try:
         if args.verb == "skill":

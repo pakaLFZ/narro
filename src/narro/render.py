@@ -3,8 +3,10 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 from fractions import Fraction
 from html.parser import HTMLParser
 from pathlib import Path
@@ -14,6 +16,7 @@ from PIL import Image, ImageDraw
 from . import film as films
 from . import trace
 from .store import Refused, Studio, now, write_json
+from .system import GENTLY, PROGRAM, WINDOWS, alive, locked, nice, put_link, stop
 
 STRIP_PICTURES = 24
 PROGRESS = "@hf-progress "
@@ -23,15 +26,52 @@ AAC_RATE = "256k"
 BT709 = "out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 
+# The engine stays for minutes after a still, to be quicker with the next. On Windows it would hold the app's own files.
+KEEP_NOTHING_RUNNING = {
+    "HYPERFRAMES_NO_WARM_CHECK": "1",
+} if WINDOWS else {}
+
+
+class NoBrowser(Refused):
+    pass
+
+
 def browser(settings: dict) -> str:
     if not Path(settings["chrome"]).is_file():
-        raise Refused("The part that draws videos, Chrome Headless Shell from Google, is not on this Mac yet. The app gets it when it opens and is online; try again in a few minutes.")
+        raise NoBrowser("To draw videos, narro needs Chrome Headless Shell from Google once, about 100 MB. `narro setup` gets it.")
     return settings["chrome"]
+
+
+def get_browser(settings: dict) -> None:
+    """Gets the browser that draws the frames, for the app that holds everything else. What stands at "chrome" is a line that starts it, on Windows a link to its folder, so its place stays the same when the browser is a newer one."""
+    place = Path(settings["chrome"])
+    with locked(Path(settings["studio"]) / ".browser.lock"):
+        if place.is_file():
+            return
+        environ = os.environ | {
+            "PATH": os.pathsep.join([settings["node_bin"], os.environ["PATH"]]),
+            "HYPERFRAMES_NO_TELEMETRY": "1",
+            "DO_NOT_TRACK": "1",
+        }
+        command = [*engine_command(settings), "browser"]
+        got = subprocess.run([*command, "ensure"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        told = subprocess.run([*command, "path"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        found = Path(told.stdout.strip().split("\n")[-1])
+        if told.returncode or not found.is_file():
+            print((got.stdout + got.stderr)[-800:], file=sys.stderr)
+            raise Refused("Chrome Headless Shell did not come. Connect to the internet and try again.")
+        if WINDOWS:
+            put_link(place.parent, found.parent)
+            return
+        part = place.with_suffix(".part")
+        part.write_text(f"#!/bin/sh\nexec {shlex.quote(str(found))} \"$@\"\n")
+        part.chmod(0o755)
+        part.replace(place)
 
 
 def environment(settings: dict) -> dict:
     return os.environ | {
-        "PATH": f"{settings['node_bin']}:{settings['ffmpeg_bin']}:{os.environ['PATH']}",
+        "PATH": os.pathsep.join([settings["node_bin"], settings["ffmpeg_bin"], os.environ["PATH"]]),
         "HYPERFRAMES_FFMPEG_PATH": tool(settings, "ffmpeg"),
         "HYPERFRAMES_FFPROBE_PATH": tool(settings, "ffprobe"),
         "HYPERFRAMES_BROWSER_PATH": browser(settings),
@@ -40,15 +80,18 @@ def environment(settings: dict) -> dict:
         "DO_NOT_TRACK": "1",
         "HYPERFRAMES_NO_UPDATE_CHECK": "1",
         "HYPERFRAMES_SKIP_SKILLS": "1",
-    }
+    } | KEEP_NOTHING_RUNNING
 
 
-def engine_command(settings: dict) -> str:
-    return str(Path(settings["engine"]) / "node_modules" / ".bin" / "hyperframes")
+def engine_command(settings: dict) -> list:
+    modules = Path(settings["engine"]) / "node_modules"
+    if WINDOWS:
+        return [str(Path(settings["node_bin"]) / "node.exe"), str(modules / "hyperframes" / "bin" / "hyperframes.mjs")]
+    return [str(modules / ".bin" / "hyperframes")]
 
 
 def tool(settings: dict, name: str) -> str:
-    return str(Path(settings["ffmpeg_bin"]) / name)
+    return str(Path(settings["ffmpeg_bin"]) / f"{name}{PROGRAM}")
 
 
 class SceneReader(HTMLParser):
@@ -157,8 +200,8 @@ def engine_options(draft: bool, capped: bool) -> list:
 
 
 def run_engine(settings: dict, script: Path, target: Path, draft: bool, progress, capped: bool = False) -> None:
-    command = ["nice", "-n", "5", engine_command(settings), "render", str(script), "-o", str(target), "--workers", str(settings["workers"]), *engine_options(draft, capped)]
-    process = subprocess.Popen(command, env=environment(settings), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    command = [*nice(5), *engine_command(settings), "render", str(script), "-o", str(target), "--workers", str(settings["workers"]), *engine_options(draft, capped)]
+    process = subprocess.Popen(command, env=environment(settings), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **GENTLY)
     log = []
     shown = -1
     try:
@@ -170,7 +213,7 @@ def run_engine(settings: dict, script: Path, target: Path, draft: bool, progress
                     shown = percent
                     progress(percent)
     except BaseException:
-        process.terminate()
+        stop(process.pid)
         process.wait()
         raise
     if process.wait() or not target.exists():
@@ -220,12 +263,9 @@ def clear_abandoned(target: Path) -> None:
     mark = target / "render.pid"
     if not mark.exists():
         return
-    try:
-        os.kill(int(mark.read_text()), 0)
-    except (ProcessLookupError, ValueError):
+    maker = mark.read_text()
+    if not maker.isdigit() or not alive(int(maker)):
         shutil.rmtree(target)
-    except PermissionError:
-        pass
 
 
 def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool = False, progress=lambda percent: None, whole: bool = False) -> dict:
@@ -240,7 +280,7 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
     if not film:
         if not (script / "index.html").exists():
             raise Refused(f"{script} has neither film.json nor index.html.")
-        lint = subprocess.run([engine_command(settings), "lint", str(script)], env=environment(settings), capture_output=True, text=True)
+        lint = subprocess.run([*engine_command(settings), "lint", str(script)], env=environment(settings), capture_output=True, text=True)
         if lint.returncode:
             raise Refused(f"The script has errors:\n{lint.stdout}{lint.stderr}")
     versions = studio.versions(slug)
@@ -346,7 +386,7 @@ def glimpse(settings: dict, studio: Studio, slug: str, moments: list, target: Pa
     else:
         shutil.copytree(folder / "script", room)
     asked = ",".join(f"{moment:g}" for moment in moments)
-    command = [engine_command(settings), "snapshot", str(room), "--at", asked, "--no-end", "--keep", "-o", str(target / "stills")]
+    command = [*engine_command(settings), "snapshot", str(room), "--at", asked, "--no-end", "--keep", "-o", str(target / "stills")]
     result = subprocess.run(command, env=environment(settings), stdin=subprocess.DEVNULL, capture_output=True, text=True)
     pictures = []
     for moment in moments:

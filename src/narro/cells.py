@@ -65,7 +65,7 @@ def why_whole(film: dict, folder: Path) -> str:
 def maker_digest(settings: dict, folder: Path, draft: bool) -> str:
     """What draws and encodes: the engine and its settings, the browser, ffmpeg, and the files every page loads."""
     digest = hashlib.sha256(" ".join([platform.platform(), *engine.engine_options(draft, True)]).encode())
-    for path in (Path(settings["engine"]) / "package-lock.json", Path(settings["chrome"]), Path(engine.tool(settings, "ffmpeg")), folder / "stage.js", folder / "gsap.min.js", folder / "inter.woff2"):
+    for path in (Path(settings["engine"]) / "package-lock.json", Path(engine.browser(settings)), Path(engine.tool(settings, "ffmpeg")), folder / "stage.js", folder / "gsap.min.js", folder / "inter.woff2"):
         digest.update(file_digest(path).encode())
     return digest.hexdigest()
 
@@ -206,7 +206,7 @@ def join_cells(settings: dict, cells: list, fps: int, target: Path) -> None:
         path = str(piece["video"].resolve()).replace("'", "'\\''")
         lines += [f"file '{path}'", f"inpoint {(piece['begin'] + 0.5) / fps:.6f}", f"outpoint {(piece['until'] - 0.5) / fps:.6f}"]
     listing = target.with_suffix(".txt")
-    listing.write_text("\n".join(lines))
+    listing.write_text("\n".join(lines), newline="\n")
     command = [engine.tool(settings, "ffmpeg"), "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-map", "0:v:0", "-c", "copy"]
     command += ["-bsf:v", f"filter_units=remove_types=7-8,setts=ts=N/({fps}*TB):duration=1/({fps}*TB)", str(target)]
     subprocess.run(command, check=True)

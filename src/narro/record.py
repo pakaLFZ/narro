@@ -4,7 +4,6 @@ Recording is done by "narro recorder", a small Mac app of its own (desktop/recor
 Drawing the pointer afterwards, smoothed by a spring and with zooms to the clicks, follows Screenize (https://github.com/syi0808/screenize) and Reframed (https://github.com/jkuri/reframed).
 """
 import json
-import os
 import subprocess
 import tempfile
 import time
@@ -13,9 +12,11 @@ from pathlib import Path
 import numpy as np
 
 from .store import Refused
+from .system import WINDOWS, alive
 
 INSTALLED = Path("/Applications/narro.app/Contents/Resources/narro recorder.app")
 PERMISSION = "macOS does not let narro see the screen yet. Open System Settings, Privacy & Security, Screen & System Audio Recording, turn on \"narro recorder\", then record again."
+ON_WINDOWS = "narro does not record the screen on Windows yet. Record with the Snipping Tool, then add the video to the film."
 ANSWER_SECONDS = 15
 FINISH_SECONDS = 60
 
@@ -33,6 +34,8 @@ ROOM = 0.3
 
 
 def recorder(settings: dict) -> Path:
+    if WINDOWS:
+        raise Refused(ON_WINDOWS)
     place = Path(settings.get("recorder") or INSTALLED).expanduser()
     if not place.exists():
         raise Refused(f"There is no narro recorder at {place}. Build it with desktop/recorder/build.sh and put its place in the config as \"recorder\".")
@@ -68,14 +71,6 @@ def choices(settings: dict) -> dict:
     if not found["allowed"]:
         raise Refused(PERMISSION)
     return found
-
-
-def alive(process: int) -> bool:
-    try:
-        os.kill(process, 0)
-    except OSError:
-        return False
-    return True
 
 
 def state(folder: Path) -> dict:

@@ -8,12 +8,16 @@
 body { margin: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #fafafa; color: #4d4d4d; font: 13px/1.5 -apple-system, system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
 #said { max-width: 60ch; padding: 0 24px; white-space: pre-wrap; text-align: center; -webkit-user-select: text; user-select: text; }
 button { font: inherit; font-weight: 500; padding: 6px 14px; border: 0; border-radius: 6px; background: #000000; color: #ffffff; }
-@media (prefers-color-scheme: dark) { body { background: #181818; color: #bdbdbd; } button { background: #f2f2f2; color: #111111; } }
+#close { position: fixed; inset: 0 0 auto auto; display: grid; place-items: center; width: 46px; height: 40px; padding: 0; border-radius: 0; background: none; color: inherit; }
+#close:hover { background: #c42b1c; color: #ffffff; }
+[hidden] { display: none !important; }
+@media (prefers-color-scheme: dark) { body { background: #181818; color: #bdbdbd; } #again { background: #f2f2f2; color: #111111; } }
 </style>
 </head>
 <body data-tauri-drag-region>
 <div id="said">Opening narro…</div>
-<button id="again" hidden>Try again</button>
+<button id="again" hidden>Start again</button>
+<button id="close" aria-label="Close" hidden><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" aria-hidden="true"><path d="m0.5 0.5 9 9M9.5 0.5l-9 9"/></svg></button>
 <script>
 const { invoke } = window.__TAURI__.core;
 const said = document.getElementById("said");
@@ -29,6 +33,9 @@ async function open() {
   }
 }
 again.addEventListener("click", open);
+const close = document.getElementById("close");
+close.hidden = !navigator.userAgent.includes("Windows");
+close.addEventListener("click", () => invoke("plugin:window|close", { label: "main" }));
 open();
 </script>
 </body>

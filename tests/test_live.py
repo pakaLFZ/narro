@@ -16,6 +16,7 @@ from playwright.sync_api import sync_playwright
 from narro import live
 from narro.config import load
 from narro.demo import GPU, Quiet
+from narro.render import tool
 from narro.store import Refused
 
 PAGES = Path(__file__).parent
@@ -61,7 +62,7 @@ def app(tmp_path_factory):
 
 
 def pictures(video, wide, high):
-    command = [str(Path(load()["ffmpeg_bin"]) / "ffmpeg"), "-v", "error", "-i", str(video), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    command = [tool(load(), "ffmpeg"), "-v", "error", "-i", str(video), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     raw = subprocess.run(command, capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(-1, high, wide, 3)
 

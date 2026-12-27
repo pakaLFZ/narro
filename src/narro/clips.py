@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .render import tool
 from .store import Refused
+from .system import GENTLY, WINDOWS, nice
 
 COPIED = {".mp4", ".mov", ".m4v"}
 KINDS = COPIED | {".webm"}
@@ -29,6 +30,7 @@ FIT = f"scale=w='min({LONGEST_SIDE},iw)':h='min({LONGEST_SIDE},ih)':force_origin
 RATE = ["-maxrate", f"{MOST_MEGABITS}M", "-bufsize", f"{MOST_MEGABITS}M"]
 HARDWARE = ["-c:v", "h264_videotoolbox", "-q:v", "65", *RATE]
 SOFTWARE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", *RATE]
+ENCODERS = [SOFTWARE] if WINDOWS else [HARDWARE, SOFTWARE]
 
 
 @dataclass(frozen=True)
@@ -88,7 +90,7 @@ def snapshot(clip: Path, target: Path) -> None:
     if sys.platform == "darwin":
         if ctypes.CDLL(None).clonefile(os.fsencode(clip), os.fsencode(target), 0) == 0:
             return
-    elif subprocess.run(["cp", "--reflink=auto", str(clip), str(target)], capture_output=True).returncode == 0:
+    elif not WINDOWS and subprocess.run(["cp", "--reflink=auto", str(clip), str(target)], capture_output=True).returncode == 0:
         return
     shutil.copyfile(clip, target)
 
@@ -111,10 +113,10 @@ def make_copy(settings: dict, clip: Path, made: Path) -> None:
     if see_through(settings, clip):
         return
     part = made.with_suffix(f".{os.getpid()}.part")
-    for encoder in (HARDWARE, SOFTWARE):
-        command = ["nice", tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(clip), "-map", "0:v:0", "-map", "0:a:0?", "-c:a", "aac", "-vf", FIT, *encoder]
+    for encoder in ENCODERS:
+        command = [*nice(), tool(settings, "ffmpeg"), "-v", "error", "-y", "-i", str(clip), "-map", "0:v:0", "-map", "0:a:0?", "-c:a", "aac", "-vf", FIT, *encoder]
         command += ["-g", str(KEY_FRAME_EVERY), "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4", str(part)]
-        if subprocess.run(command, stdin=subprocess.DEVNULL).returncode == 0:
+        if subprocess.run(command, stdin=subprocess.DEVNULL, **GENTLY).returncode == 0:
             os.utime(part)
             part.replace(made)
             return

@@ -1,5 +1,5 @@
 /* The picture being worked on: played with its sound, and changed by hand on the frame. */
-import { $, api, el, iconButton, openMenu, post, toast, within } from "./ui.js";
+import { $, api, el, freely, iconButton, openMenu, post, row, toast, within } from "./ui.js";
 import { chooseMedia } from "./media.js";
 import { drawInk, setTool, toolButtons, undoMark, writing } from "./comment.js";
 import { canRedo, canUndo, change, desk, freeId, gesture, isPoster, layerOf, onChange, pick, pickedLayers, redo, settle, short, tell, toFrame, undo, upload, valued } from "./film.js";
@@ -515,7 +515,7 @@ function dragLayers(event, ids) {
       else across = 0;
     }
     guides = [];
-    if (desk.snapping && !next.metaKey) {
+    if (desk.snapping && !freely(next)) {
       const x = pull([left + across, (left + right) / 2 + across, right + across], targets.x);
       const y = pull([top + down, (top + bottom) / 2 + down, bottom + down], targets.y);
       if (x) { across += x.away; guides.push(["x", x.target]); }
@@ -1188,7 +1188,7 @@ export function addKeys(layer, names) {
 export function drawTools() {
   const hair = () => el("i", { class: "hair" });
   const guidesOn = document.body.dataset.guides === "on";
-  const wide = innerWidth >= 900;
+  const wide = !row.folds;
   const [arrow, eraser] = toolButtons(["arrow", "eraser"]);
   drawInk();
   $("tools").replaceChildren(...toolButtons(["cursor", "region", "pen", "box"]),

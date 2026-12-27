@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from narro import demo, film
+from narro import demo, film, render
 from narro.config import load
 from narro.store import Refused
 
@@ -48,7 +48,7 @@ STEPS = [
 
 
 def tool(name):
-    return str(Path(load()["ffmpeg_bin"]) / name)
+    return render.tool(load(), name)
 
 
 def pictures(video):
