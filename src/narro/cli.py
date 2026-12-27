@@ -3,7 +3,6 @@ import argparse
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -16,7 +15,7 @@ from . import bank, trace
 from .config import ConfigError, load
 from .film import RATES
 from .store import SLUG, Refused, Studio, new_id, now
-from .system import APART, PROGRAM, WINDOWS, in_utf8, put_link, stop as stop_process
+from .system import APART, PROGRAM, in_utf8, quoted, stop as stop_process
 
 START_SECONDS = 10
 BEATS_A_LINE = 12
@@ -100,8 +99,9 @@ def clock(seconds: float) -> str:
 def as_typed(slug: str) -> str:
     """This very command, to make the same thing again for whichever film holds the record."""
     verb, *words = sys.argv[1:]
-    words[words.index(slug)] = "{video}"
-    return shlex.join(["narro", verb, *words]).replace("'{video}'", "{video}", 1)
+    line = [quoted(word) for word in ["narro", verb, *words]]
+    line[words.index(slug) + 2] = "{video}"
+    return " ".join(line)
 
 
 def print_sources(studio: Studio, slug: str, note: dict) -> None:
@@ -190,31 +190,6 @@ def wait(settings: dict, studio: Studio, slug) -> None:
                 print(f"{event['slug']}: the person sent notes. Read them with: narro notes {event['slug']}")
                 return
     raise Refused("The reviewer stopped while waiting. `narro wait` starts it again.")
-
-
-def set_up(settings: dict) -> None:
-    """Gets the browser that draws the frames, for the app that holds everything else. What stands at "chrome" is a line that starts it, on Windows a link to its folder, so its place stays the same when the browser is a newer one."""
-    from . import render as engine
-    place = Path(settings["chrome"])
-    if place.is_file():
-        return
-    environ = os.environ | {
-        "PATH": os.pathsep.join([settings["node_bin"], os.environ["PATH"]]),
-        "HYPERFRAMES_NO_TELEMETRY": "1",
-        "DO_NOT_TRACK": "1",
-    }
-    command = [*engine.engine_command(settings), "browser"]
-    got = subprocess.run([*command, "ensure"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    told = subprocess.run([*command, "path"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    browser = Path(told.stdout.strip().split("\n")[-1])
-    if told.returncode or not browser.is_file():
-        raise Refused(f"The browser that draws the frames did not come:\n{(got.stdout + got.stderr)[-800:]}")
-    if WINDOWS:
-        return put_link(place.parent, browser.parent)
-    part = place.with_suffix(".part")
-    part.write_text(f"#!/bin/sh\nexec {shlex.quote(str(browser))} \"$@\"\n")
-    part.chmod(0o755)
-    part.replace(place)
 
 
 def stop(settings: dict) -> None:
@@ -1090,7 +1065,8 @@ def run(args, settings: dict) -> None:
         from .server import serve
         serve(settings)
     elif args.verb == "setup":
-        set_up(settings)
+        from .render import get_browser
+        get_browser(settings)
     elif args.verb == "stop":
         stop(settings)
     elif args.verb == "doctor":

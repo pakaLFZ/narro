@@ -100,7 +100,7 @@ export const within = (value, low, high) => Math.min(high, Math.max(low, value))
 export async function post(path, body) {
   const answer = await fetch(api(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const said = await answer.json().catch(() => ({ error: `The server answered ${answer.status}.` }));
-  if (!answer.ok) throw new Error(said.error);
+  if (!answer.ok) throw Object.assign(new Error(said.error), { needs: said.needs });
   return said;
 }
 

@@ -14,6 +14,8 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The traffic lights stand on the centre line of the editor's top row, over the list (src/narro/web/app.css, --lights).
 #[cfg(target_os = "macos")]
 const TRAFFIC_LIGHTS: (f64, f64) = (13.0, 22.0);
+/// The app's own page (../loading), at the address each system gives it.
+const START_PAGE: &str = if cfg!(windows) { "http://tauri.localhost/index.html" } else { "tauri://localhost/index.html" };
 const LOOK_EVERY: Duration = Duration::from_secs(3);
 const ANSWER_WITHIN: Duration = Duration::from_secs(1);
 const MOST_MISSES: u32 = 3;
@@ -76,11 +78,11 @@ fn plain(path: PathBuf) -> PathBuf {
     }
 }
 
-/// The app may have been moved since it was last open, so the places inside it are written each time. What the person set stays.
+/// What narro runs on lies beside the app, or in the folder NARRO_PARTS names. The app may have been moved since it was last open, so the places inside it are written each time. What the person set stays.
 fn own_narro(app: &AppHandle, home: &Path) -> Result<Narro, String> {
     let inside = plain(app.path().resource_dir().map_err(|reason| reason.to_string())?);
     let kept = app.path().app_config_dir().map_err(|reason| reason.to_string())?;
-    let parts = inside.join("narro");
+    let parts = std::env::var_os("NARRO_PARTS").map(PathBuf::from).unwrap_or_else(|| inside.join("narro"));
     if !parts.exists() {
         return Err(format!("narro is not set up yet: {} is missing.", home.join(".config/narro/config.json").display()));
     }
@@ -125,7 +127,8 @@ async fn open_editor(app: AppHandle) -> Result<Url, String> {
     let url = narro.address()?;
     *app.state::<Editor>().0.lock().unwrap() = Some(url.clone());
     if app.manage(narro.clone()) {
-        if narro.own {
+        // On Windows the editor asks first, when a video is drawn for the first time.
+        if narro.own && cfg!(not(windows)) {
             let getting = narro.clone();
             std::thread::spawn(move || getting.run("setup"));
         }
@@ -140,7 +143,7 @@ fn show(app: &AppHandle, url: &Url) -> Result<(), String> {
     window.navigate(url.clone()).map_err(|reason| reason.to_string())
 }
 
-/// A server that has stopped is started again. The page finds it by itself, as the address stays the same.
+/// A server that has stopped is started again. The page finds it by itself, as the address stays the same. One that does not start gives way to the first page, which says why and offers to start it again.
 fn keep_answering(app: AppHandle, narro: Narro) {
     let mut misses = 0;
     loop {
@@ -154,7 +157,13 @@ fn keep_answering(app: AppHandle, narro: Narro) {
         misses = 0;
         match narro.address() {
             Ok(now) if now != url => drop(show(&app, &now)),
-            _ => {}
+            Ok(_) => {}
+            Err(_) => {
+                *app.state::<Editor>().0.lock().unwrap() = None;
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.navigate(Url::parse(START_PAGE).unwrap());
+                }
+            }
         }
     }
 }

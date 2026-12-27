@@ -13,6 +13,7 @@ from PIL import Image
 from narro import find, media, trace
 from narro import render as engine
 from narro.store import Refused, Studio
+from narro.system import quoted
 
 DRAW = """import csv, sys
 from PIL import Image
@@ -75,7 +76,7 @@ def test_a_chart_is_added_traced_and_found_with_one_command_each(desk, desktop):
     assert (source["script"], source["sha256"]) == ("chart.py", trace.digest_of(desktop / "chart.py"))
     assert source["inputs"] == [{"file": "energies.csv", "sha256": trace.digest_of(desktop / "data" / "energies.csv")}]
     assert (entry["traced"], entry["changed"], entry["start"], entry["end"]) == (True, [], 3, 5)
-    assert entry["again"] == f"cd {desktop} && python chart.py data/energies.csv chart.png"
+    assert entry["again"] == f"cd {quoted(desktop.as_posix())} && python chart.py data/energies.csv chart.png"
     [hit] = json.loads(narro("find", "0.674", "--json"))["found"]
     assert (hit["video"], hit["kind"], hit["start"], hit["layers"][0]["id"]) == ("clip", "data", 3, "chart")
     assert (hit["where"], hit["text"], hit["rounded"]) == ("media/chart.png < energies.csv:2", "site=B2, molecule=C2H6, energy=-0.67412", True)
@@ -92,6 +93,9 @@ def test_nothing_in_the_film_tells_whose_computer_it_was(tmp_path, desktop):
     for private in (str(home), home.name, str(tmp_path), "abc123"):
         assert private not in record
     assert json.loads(record)["command"].startswith("TOKEN=HIDDEN python chart.py --in=data/energies.csv > log.txt")
+    for path in (r"C:\Users\Someone\work\chart.py", "C:/Users/Someone/work/chart.py", r"\\server\Someone\chart.py", r"--in=C:\Users\Someone\chart.py"):
+        assert trace.travelling(f"python {path} a.csv", desktop, {}) == f"python {'--in=' if '--in' in path else ''}chart.py a.csv"
+    assert trace.travelling(f"python '{home / 'x.py'}' {home.as_posix()}/data", desktop, {}) == "python x.py data"
     assert trace.clean_address("https://me:pw@a.org/b.png?size=2&X-Amz-Signature=9&api_key=1") == "https://a.org/b.png?size=2"
 
 

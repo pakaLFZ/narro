@@ -1,4 +1,5 @@
 # Builds narro for Windows: a folder with narro.exe and all that it runs on, which works from anywhere, and that folder as a zip in desktop/published.
+# narro.exe finds the inner folder narro beside itself, or where NARRO_PARTS says.
 # Needs uv, Bun, Rust and Node, and toolchain/ as README.md says how to fill it. Installs and publishes nothing.
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -13,6 +14,7 @@ function Run($program) {
     if ($LASTEXITCODE) { throw "$program stopped with $LASTEXITCODE" }
 }
 
+if (-not (Test-Path "$root\toolchain\engine\package-lock.json")) { throw "Install the engine in toolchain\engine with npm, as README.md says: narro reads npm's package-lock.json." }
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 foreach ($folder in "bin", "node\bin", "ffmpeg", "licences") { New-Item (Join-Path $to $folder) -ItemType Directory | Out-Null }
 
@@ -30,12 +32,14 @@ Run uv pip install --quiet --python "$to\python\python.exe" --break-system-packa
 Remove-Item $made -Recurse -Force
 Remove-Item "$to\python\Scripts" -Recurse -Force
 Remove-Item "$to\python\Lib\site-packages\narro-*.dist-info\direct_url.json"
+Get-ChildItem "$to\python\Lib\site-packages" -Recurse -Directory -Filter tests | Remove-Item -Recurse -Force
 Get-ChildItem "$to\python" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 Run "$to\python\python.exe" -m compileall -q --invalidation-mode unchecked-hash -s $to "$to\python\Lib"
 
 Copy-Item (Get-Command node.exe).Source "$to\node\bin\node.exe"
 Copy-Item "$root\toolchain\ffmpeg\ffmpeg.exe", "$root\toolchain\ffmpeg\ffprobe.exe" "$to\ffmpeg"
 Copy-Item "$root\toolchain\engine" "$to\engine" -Recurse
+Get-ChildItem "$to\engine\node_modules" -Recurse -File -Include *.map, *.d.ts, *.d.mts, *.d.cts | Remove-Item -Force
 Copy-Item "$root\skills\narro" "$to\skill" -Recurse
 Copy-Item "$here\narro.cmd" "$to\bin"
 
@@ -44,6 +48,9 @@ Copy-Item "$here\licences\GPL-3.0.txt", "$here\licences\Node.txt" "$to\licences"
 Copy-Item "$root\LICENSE" "$to\licences\narro.txt"
 Copy-Item "$to\python\LICENSE.txt" "$to\licences\Python.txt"
 & "$to\ffmpeg\ffmpeg.exe" -version | Set-Content "$to\licences\ffmpeg-build.txt"
+$texts = @(Get-Item "$to\licences\README.txt") + @(Get-ChildItem "$to\licences" -Exclude README.txt) + @(Get-ChildItem "$to\engine\node_modules", "$to\python\Lib\site-packages" -Recurse -File | Where-Object { $_.Name -match "^(licen[cs]e|copying|notice)" })
+$notices = foreach ($text in $texts) { "==== $($text.FullName.Substring($to.Length + 1))", (Get-Content $text.FullName -Raw -Encoding UTF8), "" }
+$notices | Set-Content "$app\NOTICES.txt" -Encoding UTF8
 
 Push-Location $here
 try {
@@ -57,5 +64,7 @@ Copy-Item "$here\src-tauri\target\release\narro.exe" $app
 
 $zip = Join-Path $out "narro-$version-windows-portable.zip"
 if (Test-Path $zip) { Remove-Item $zip }
+$longest = Get-ChildItem $app -Recurse | ForEach-Object { $_.FullName.Length - $out.Length } | Sort-Object -Descending | Select-Object -First 1
+"$([math]::Round((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB, the longest path $longest letters"
 Run "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C $out narro
 Get-FileHash $zip -Algorithm SHA256 | Format-List Path, Hash

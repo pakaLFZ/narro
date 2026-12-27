@@ -773,9 +773,24 @@ async function startRender() {
     rendering = 0;
     drawTop();
   } catch (reason) {
+    const again = exporting ? exportNow : startRender;
     exporting = false;
-    toast(reason.message);
+    tellWhy(reason, again);
   }
+}
+/* What draws the videos comes from Google once, when the person says so, and then what they asked for goes on. */
+function tellWhy(reason, again) {
+  if (reason.needs !== "browser") return toast(reason.message);
+  toast("To draw videos, narro needs Chrome Headless Shell from Google once, about 100 MB.", { label: "Get it", pick: () => getBrowser(again) });
+}
+async function getBrowser(again) {
+  toast("Getting it. narro goes on by itself once it is here.");
+  try {
+    await post("api/browser", {});
+  } catch (reason) {
+    return toast(reason.message, { label: "Try again", pick: () => getBrowser(again) });
+  }
+  again();
 }
 async function exportNow() {
   if (stale()) {
@@ -790,7 +805,7 @@ async function exportNow() {
     $("toast").hidden = true;
     showExport(made, $("export"));
   } catch (reason) {
-    toast(reason.message);
+    tellWhy(reason, exportNow);
   }
 }
 

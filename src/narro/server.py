@@ -205,6 +205,7 @@ class Kitchen:
         self.lock = threading.Lock()
 
     def start(self, slug: str, summary: str) -> None:
+        render.browser(self.settings)
         if not self.lock.acquire(blocking=False):
             raise Refused("A render is already running.")
         threading.Thread(target=self.cook, args=(slug, summary), daemon=True).start()
@@ -448,6 +449,9 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 if rest == "tell":
                     hub.tell(body)
                     return self.answer_json({"ok": True})
+                if rest == "api/browser":
+                    render.get_browser(settings)
+                    return self.answer_json({"ok": True})
                 if rest == "api/videos":
                     return self.answer_json(self.begin(body))
                 if rest == "api/library":
@@ -477,6 +481,8 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                         "slug": match[1],
                     })
                 return self.answer_json({"ok": True})
+            except render.NoBrowser as reason:
+                return self.answer_json({"error": str(reason), "needs": "browser"}, 400)
             except (Refused, json.JSONDecodeError) as reason:
                 return self.answer_json({"error": str(reason)}, 400)
             except (BrokenPipeError, ConnectionResetError):

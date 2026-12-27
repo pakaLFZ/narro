@@ -1,6 +1,7 @@
 """What Windows does in another way than macOS and Linux: locks, processes, files in use and names of files."""
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -135,6 +136,13 @@ def put_link(place: Path, folder: Path) -> None:
     if os.path.lexists(place):
         os.rmdir(place)
     _winapi.CreateJunction(str(folder), str(place))
+
+
+def quoted(word: str) -> str:
+    """A word as a command line takes it. Double quotes mean the same to cmd, PowerShell and Git Bash."""
+    if not WINDOWS:
+        return shlex.quote(word)
+    return word if re.fullmatch(r"[\w@%+=:,./-]+", word) else f'"{word}"'
 
 
 def in_utf8() -> None:

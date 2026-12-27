@@ -8,20 +8,19 @@ studio/.library/origins.json                                 where those files l
 
 A record holds names only, never a path of this computer. Its "source" has the form folio and canvae use: {"script", "sha256", "inputs": [{"file", "sha256"}]}.
 """
-import fcntl
 import hashlib
 import json
 import re
-import shlex
 import shutil
 import socket
 import uuid
 from datetime import datetime
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .store import LAYER_WORDS, Refused, Studio, now, write_json
+from .system import locked, quoted, replace
 
 ROOM = "made-from"
 SEAL = uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/pakaLFZ/narro#trace")
@@ -31,6 +30,8 @@ FONTS = (".woff2", ".ttf", ".otf")
 SECRET_FIELD = re.compile(r"token|key|sig|secret|password|auth|credential|session|^x-(amz|goog)-", re.IGNORECASE)
 SECRET_WORD = re.compile(r"((?:token|api[-_]?key|secret|password)[= ]+)(\"[^\"]*\"|'[^']*'|\S+)", re.IGNORECASE)
 WORD = re.compile(r"\"[^\"]*\"|'[^']*'|[^\s\"'=<>|;&()]+")
+WINDOWS_PATH = re.compile(r"(?<!\w)[A-Za-z]:[\\/][^\s'\":;,)]*|(?<![\w\\])\\\\[\w.$-]+\\[^\s'\":;,)]*")
+HOME_PATHS = {str(Path.home()), Path.home().as_posix(), str(Path.home()).replace("\\", "\\\\")}
 FULL_PATH = re.compile(r"(?<![\w.:/~])~?/[^\s'\":;,)]*")
 
 
@@ -92,8 +93,7 @@ def origins(studio: Studio) -> dict:
 
 def keep_origin(studio: Studio, record_id: str, origin: dict) -> None:
     path = origins_file(studio)
-    with open(path.with_name(".origins.lock"), "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locked(path.with_name(".origins.lock")):
         write_json(path, origins(studio) | {record_id: origin})
 
 
@@ -123,11 +123,14 @@ def travelling(command: str, folder: Path, names: dict) -> str:
         except (OSError, ValueError):
             known = None
         if known:
-            return shlex.quote(known)
+            return quoted(known)
         if path and path.is_absolute() and "\n" not in word:
-            return shlex.quote(path.name or "/")
+            return quoted(path.name or "/")
         return found[0]
-    command = WORD.sub(renamed, command).replace(str(Path.home()), "~")
+    command = WORD.sub(renamed, command)
+    for home in HOME_PATHS:
+        command = command.replace(home, "~")
+    command = WINDOWS_PATH.sub(lambda found: PureWindowsPath(found[0]).name or "/", command)
     command = FULL_PATH.sub(lambda found: found[0].rstrip("/").rpartition("/")[2] or "/", command)
     host = socket.gethostname()
     for own, instead in ((Path.home().name, "USER"), (host, "HOST"), (host.partition(".")[0], "HOST")):
@@ -223,7 +226,7 @@ def keep(studio: Studio, place: Path, kind: str, file: Path | None = None, layer
         write_json(fresh / "record.json", record)
         if place.exists():
             shutil.rmtree(place)
-        fresh.rename(place)
+        replace(fresh, place)
     finally:
         shutil.rmtree(fresh, ignore_errors=True)
     if files or command:
@@ -239,7 +242,8 @@ def home_named_in(place: Path, record: dict) -> list:
     """The kept files that name this computer's home folder: they are kept as they are, so the person may want to know."""
     found = []
     for name, inside in record.get("kept", {}).items():
-        if str(Path.home()).encode() in (place / inside).read_bytes():
+        words = (place / inside).read_bytes()
+        if any(home.encode() in words for home in HOME_PATHS):
             found.append(name)
     return found
 
@@ -322,13 +326,13 @@ def beside(file: Path) -> dict:
         facts["script"] = folder / script
         facts["command"] = source.get("command")
     elif script:
-        facts["source"] = {"script": Path(script).name}
+        facts["source"] = {"script": PureWindowsPath(script).name}
     for name, digest in inputs:
         if (folder / name).is_file() and digest_of(folder / name) == digest:
             facts["data"].append(folder / name)
         else:
             facts["told"].append({
-                "file": Path(name).name,
+                "file": PureWindowsPath(name).name,
                 "sha256": digest,
             })
     return facts
@@ -392,7 +396,8 @@ def again(record: dict, place: Path, slug: str, layer_id, known: dict):
     command = origin["command"] if here else record["command"]
     if not here and record["kind"] == "steps" and layer_id and "--into" not in command:
         command += f" --into {layer_id}"
-    return f"cd {shlex.quote(origin['folder'] if here else str(place))} && {command.replace('{video}', slug)}"
+    folder = Path(origin["folder"]) if here else place
+    return f"cd {quoted(folder.as_posix())} && {command.replace('{video}', slug)}"
 
 
 def script_of(studio: Studio, slug: str, number=None) -> Path:

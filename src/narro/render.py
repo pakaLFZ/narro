@@ -3,8 +3,10 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 from fractions import Fraction
 from html.parser import HTMLParser
 from pathlib import Path
@@ -14,7 +16,7 @@ from PIL import Image, ImageDraw
 from . import film as films
 from . import trace
 from .store import Refused, Studio, now, write_json
-from .system import GENTLY, NICE, PROGRAM, WINDOWS, alive, stop
+from .system import GENTLY, NICE, PROGRAM, WINDOWS, alive, locked, put_link, stop
 
 STRIP_PICTURES = 24
 PROGRESS = "@hf-progress "
@@ -24,10 +26,41 @@ AAC_RATE = "256k"
 BT709 = "out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 
+class NoBrowser(Refused):
+    pass
+
+
 def browser(settings: dict) -> str:
     if not Path(settings["chrome"]).is_file():
-        raise Refused("The part that draws videos, Chrome Headless Shell from Google, is not on this computer yet. The app gets it when it opens and is online; try again in a few minutes.")
+        raise NoBrowser("To draw videos, narro needs Chrome Headless Shell from Google once, about 100 MB. `narro setup` gets it.")
     return settings["chrome"]
+
+
+def get_browser(settings: dict) -> None:
+    """Gets the browser that draws the frames, for the app that holds everything else. What stands at "chrome" is a line that starts it, on Windows a link to its folder, so its place stays the same when the browser is a newer one."""
+    place = Path(settings["chrome"])
+    with locked(Path(settings["studio"]) / ".browser.lock"):
+        if place.is_file():
+            return
+        environ = os.environ | {
+            "PATH": os.pathsep.join([settings["node_bin"], os.environ["PATH"]]),
+            "HYPERFRAMES_NO_TELEMETRY": "1",
+            "DO_NOT_TRACK": "1",
+        }
+        command = [*engine_command(settings), "browser"]
+        got = subprocess.run([*command, "ensure"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        told = subprocess.run([*command, "path"], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        found = Path(told.stdout.strip().split("\n")[-1])
+        if told.returncode or not found.is_file():
+            print((got.stdout + got.stderr)[-800:], file=sys.stderr)
+            raise Refused("Chrome Headless Shell did not come. Connect to the internet and try again.")
+        if WINDOWS:
+            put_link(place.parent, found.parent)
+            return
+        part = place.with_suffix(".part")
+        part.write_text(f"#!/bin/sh\nexec {shlex.quote(str(found))} \"$@\"\n")
+        part.chmod(0o755)
+        part.replace(place)
 
 
 def environment(settings: dict) -> dict:
