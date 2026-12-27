@@ -26,6 +26,12 @@ AAC_RATE = "256k"
 BT709 = "out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 
+# The engine stays for minutes after a still, to be quicker with the next. On Windows it would hold the app's own files.
+KEEP_NOTHING_RUNNING = {
+    "HYPERFRAMES_NO_WARM_CHECK": "1",
+} if WINDOWS else {}
+
+
 class NoBrowser(Refused):
     pass
 
@@ -74,7 +80,7 @@ def environment(settings: dict) -> dict:
         "DO_NOT_TRACK": "1",
         "HYPERFRAMES_NO_UPDATE_CHECK": "1",
         "HYPERFRAMES_SKIP_SKILLS": "1",
-    }
+    } | KEEP_NOTHING_RUNNING
 
 
 def engine_command(settings: dict) -> list:
