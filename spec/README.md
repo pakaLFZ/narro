@@ -398,6 +398,7 @@ What made it stick, found by timing every call the page makes in the Mac's own W
 | Cause | What it did | What is done now |
 |---|---|---|
 | Going over to a light copy, the page copied the clip's old picture with `drawImage` to lay it on top | WebKit stops the whole page for 1.0 s for each clip it has not drawn yet. A film whose clips an agent had just made froze 3 or 4 times, 5 s in all, just after play was pressed | A second player is made ready beneath the old one, and takes its place once it shows the same moment. No picture is copied |
+| Each clip was told to play when its turn came | While there is sound WebKit asks the Mac's audio session for leave at each such call, also for a muted clip, and the page waits for the answer: 1 to 20 ms, and 4.0 s on a busy Mac | All clips are set going at speed 0 before the sound output opens. A clip's turn only gives it its speed |
 | Mix and light copies were begun when the film was opened | Play waited for the sound, and the copies were made while the film played | Both are made once a film has been left alone for 3 s, before anyone opens it. For a film opened sooner, the sound comes first and other films wait |
 | All clips were asked for at once, the first one seen sometimes last | WebKit opens [six connections](https://bugs.webkit.org/show_bug.cgi?id=32945) to one server, and all six were taken | The soonest needed clip is asked for first, at most 3 on their way, 4 not yet whole and 24 in all. One no longer needed is let go of as the [HTML standard](https://html.spec.whatwg.org/multipage/media.html#best-practices-for-authors-using-media-elements) advises, by taking its address away |
 | The comments and the timeline asked for places after they had changed the page | [Two full layouts](https://web.dev/articles/avoid-large-complex-layouts-and-layout-thrashing) with every frame, 85% of the page's script time | While the film plays, places are remembered, and what has not changed is not drawn again |
@@ -409,10 +410,25 @@ Memory, only where it costs no speed:
 - Leaving a film lets go of all its clips. The newest rendered version is read whole only once Review is opened.
 - Light copies that the film no longer uses are kept up to 1 GB for each film. Beyond that the oldest go, once they are over an hour old.
 
-MEASURED
+Before and after in the Mac's own WebKit (a 13-inch M1 with 16 GB), each film played from beginning to end by the same script, at a load of 11 to 22 before and 6 to 8 after. The three films are 128 to 130 s long, at 60 frames a second, with 8, 6 and 17 clips, in that order:
+
+| What | Before | After |
+|---|---|---|
+| Clips just made: the page stands still in the first 30 s of play | 0, 0 and 4.1 s | 0, 0 and 0 s |
+| Clips just made: from opening to playing | 4.6, 3.5 and 3.6 s | 2.7, 2.2 and 2.3 s |
+| Opening to the first picture | 843, 415 and 541 ms | 608, 227 and 331 ms |
+| Pressing play to moving | 34, 456 and 153 ms | 48, 209 and 123 ms |
+| A jump lands, median and worst | 28 and 42 ms | 30 and 36 ms |
+| Going to another scene, median and worst | 13 and 35 ms | 13 and 31 ms |
+| An edit is drawn, median | 32 ms | 33 ms |
+| The page's processor time for the three films | 172 s | 88 s |
+| The page's memory after each film | 857, 756 and 966 MB | 571, 526 and 538 MB |
+| The server's memory after a mix | 510 to 690 MB | 36 MB |
+
+- On a Mac kept very busy by other work (a load of 60 to 110) the old page stood still for up to 4.9 s and the picture for 5.7 s.
 
 - What films look and sound like has not changed: the mixes of the three films are the same byte for byte. `stage.js` is part of a cell's digest, so the first render of a film after this update draws all of it once.
-- Checked by `tests/test_playing.py` in Chrome and in WebKit: a film of nine new clips plays without standing still and takes no picture from a clip, the soonest needed clips are asked for first, nothing is laid out while playing, and mix and copies are there before the film is opened. The one-second stop itself shows only in the Mac's own WebKit, not in the one tests run, so the test counts the calls that cause it.
+- Checked by `tests/test_playing.py` in Chrome and in WebKit: a film of nine new clips plays without standing still and takes no picture from a clip, the soonest needed clips are asked for first, nothing is laid out while playing, no clip is told to play once the film moves, and mix and copies are there before the film is opened. The one-second stop itself shows only in the Mac's own WebKit, not in the one tests run, so the test counts the calls that cause it.
 
 ## Shadows
 
