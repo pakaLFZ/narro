@@ -3,7 +3,7 @@ import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const [parts, file] = process.argv.slice(2);
-const NOTICE = /^(licen[cs]e|copying|notice)/i;
+const NOTICE = /^(licen[cs]e|copying|notice)|-notice\./i;
 const all = (pattern) => globSync(pattern, { cwd: parts, withFileTypes: true }).filter((each) => each.isFile()).map((each) => join(each.parentPath, each.name)).sort();
 const named = (path) => path.slice(join(parts, "/").length).replaceAll("\\", "/");
 const texts = [join(parts, "licences", "README.txt"), ...all("licences/*").filter((path) => !path.endsWith("README.txt"))];
