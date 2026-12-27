@@ -34,6 +34,7 @@ cp "$here/narro.sh" "$to/bin/narro"
 chmod +x "$to/bin/narro"
 
 cp "$here/licences/README.txt" "$to/licences/"
+cp "$root/LICENSE" "$to/licences/narro.txt"
 cp "$here/licences/GPL-3.0.txt" "$to/licences/"
 cp "$to/python/lib/python3.12/LICENSE.txt" "$to/licences/Python.txt"
 cp "$here/licences/Node.txt" "$to/licences/"

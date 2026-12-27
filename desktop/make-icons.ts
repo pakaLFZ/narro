@@ -1,12 +1,25 @@
 // Renders icon.svg straight to every size the app needs: the macOS .icns through iconutil, and the PNGs Tauri lists.
 import sharp from "sharp";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
 const here = import.meta.dir;
 const icons = `${here}/src-tauri/icons`;
 const iconset = `${here}/src-tauri/target/icon.iconset`;
-const render = (size: number, file: string) => sharp(`${here}/icon.svg`, { density: (72 * size * 4) / 1024 }).resize(size, size).png().toFile(file);
+const source = readFileSync(`${here}/icon.svg`, "utf8");
+const PLACE = "translate(232 232) scale(23.3333)";
+const LINE = 'stroke-width="1.35"';
+if (!source.includes(PLACE) || !source.includes(LINE)) throw new Error("icon.svg is not drawn on the family's 24 grid");
+
+/** The drawing for one size, by the rule paperbank, canvae and folio share: larger with a line of at least 0.95 px up to 24 px, at least 1 px above. */
+function drawn(size: number): string {
+  const small = size <= 24;
+  const scale = small ? 30 : 23.3333;
+  const line = Math.max(1.35, ((small ? 0.95 : 1) * 1024) / size / scale);
+  const at = 512 - 12 * scale;
+  return source.replace(PLACE, `translate(${at} ${at}) scale(${scale})`).replace(LINE, `stroke-width="${line.toFixed(3)}"`);
+}
+const render = (size: number, file: string) => sharp(Buffer.from(drawn(size)), { density: (72 * size * 4) / 1024 }).resize(size, size).png().toFile(file);
 
 rmSync(iconset, { recursive: true, force: true });
 mkdirSync(iconset, { recursive: true });

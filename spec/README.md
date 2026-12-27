@@ -19,6 +19,14 @@ Asked for by the user, 2026-12-26: "make a module on fornax that allows u to mak
 - The agent can pin a question to a moment.
 - A comment reaches the agent as soon as it is written. `narro wait` blocks on the server's event stream and does not poll. The page says whether an agent is listening.
 
+## The skill inside the command
+
+"ideally all app have skills built inside them so that no skills file is enough" (2026-12-28).
+
+- `narro skill` prints the start of the guide for an agent, at most 8 KB, with its list of topics; `narro skill TOPIC` prints one, `narro skill all` everything. It needs no config, no network and no skill file.
+- `narro --help`, and `narro` alone, say `Agents: run "narro skill" first` on the second line. A refusal ends with the topic that explains it, and `narro wait` names the guide once notes have come, on stderr.
+- One text: `skills/narro/SKILL.md`, for people who install a skill, and its copy `src/narro/skill.md`, which travels with the package. A heading `## <topic>: <title>` begins a topic. `tests/test_skill.py` holds both to it.
+
 ## Reviewer
 
 - For rendered versions: play, step by frame, speed, loop, filmstrip, scenes, note marks, version switch at the same moment.
@@ -44,9 +52,32 @@ Checked by `tests/test_loop.py`: a drawn note reaches the agent with its exact f
 
 - `desktop/` is a [Tauri](https://v2.tauri.app) app. It runs the installed `narro` command, named by `command` in the config, for the editor's address, and shows that page in its own window. `desktop/build.sh --install` puts it in `/Applications`.
 - The window shows only narro's own address; any other link opens in the browser. A second start brings the open window forward.
-- The icon is a clapperboard, drawn in `desktop/icon.svg`.
+- The icon is a video camera drawn by hand as one unbroken line that never touches itself, on the white tile, in one family with paperbank's, canvae's and folio's ("use this icon", user, 2026-12-28; before that a clapperboard). It is `desktop/icon.svg`; at 16 and 24 px it is drawn larger with a slightly thinner line, so the gaps stay open.
 - The style is folio's desktop app's; see Layout.
 - Checked by: the editor's tests can run in the app's kind of browser engine with `NARRO_BROWSER=webkit`. The window itself has no automatic test.
+
+## The data inside the film
+
+"agents need to have full context of what I've been working on. Also, agents ... should be able to search the key data quickly and accurately. And then I should be able to tell the agent what I exactly want ... these three are the key components why I build the whole app ... one of the key design, that is all the data are stored inside the media, like in Folio and ... Canvia. And I think in Narrow we should have the same design as well. Which basically you can check. If it doesn't have it, add it." (user, 2026-12-28)
+
+| What was asked | How it is met |
+|---|---|
+| The data are inside the film | each media file, and each layer that draws itself, has a record of what made it in `script/made-from/`, with the script and the small data themselves beside it |
+| Full context | `narro notes NAME --context`: scenes, what is shown when, the data behind it, versions, what was asked before, open comments |
+| Search, quickly and accurately | `narro find WORDS` over one film or all: the layer, its seconds, and the row of the table |
+| Tell the agent exactly what is wanted | a comment on a layer brings its record: script, data, the line that makes it again, what has changed |
+
+- The rules are folio's and canvae's: `source` is `{"script", "sha256", "inputs": [{"file", "sha256"}]}`, file names only ([canvae, clipboard](https://github.com/pakaLFZ/canvae/blob/master/docs/clipboard.md)); a file over 5 MB (5 x 1024 x 1024 bytes) is not taken in ([folio, secondary data](https://github.com/pakaLFZ/folio/blob/main/spec/slides/secondary-data.md)); an untraced picture is said to be untraced, as a note ([folio, provenance](https://github.com/pakaLFZ/folio/blob/main/spec/hooks/provenance.md)).
+- The record also says how the file came: a script, the steps of a demo, a program and the item in it, an address, the person's own file, their recording, or a voice. It keeps the time, the file's own sha256, and the command. A file that only came from somewhere on the disk, and a clip joined from pictures whose script is not named, count as untraced.
+- The copies lie as they lay beside the script, and the command is rewritten to name them, so it runs from there on another computer. While the original script is still on this computer, `narro trace` gives the line as it was run here.
+- An exported MP4 says for each layer shown which script, data, program or address it is from, by name and sha256, as folio does in the PDFs it exports. No contents, commands, titles, spoken words or paths go in, because the film may be posted for anyone, and `--plain` leaves it all out. It is one `uuid` box after the last one, the kind that ISO 14496-12 keeps for a program's own use and tells readers to pass over, so the picture and the sound stay as they were to the byte. Apps that encode a video again lose it. A film with no record gets no box. A poster's PNG and PDF do not carry it yet.
+- What has changed since: the file against its record, the copies against theirs, and the originals on this computer against what was taken in. An original of the same size and time is not read again, so a large one costs nothing.
+- Where the originals lie, and the command as typed, are in `.library/origins.json` of the studio, which goes with no film. Keys and passwords in a command or an address are taken out of both.
+- A copy in the library, a duplicate, a template and a rendered version take the record along. A comment keeps the record as it was when it was written, and `narro notes` says when the picture has been made anew since.
+- A number is found as a number: 0.674 meets 0.6740 and -0.674, and a 0.67412 that rounds to it, which is said; not 10.674, and not the 6 in C2H6. With a sign, the sign counts.
+- The film format is as it was. A film from before has no record and works as it did.
+- Not there: a look inside `.npz`, `.xlsx` or other files that are not text; running the script for the agent; anything of this in the editor; the library's own files in `narro find`.
+- Checked by `tests/test_trace.py`: adding, tracing, a changed table, a film moved to another place where the kept command draws the same picture byte for byte, an old film, search, the comment, and that no path, name or key of this computer is in a record.
 
 ## Shorts, sound and music
 

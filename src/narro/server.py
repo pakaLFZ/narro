@@ -18,6 +18,7 @@ from . import film as films
 from . import comments, library, media, music, render, sound, stills, styles, voice
 from .clips import AT_ONCE, KINDS, LATER, Clips, clips_in, mark_of
 from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
+from .trace import keep, place_of
 
 WEB = Path(__file__).parent / "web"
 MAX_BODY = 4_000_000
@@ -254,7 +255,7 @@ def facts_of(settings: dict, path: Path, src: str) -> dict:
 
 def save_media(settings: dict, studio: Studio, slug: str, name: str, stream, length: int, room: str = "media") -> dict:
     """A file dropped on the editor, kept beside the film under a name nothing else has."""
-    name = media.film_name(name)
+    asked, name = Path(name).name, media.film_name(name)
     suffix = Path(name).suffix
     if suffix not in media.KINDS:
         raise Refused(f"narro takes pictures, videos, sounds and fonts, not {suffix or 'files without an ending'}.")
@@ -266,6 +267,7 @@ def save_media(settings: dict, studio: Studio, slug: str, name: str, stream, len
         receive(stream, length, part)
         made = facts_of(settings, part, f"{room}/{path.name}")
         part.replace(path)
+        keep(studio, place_of(path), "given", path, by="person", name=asked)
     finally:
         part.unlink(missing_ok=True)
     return made
@@ -671,6 +673,7 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub, larder: 
                 chosen = str(body.get("voice") or "af_heart")
                 name = f"voice-{secrets.token_hex(3)}.{'mp3' if chosen.startswith('eleven:') else 'wav'}"
                 lines = voice.speak(settings, clean_text(body.get("text")), chosen, folder / name)
+                keep(studio, place_of(folder / name), "voice", folder / name, by="person", voice=chosen, words=body["text"])
                 return render.media_facts(settings, folder / name) | {
                     "src": f"media/{name}",
                     "kind": "audio",

@@ -12,11 +12,12 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from . import film as films
+from . import trace
 from .store import Refused, Studio, now, write_json
 
 STRIP_PICTURES = 24
 PROGRESS = "@hf-progress "
-SOUND_FILES = {"music.json", "music"}
+NOT_PICTURE = {"music.json", "music", trace.ROOM}
 MOST_MEGABITS = 50
 AAC_RATE = "256k"
 BT709 = "out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
@@ -140,7 +141,7 @@ def picture_digest(folder: Path, film) -> str:
     else:
         paths = []
         for path in sorted(folder.rglob("*")):
-            if path.is_file() and path.relative_to(folder).parts[0] not in SOUND_FILES:
+            if path.is_file() and path.relative_to(folder).parts[0] not in NOT_PICTURE:
                 paths.append(path)
     for path in paths:
         digest.update(path.name.encode())
@@ -256,6 +257,7 @@ def render(settings: dict, studio: Studio, slug: str, summary: str, draft: bool 
         if film:
             lay_out(settings, film, slug, script, kept)
             write_json(kept / "film.json", film)
+            trace.pack(script, kept, film, used_media(film, script))
             for name in ("music.json", "music"):
                 if (script / name).is_dir():
                     shutil.copytree(script / name, kept / name)
@@ -396,7 +398,7 @@ def exports_folder(settings: dict, studio: Studio, slug: str) -> Path:
     return folder
 
 
-def export(settings: dict, studio: Studio, slug: str, number=None, cover: float = 0) -> dict:
+def export(settings: dict, studio: Studio, slug: str, number=None, cover: float = 0, plain: bool = False) -> dict:
     """The files to upload, and what each app will make of them."""
     film = studio.film(slug)
     if film and film["kind"] == "poster":
@@ -406,6 +408,8 @@ def export(settings: dict, studio: Studio, slug: str, number=None, cover: float 
     folder = exports_folder(settings, studio, slug)
     video = folder / f"{slug}-v{version['v']}.mp4"
     shutil.copy2(source, video)
+    if not plain:
+        trace.seal(video, trace.entries(studio, slug, version["v"]))
     picture = folder / f"{slug}-v{version['v']}-cover.jpg"
     seconds = max(0, (min(version["frames"] - 1, round(cover * version["fps"])) - 0.5) / version["fps"])
     subprocess.run([tool(settings, "ffmpeg"), "-v", "error", "-y", "-ss", f"{seconds:.4f}", "-i", str(source), "-frames:v", "1", "-q:v", "2", str(picture)], check=True)

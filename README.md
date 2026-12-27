@@ -107,11 +107,22 @@ When you review a rendered version: Space, the arrows (a frame, with Shift a sec
 
 ## Work with Claude
 
-Link the skill once: `ln -s "$PWD/skills/narro" ~/.claude/skills/narro`. Then ask for a video in plain words, or write a brief in the New form.
+Tell your agent: use narro, run `narro skill` first. The guide comes with the command, so there is no skill to install; as a file it is `skills/narro/SKILL.md` (`ln -s "$PWD/skills/narro" ~/.claude/skills/narro`). Then ask for a video in plain words, or write a brief in the New form.
 
 1. Choose Region (R), point at the picture and type, or drag a box, or draw first. Enter sends it. Claude gets your words with the place, the layer and the moment. This works on the film you are making and on a rendered version.
 2. "Claude is here" shows when it is listening; if it is not, ask it in the chat to read your comments.
 3. Its changes appear in the editor, and Undo takes them back. It marks a note fixed; only you mark it done, and only you approve a version.
+
+A film holds the script and the data behind its pictures, so you can ask "where is this number from?" about anything on the screen. A comment on a chart brings them along to Claude. In a terminal:
+
+```bash
+narro add NAME chart.png --script chart.py --data energies.csv --command "python chart.py energies.csv chart.png"
+narro trace NAME chart
+narro find 0.674
+narro notes NAME --context
+```
+
+The first puts a chart in with what made it, the second says what made it and what has changed since, the third finds a number over all your films with the layer and the seconds it is shown, and the last tells an agent everything about a film it has not seen. Scripts and data of up to 5 MB are copied into the film's folder, under `script/made-from`, and go where it goes. Larger data stays where it is; its path is noted on this Mac only. An exported MP4 carries only the names and checksums of what its pictures were made from, which `narro trace FILE.mp4` reads back; `narro export NAME --plain` leaves them out.
 
 Your taste is a list of what you like and what to avoid. Claude reads it before making anything and adds only what you said. You can add to it or strike things out.
 
