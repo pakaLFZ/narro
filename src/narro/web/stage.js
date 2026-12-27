@@ -547,7 +547,7 @@
         done = false;
         continue;
       }
-      if (!isShown(kept) || kept.media.readyState < 2) {
+      if (!isShown(kept) || kept.media.readyState === 0) {
         letGo(kept.media);
         continue;
       }
