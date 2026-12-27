@@ -283,6 +283,7 @@ input[type="range"] { width: 148px; accent-color: var(--ink); }
 
 /* notes, as folio's comments */
 #notes { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 8px 12px; }
+#notes > .word { align-self: start; margin-left: -12px; }
 .version { font-size: 12px; color: var(--ink-muted); }
 .version b { font-weight: 500; color: var(--ink); }
 .card { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; transition: border-color 120ms, background-color 120ms; }

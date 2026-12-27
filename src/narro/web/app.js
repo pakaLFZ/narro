@@ -846,6 +846,16 @@ async function copyPlace() {
   toast(`Copied ${text}`);
 }
 
+/* The line that tells an agent where the narro command is. A Mac has it in the app's own menu. */
+async function copyAgentLine() {
+  try {
+    await navigator.clipboard.writeText(await shell.invoke("agent_line"));
+    toast("Copied. Paste it to your agent.");
+  } catch (reason) {
+    toast(reason.message ?? reason);
+  }
+}
+
 /* ---- recording a window or the whole screen: the pointer is drawn afterwards, so it can glide and the view can follow it */
 let recording = null;
 let ticking;
@@ -1121,7 +1131,8 @@ function drawNotes() {
   list.replaceChildren(
     editing() || !current ? "" : el("div", { class: "version" }, el("b", {}, `Version ${current.v}. `), current.summary),
     notes.length ? "" : el("div", { class: "empty" }, "Choose Region (R), point at the picture and type. Claude gets the place, the moment and your words."),
-    ...notes.map(card));
+    ...notes.map(card),
+    shell && WINDOWS ? word("Copy a line for your agent", copyAgentLine, { kind: "quiet", icon: "copy" }) : "");
   list.scrollTop = top;
   if (typing) {
     $("reply")?.focus();

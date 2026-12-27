@@ -10,6 +10,7 @@ window.maximised = false;
 window.__TAURI_INTERNALS__ = { invoke: async (name) => {
   asked.push(name);
   if (name.endsWith("|internal_toggle_maximize")) { maximised = !maximised; dispatchEvent(new Event("resize")); }
+  if (name === "agent_line") return "Use narro: run `narro skill` first.";
   return name.endsWith("|is_maximized") ? maximised : false;
 } };
 """
@@ -40,6 +41,13 @@ def test_the_window_buttons_of_windows(desk, tmp_path):
             assert groups[0][1] < groups[1][0] and groups[1][1] < groups[2][0]
         page.set_viewport_size({"width": 720, "height": 480})
         page.screenshot(path=str(tmp_path / "small.png"))
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.set_viewport_size({"width": 1100, "height": 700})
+        page.locator("#tabs").get_by_role("button", name="Claude").click()
+        page.screenshot(path=str(tmp_path / "agent.png"))
+        page.get_by_role("button", name="Copy a line for your agent").click()
+        expect(page.locator("#toast")).to_contain_text("Paste it to your agent")
+        assert page.evaluate("navigator.clipboard.readText()") == "Use narro: run `narro skill` first."
         maximise.click()
         expect(ours.get_by_role("button", name="Restore")).to_be_visible()
         ours.get_by_role("button", name="Close").click()
@@ -55,4 +63,5 @@ def test_a_browser_and_a_mac_have_no_such_buttons(desk):
         page.goto(url)
         expect(page.locator("#left-tools")).to_be_visible()
         expect(page.locator("#window-buttons")).to_be_hidden()
+        assert page.get_by_role("button", name="Copy a line for your agent").count() == 0
         browser.close()
