@@ -311,22 +311,35 @@ Asked what narro lacks, the shared style was named first and the user picked it,
 
 "no select and comment tool? no tool at all?"
 
-The source is folio at its commit of 2026-12-26 (`spec/comments/region-comments.md`, `packages/web/src/comments`). The tools stand in the top row, in folio's order, in Edit and in Review alike.
+"we need to have a cursor mode that is default mode. And we need to have a drag and select mode"
+
+"there will be only one comment block no matter how many [squares] or line you have drawn, until that comment block has been written with comment and then [sent]"
+
+"when the tool is triggered, I can type whenever I want ... I don't need to drag to even type. The position of the cursor should also be recorded"
+
+"I also want the space button to be the escape thing as well. Like if the input bar is empty and I press space, that basically means exiting the thing"
+
+The first tools, the second row, the input and the conversations are the same in canvae, folio and narro. Their look comes from `src/narro/web/shared.js` and `shared.css`, copies of adnotae-ui's files that are not edited here. The tools stand in the top row, in Edit and in Review alike; Review has no Text, as nothing is added to a finished version.
 
 | Tool | Key | What it does |
 |---|---|---|
 | Select | V | choose, move and size layers; in Review, a click plays and pauses |
-| Region | R | the input follows the pointer, ready to type in; a drag takes a box, a click takes the layer under it, or the point on blank space |
-| Pen, Rectangle, Arrow | P B A | draw on the picture; the marks join the comment |
-| Eraser | E | touch a mark to remove it |
+| Region | R | a drag takes a box, a click takes the layer under it, or the point on blank space |
+| Pen, Box | P B | draw on the picture |
+| Text | T | adds words to the film, as before |
+| after the line: Arrow, add, Eraser | A, E | draw an arrow; add a shape, a picture and so on; touch a mark to remove it |
 
-- Enter sends at once. A press elsewhere sends what was written, or drops an empty one. Files are attached with the clip, by pasting or by dropping.
-- Lines on the picture show the inverse of what lies under them, so they read on any film. Only the open comment and the one being written are drawn.
+- The input stands 16 px right of the pointer and 14 px below it, on its other side at the edge of the free space. With Region it goes along through the drag and rests where the pointer lets go. With Pen, Box and Arrow it comes where the first mark ends and stays there for all marks of the comment; it moves only when a new one comes to lie under it. *(Superseded: it was out of sight during a drag, and stood at the side of the box or the marks.)*
+- With one of these tools on and the pointer on the picture, a letter goes into the input and chooses no other tool. Taking the last letter away lets the input go on with the pointer. Space in the empty input puts the tool down and keeps nothing, as Esc does; never while an input method composes.
+- Pen, Box and Arrow have a second row: colour, thickness, Send to agent, and a cross. It lies between the panels, as the options of a chosen layer now do, so nothing moves when it comes. A mark keeps its `color`, and its `width` in thousandths of the picture's longer side, on the page and on the still the agent gets. A mark without a width, from before, is drawn in the inverse of what lies under it, as it was; so are boxes and points.
+- Enter sends at once. Once something is marked it may go without words; `narro notes` then says so. A press elsewhere sends what was written about a box, or drops an empty one, and leaves marks alone. Files are attached with the clip, by pasting or by dropping.
+- The conversations have no line round them, and Claude's name stands above what it says. Only the open comment and the one being written are drawn on the picture.
+- Copy video and moment lights up blue for 0.9 s and is in the row at every width. *(Superseded: in a narrow window it was in "...".)*
 - Every comment says where it is, in words: the box or point in the frame's own pixels, the part of the frame, the layers under it, and on blank space the nearest ones. `narro notes` prints that, the frame, the part pointed at as a picture, and the attached files.
 - A closed comment with a new answer shows a bell. Resolve is at its corner.
 - narro's own: a comment belongs to a moment as well as a place, where folio's belongs to a slide.
 - Superseded: notes used to wait for a Send button and go together; now each goes when it is written, as in folio.
-- Checked by `tests/test_edit.py` and `tests/test_loop.py`.
+- Checked by `tests/test_tools.py`, `tests/test_edit.py` and `tests/test_loop.py`.
 
 "the buttons should align left then in full screen. also I need back button"
 

@@ -1,18 +1,19 @@
-/* folio's select and comment tools on narro's picture (folio, spec/comments/region-comments.md). With Region chosen the input follows the pointer, ready to type in; a drag takes a box, a click takes the layer under it, or the point on blank space. Pen, Rectangle and Arrow draw on the picture. Enter sends; a press elsewhere sends what was written, or drops an empty one. */
+/* The select and comment tools canvae, folio and narro share, on narro's picture. With Region chosen the input stays beside the pointer, through a drag as well, and rests where the pointer lets go; a drag takes a box, a click takes the layer under it, or the point on blank space. Pen, Box and Arrow draw on the picture, in the colour and thickness of the second row, and one input stands beside all marks of a comment until it is sent. With such a tool on, letters are words for the comment, and Space in the empty input puts the tool down. Enter sends, with words or, once something is marked, without. A press elsewhere sends what was written about a box, or drops an empty one; marks stay. */
 import { $, api, el, icon, iconButton, id, toast, within, word } from "./ui.js";
 
 export const TOOLS = {
   cursor: { label: "Select (V)", icon: "pointer", key: "v" },
   region: { label: "Region: drag a box, or point and type, to comment (R)", icon: "region", key: "r" },
   pen: { label: "Pen (P)", icon: "pen", key: "p" },
-  box: { label: "Rectangle (B)", icon: "box", key: "b" },
+  box: { label: "Box (B)", icon: "box", key: "b" },
   arrow: { label: "Arrow (A)", icon: "arrow", key: "a" },
   eraser: { label: "Eraser: touch a mark to remove it (E)", icon: "eraser", key: "e" },
 };
-const INK = "#ff2d55";
+const DRAWS = ["pen", "box", "arrow"];
+/* The thickness is in thousandths of the picture's longer side, so a mark is as thick on the still an agent gets. */
+const ink = { colour: "#cc7c5e", width: 4 };
 const TINY = 4;
 const REACH = 9;
-const EDGE = 12;
 const SVG = "http://www.w3.org/2000/svg";
 
 /* What the page tells about the picture: `frame()` its box on the screen and its size, `moment()` the version and frame on it, `boxes()` the layers seen on it from the top, `open()` the open comment when it is of this moment, `slug()`, `stop()`, `send(note)`, `drawn()` when a tool or a draft changed. */
@@ -28,7 +29,14 @@ const kept = { text: "", files: [] };
 export function setup(given) {
   host = given;
   document.body.append(bar);
-  bar.append(inputBar(kept, { label: "What should change here?", placeholder: "Type a comment, or drag a box", verb: "Send", done: send, wrote: () => !draft && start(spotAt()) }));
+  bar.append(inputBar(kept, { label: "What should change here?", placeholder: "Type a comment, or drag a box", verb: "Send", done: send, wrote, bare: ready, leave: putDown }));
+  const options = $("ink");
+  options.addEventListener("adnotae-option", ({ detail }) => {
+    ink[detail.name] = detail.value;
+    host.drawn();
+  });
+  options.addEventListener("adnotae-send-now", send);
+  options.addEventListener("adnotae-finish", putDown);
 }
 /* The sketch lies over whichever picture is shown. */
 export function over(holder) {
@@ -44,8 +52,19 @@ export function setTool(next) {
   draw();
   host.drawn();
 }
-export const toolButtons = (names) => names.map((name) => iconButton(TOOLS[name].icon, TOOLS[name].label, () => setTool(name), { "aria-pressed": tool === name, "data-tool-button": "" }));
+export const toolButtons = (names) => names.map((name) => iconButton(TOOLS[name].icon, TOOLS[name].label, () => setTool(name), { "aria-pressed": tool === name, "data-tool-button": name }));
 export const writing = () => Boolean(kept.text.trim() || kept.files.length || draft?.marks.length);
+/* Something is marked, so the comment needs no words. */
+const ready = () => Boolean(draft?.marks.length || (draft?.region && !draft.typed));
+/* The second row while a tool draws. */
+export function drawInk() {
+  const shown = DRAWS.includes(tool) ? { label: "Drawing options", items: [{ kind: "colour", value: ink.colour }, { kind: "width", value: ink.width }], send: ready() } : null;
+  $("ink").shown = shown;
+}
+function putDown() {
+  discard();
+  setTool("cursor");
+}
 export function undoMark() {
   if (!draft) return false;
   if (draft.marks.length) draft.marks.pop();
@@ -59,7 +78,7 @@ export function undoMark() {
 /* ---- a comment being written belongs to the moment it was begun on */
 function start(spot) {
   if (draft) return;
-  draft = { ...host.moment(), region: null, point: null, layer: null, marks: [], ...spot };
+  draft = { ...host.moment(), region: null, point: null, layer: null, marks: [], at: pointOf(pointer), ...spot };
   draw();
   host.drawn();
 }
@@ -72,12 +91,21 @@ function discard() {
 }
 function send() {
   const text = kept.text.trim();
-  if (!text && !kept.files.length) return;
+  if (!text && !kept.files.length && !ready()) return;
   if (!draft) start(spotAt());
   const { v, frame, end, region, point, layer, marks } = draft;
   host.send({ kind: "note", id: id(), v, frame, end, text, region, point, layer, drawing: marks, place: placeText(draft), files: kept.files.map((file) => file.file), pictures: [...kept.files] });
   discard();
   host.drawn();
+}
+/* The first letter begins a comment on what the pointer is at; taking the last one away lets the input go on with it. */
+function wrote() {
+  if (!draft) start({ ...spotAt(), typed: true });
+  else if (draft.typed && !kept.text && !kept.files.length) {
+    draft = null;
+    draw();
+    host.drawn();
+  }
 }
 function leave() {
   if (kept.text.trim() || kept.files.length) send();
@@ -138,11 +166,14 @@ function finish({ points, far }) {
     const hit = tiny ? layerAt(first) : null;
     const box = tiny ? hit?.box ?? null : span(kind(first), kind(last));
     start({});
-    Object.assign(draft, { region: box, point: tiny ? first : null, layer: hit?.id ?? (box && !tiny ? layerAt([box[0] + box[2] / 2, box[1] + box[3] / 2])?.id : null) ?? null });
+    Object.assign(draft, { typed: false, at: last, region: box, point: tiny ? first : null, layer: hit?.id ?? (box && !tiny ? layerAt([box[0] + box[2] / 2, box[1] + box[3] / 2])?.id : null) ?? null });
   } else if (far >= TINY || tool === "pen") {
+    const fresh = !draft;
     start({});
     const marks = points.length > 1 ? points : [first, [first[0] + 0.002, first[1] + 0.002]];
-    draft.marks.push({ type: tool, color: INK, points: marks.slice(0, 4000).map(kind) });
+    draft.marks.push({ type: tool, color: ink.colour, width: ink.width, points: marks.slice(0, 4000).map(kind) });
+    draft.typed = false;
+    if (fresh || covered(draft.marks.at(-1))) draft.at = last;
     draft.layer ??= layerAt([(first[0] + last[0]) / 2, (first[1] + last[1]) / 2])?.id ?? null;
   }
   draw();
@@ -184,7 +215,7 @@ function erase(path) {
   if (!draft.marks.length && !draft.region && !draft.point && !kept.text) discard();
 }
 
-/* ---- drawing: the open comment and the one being written, in the inverse of what lies under them */
+/* ---- drawing: the open comment and the one being written. A box or a point pointed at, and a mark from before marks had a thickness, are in the inverse of what lies under them */
 function shape(name, props) {
   const node = document.createElementNS(SVG, name);
   for (const [key, value] of Object.entries(props)) node.setAttribute(key, value);
@@ -200,26 +231,30 @@ export function draw() {
   }
   const { width, height } = size();
   if (!width) return;
-  const layers = ["tints", "inks"].map((name) => shape("svg", { class: name, viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" }));
-  const [tints, inks] = layers;
+  const layers = ["tints", "inks", "colours"].map((name) => shape("svg", { class: name, viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" }));
+  const [tints, inks, colours] = layers;
   const area = ([x, y, w, h]) => {
     const props = { x: x * width, y: y * height, width: w * width, height: h * height };
     tints.append(shape("rect", props));
     inks.append(shape("rect", { ...props, class: "area" }));
   };
-  const mark = ({ type, points }) => {
+  const mark = ({ type, points, color, width: thick }) => {
+    const on = thick ? colours : inks;
+    const wide = thick ? thickness(thick) : 2;
+    const look = thick ? { style: `stroke:${color};stroke-width:${wide}` } : {};
+    const wing = 6 + wide * 3;
     const spots = points.map(([x, y]) => [x * width, y * height]);
     const [ax, ay] = spots[0];
     const [bx, by] = spots.at(-1);
     if (type === "box") {
       const [x, y, w, h] = span([ax, ay], [bx, by]);
-      inks.append(shape("rect", { x, y, width: w, height: h }));
+      on.append(shape("rect", { x, y, width: w, height: h, ...look }));
     } else if (type === "arrow") {
       const angle = Math.atan2(by - ay, bx - ax);
-      const wing = (turn) => `${bx - 12 * Math.cos(angle - turn)},${by - 12 * Math.sin(angle - turn)}`;
-      inks.append(shape("line", { x1: ax, y1: ay, x2: bx, y2: by }), shape("polyline", { points: `${wing(0.45)} ${bx},${by} ${wing(-0.45)}` }));
+      const tip = (turn) => `${bx - wing * Math.cos(angle - turn)},${by - wing * Math.sin(angle - turn)}`;
+      on.append(shape("line", { x1: ax, y1: ay, x2: bx, y2: by, ...look }), shape("polyline", { points: `${tip(0.45)} ${bx},${by} ${tip(-0.45)}`, ...look }));
     } else {
-      inks.append(shape("polyline", { points: spots.map((spot) => spot.join(",")).join(" ") }));
+      on.append(shape("polyline", { points: spots.map((spot) => spot.join(",")).join(" "), ...look }));
     }
   };
   const whole = (note, marks) => {
@@ -232,9 +267,9 @@ export function draw() {
   if (draft && draft.v === now.v && draft.frame === now.frame) whole(draft, draft.marks);
   if (live && live.points.length > 1) {
     if (tool === "region") area(span(kind(live.points[0]), kind(live.points.at(-1))));
-    else if (tool !== "eraser") mark({ type: tool, points: live.points });
+    else if (tool !== "eraser") mark({ type: tool, color: ink.colour, width: ink.width, points: live.points });
   }
-  sketch.replaceChildren(tints, inks);
+  sketch.replaceChildren(...layers);
   placeBar();
 }
 
@@ -245,32 +280,25 @@ const bounds = (marks) => {
   const ys = marks.flatMap((mark) => mark.points.map(([, y]) => y));
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
 };
+const thickness = (width) => (width / 1000) * Math.max(size().width, size().height);
+/* Whether a mark lies under the input as it stands. */
+function covered(mark) {
+  if (bar.hidden) return true;
+  const box = size();
+  const [x, y, w, h] = bounds([mark]);
+  const stands = bar.getBoundingClientRect();
+  return box.left + x * box.width < stands.right && box.left + (x + w) * box.width > stands.left && box.top + y * box.height < stands.bottom && box.top + (y + h) * box.height > stands.top;
+}
+/* 16 px right of the pointer and 14 below, on its other side where the free part of the window ends. */
 function besideCursor({ x, y }) {
   const { offsetWidth: w, offsetHeight: h } = bar;
-  const right = x + 16 + w <= innerWidth - 8;
+  const panel = $("talk").getBoundingClientRect();
+  const right = x + 16 + w <= (panel.width ? panel.left : innerWidth) - 8;
   const below = y + 14 + h <= innerHeight - 8;
   return [Math.max(8, right ? x + 16 : x - 16 - w), Math.max(8, below ? y + 14 : y - 14 - h)];
 }
-function besideBox([bx, by, bw, bh]) {
-  const box = size();
-  const sel = { left: box.left + bx * box.width, top: box.top + by * box.height };
-  Object.assign(sel, { right: sel.left + bw * box.width, bottom: sel.top + bh * box.height });
-  const { offsetWidth: w, offsetHeight: h } = bar;
-  const seen = (name) => {
-    const found = $(name).getBoundingClientRect();
-    return found.width ? found : null;
-  };
-  const scene = { left: (seen("rail")?.right ?? 0) + EDGE, top: 40 + EDGE, right: (seen("talk")?.left ?? innerWidth) - EDGE, bottom: innerHeight - EDGE };
-  const areas = [scene, { left: EDGE, top: EDGE, right: innerWidth - EDGE, bottom: innerHeight - EDGE }];
-  for (const area of areas) {
-    const y = within(sel.top, area.top, Math.max(area.top, area.bottom - h));
-    const x = within(sel.right - w, area.left, Math.max(area.left, area.right - w));
-    for (const [px, py] of [[sel.right + 6, y], [sel.left - 6 - w, y], [x, sel.bottom + 6], [x, sel.top - 6 - h]]) if (px >= area.left && px + w <= area.right && py >= area.top && py + h <= area.bottom) return [px, py];
-  }
-  return [within(sel.right - w, EDGE, innerWidth - EDGE - w), innerHeight - EDGE - h];
-}
-function placeBar(held = false) {
-  const waiting = !draft && tool === "region";
+function placeBar() {
+  const waiting = tool === "region" && (!draft || Boolean(live));
   if (bar.classList.contains("following") !== waiting) bar.classList.toggle("following", waiting);
   if (!waiting && !draft) {
     if (bar.hidden) return;
@@ -278,28 +306,48 @@ function placeBar(held = false) {
     bar.hidden = true;
     return;
   }
-  const onPicture = document.elementFromPoint(pointer.x, pointer.y)?.closest("#scene, #stage, #comment-bar");
-  const shown = !live && !held && (!waiting || onPicture);
+  const now = host.moment();
+  const here = draft && draft.v === now.v && draft.frame === now.frame;
+  const onPicture = live || document.elementFromPoint(pointer.x, pointer.y)?.closest("#scene, #stage, #comment-bar");
+  const shown = waiting ? onPicture : here;
   const was = !bar.hidden;
   bar.hidden = !shown;
   if (!shown) return;
+  bar.firstChild.refresh();
   field().placeholder = waiting ? "Type a comment, or drag a box" : "What should change here?";
-  const anchor = draft && (draft.region ?? (draft.marks.length ? bounds(draft.marks) : null));
   const box = size();
-  // A comment begun by typing keeps the input where it was typed.
-  const [left, top] = waiting ? besideCursor(pointer) : draft.point ? besideCursor({ x: box.left + draft.point[0] * box.width, y: box.top + draft.point[1] * box.height }) : anchor ? besideBox(anchor) : besideCursor(pointer);
+  const [left, top] = besideCursor(waiting ? pointer : { x: box.left + draft.at[0] * box.width, y: box.top + draft.at[1] * box.height });
   Object.assign(bar.style, { left: `${left}px`, top: `${top}px` });
   const elsewhere = document.activeElement?.matches?.("input, textarea") && !bar.contains(document.activeElement) && document.activeElement.value;
   if (!was && !elsewhere) field().focus({ preventScroll: true });
 }
 for (const name of ["pointermove", "pointerdown", "pointerup"]) addEventListener(name, (event) => {
   Object.assign(pointer, { x: event.clientX, y: event.clientY });
-  if (host && tool === "region" && !draft) placeBar(Boolean(event.buttons & 1));
+  if (host && tool === "region" && (!draft || live)) placeBar();
+}, true);
+/* The first letter with a tool that comments goes into the input, which it opens; Space puts the tool down. */
+addEventListener("keydown", (event) => {
+  if (!host || !["region", ...DRAWS].includes(tool) || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (document.activeElement?.matches?.("input, textarea, select") || $("dialog").open || !$("menu").hidden) return;
+  const composes = event.isComposing || event.keyCode === 229;
+  if (event.key === " " && !composes) {
+    if (!kept.text && !kept.files.length) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return putDown();
+    }
+  } else if (event.key.length !== 1 && !composes) return;
+  if (!draft) {
+    if (!inside(pointOf(pointer))) return;
+    start({ ...spotAt(), typed: true });
+  }
+  event.stopImmediatePropagation();
+  field().focus({ preventScroll: true });
 }, true);
 addEventListener("resize", () => host && placeBar());
 addEventListener("pointerdown", (event) => {
-  if (!draft || event.button || event.shiftKey || bar.contains(event.target) || event.target.closest?.("[data-tool-button], #menu")) return;
-  if (tool !== "cursor" && sketch.contains(event.target)) return;
+  if (!draft || event.button || event.shiftKey || bar.contains(event.target) || event.target.closest?.("[data-tool-button], #menu, #ink")) return;
+  if (draft.marks.length || (tool !== "cursor" && sketch.contains(event.target))) return;
   leave();
 }, true);
 export const busyTool = () => Boolean(draft) || tool !== "cursor";
@@ -307,8 +355,7 @@ export const busyTool = () => Boolean(draft) || tool !== "cursor";
 export function toolKey(event) {
   if (event.key === "Escape") {
     if (!busyTool()) return false;
-    discard();
-    setTool("cursor");
+    putDown();
     return true;
   }
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
@@ -349,7 +396,7 @@ function placeText({ region, point, marks }) {
 }
 
 /* ---- the one input bar: a comment here, a new one in the panel, and a reply. `held` keeps its words and files while the page is drawn again. */
-export function inputBar(held, { label, placeholder, verb, done, wrote, name }) {
+export function inputBar(held, { label, placeholder, verb, done, wrote, name, bare = () => false, leave: away }) {
   const chips = el("div", { class: "files", hidden: true });
   const text = el("textarea", { rows: 1, id: name, "aria-label": label, placeholder, oninput: () => {
     held.text = text.value;
@@ -362,7 +409,14 @@ export function inputBar(held, { label, placeholder, verb, done, wrote, name }) 
     add(files);
   }, onkeydown: (event) => {
     if (event.key === "Escape" && !bar.contains(text)) text.blur();
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    /* An input method picks a word with Space and Enter; 229 is its key where isComposing is not set yet. */
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === " " && away && !text.value && !held.files.length) {
+      event.preventDefault();
+      event.stopPropagation();
+      return away();
+    }
+    if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
     done();
   } });
@@ -389,7 +443,7 @@ export function inputBar(held, { label, placeholder, verb, done, wrote, name }) 
       held.files.splice(held.files.indexOf(file), 1);
       refresh();
     }, { "data-tip": undefined }))));
-    go.disabled = !held.text.trim() && !held.files.length;
+    go.disabled = !held.text.trim() && !held.files.length && !bare();
   };
   const node = el("div", { ondragover: (event) => event.preventDefault(), ondrop: (event) => {
     event.preventDefault();

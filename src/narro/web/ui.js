@@ -85,8 +85,8 @@ const ICONS = {
 };
 
 export const WINDOWS = navigator.userAgent.includes("Windows");
-/* Whether the top row lacks room for all its buttons; the window's own three take some of it in the app on Windows. */
-export const tight = matchMedia(`(width < ${WINDOWS && window.__TAURI_INTERNALS__ ? 1040 : 900}px)`);
+/* How far the top row is folded into its More menu: 0 shows every button, 3 only what cannot go. drawTop finds the least that fits. */
+export const row = { folds: 0 };
 /* The names of keys as they stand on the keyboard. */
 const keyed = (label) => (WINDOWS ? label.replace("⇧", "Shift+").replace("⌘", "Ctrl+").replace("Shift+Ctrl+", "Ctrl+Shift+") : label);
 /* Held while something is dragged, so that it does not snap. */

@@ -20,7 +20,7 @@ Joining a film that is there already: `narro notes NAME --context` gives it in o
 5. `narro look NAME --at 0,1.2,3` draws those moments without a render. Open the picture. The next look replaces it, unless `--out FILE` names another. Look at the first frame, the middle of every movement and every scene. For a poster, page 1 is `0.5` and page 2 is `1.5`.
 6. Tell the person it is ready. `narro open NAME` shows it on their screen; run it only when they asked to see it.
 7. Run `narro wait NAME` in the background. It ends when they send notes, send a brief from the New form, or approve a version.
-8. `narro notes NAME`, then open each note's pictures: the frame with their drawing, and the part they point at. A note names its moment, its layer if one was chosen, its place in the frame's own pixels, and any files they attached. Each note comes as soon as it is written. A note on a layer brings what that layer was made from: read that script and its data before you answer.
+8. `narro notes NAME`, then open each note's pictures: the frame with their drawing, and the part they point at. A note may have no words, only marks: the picture shows what is meant. A note names its moment, its layer if one was chosen, its place in the frame's own pixels, and any files they attached. Each note comes as soon as it is written. A note on a layer brings what that layer was made from: read that script and its data before you answer.
 9. Make the change, check, look, then `narro reply NAME NOTE "what changed" --fixed`. Leave out `--fixed` to answer or ask. A note on a rendered version needs a newer render before it can be fixed; a note on the film in the editor does not. Go back to 7.
 10. `narro ask NAME "question" --at 3.2` pins a question to a moment.
 

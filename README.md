@@ -119,7 +119,7 @@ When you review a rendered version: Space, the arrows (a frame, with Shift a sec
 
 Tell your agent: use narro, run `narro skill` first. The guide comes with the command, so there is no skill to install; as a file it is `skills/narro/SKILL.md` (`ln -s "$PWD/skills/narro" ~/.claude/skills/narro`). Then ask for a video in plain words, or write a brief in the New form.
 
-1. Choose Region (R), point at the picture and type, or drag a box, or draw first. Enter sends it. Claude gets your words with the place, the layer and the moment. This works on the film you are making and on a rendered version.
+1. Choose Region (R), point at the picture and type, or drag a box, or draw first. Enter sends it, and Space in the empty input puts the tool down. Claude gets your words with the place, the layer and the moment. This works on the film you are making and on a rendered version.
 2. "Claude is here" shows when it is listening; if it is not, ask it in the chat to read your comments.
 3. Its changes appear in the editor, and Undo takes them back. It marks a note fixed; only you mark it done, and only you approve a version.
 

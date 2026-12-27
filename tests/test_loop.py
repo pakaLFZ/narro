@@ -83,7 +83,7 @@ def test_loop(desk):
         page.keyboard.press("Enter")
         expect(page.locator(".card .say")).to_have_text("Make <b>this</b> bigger", timeout=300)
         page.unroute("**/op")
-        page.keyboard.press("v")
+        page.keyboard.press("Escape")
         assert "narro notes clip" in agent.communicate(timeout=15)[0]
 
         told = narro("notes", "clip")
