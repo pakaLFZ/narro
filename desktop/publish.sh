@@ -6,6 +6,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 profile="${1:-}"
 who="$(security find-identity -v -p codesigning | awk '/Developer ID Application/ { print $2; exit }')"
 [ -n "$who" ] || { echo "There is no Developer ID Application certificate in the keychain."; exit 1; }
+# Asked first, as the build takes minutes and the keychain keeps this login shut while the screen is locked.
+[ -z "$profile" ] || xcrun notarytool history --keychain-profile "$profile" > /dev/null || { echo "Apple's login $profile did not open. Unlock the Mac, or store it with xcrun notarytool store-credentials."; exit 1; }
 "$here/build.sh"
 out="$here/published"
 rm -rf "$out"
