@@ -1,4 +1,4 @@
-# Builds narro for Windows: a folder with narro.exe and all that it runs on, which works from anywhere, and that folder as a zip in desktop/published.
+# Builds narro for Windows: a folder with narro.exe and all that it runs on, which works from anywhere, and one exe that carries that folder, in desktop/published (pack-exe.ts; src-tauri/src/portable.rs unpacks it on its first start).
 # narro.exe finds the inner folder narro beside itself, or where NARRO_PARTS says.
 # Needs uv, Bun, Rust and Node, and toolchain/ as README.md says how to fill it. Installs and publishes nothing.
 $ErrorActionPreference = "Stop"
@@ -68,9 +68,9 @@ try {
 }
 Copy-Item "$here\src-tauri\target\release\narro.exe" $app
 
-$zip = Join-Path $out "narro-$version-windows-portable.zip"
-if (Test-Path $zip) { Remove-Item $zip }
+$one = Join-Path $out "narro-$version-windows-portable.exe"
+Copy-Item "$app\NOTICES.txt" $to
 $longest = Get-ChildItem $app -Recurse | ForEach-Object { $_.FullName.Length - $out.Length } | Sort-Object -Descending | Select-Object -First 1
 "$([math]::Round((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB, the longest path $longest letters"
-Run "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C $out narro
-Get-FileHash $zip -Algorithm SHA256 | Format-List Path, Hash
+Run bun "$here\pack-exe.ts" "$app\narro.exe" $to $one
+Get-FileHash $one -Algorithm SHA256 | Format-List Path, Hash

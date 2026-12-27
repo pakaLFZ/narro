@@ -1,6 +1,9 @@
 //! narro in its own window: it asks the `narro` command for the editor's address and shows it.
 //! Where narro was set up by hand, the command is "command" in narro's config file, because an app opened from the Dock or the Start menu has no shell PATH. Anywhere else it is the one inside the app, with all that it runs on.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#[cfg(windows)]
+mod portable;
+
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -208,6 +211,11 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    // The portable exe carries what narro runs on; own_narro finds it through NARRO_PARTS.
+    #[cfg(windows)]
+    if let Some(parts) = portable::folder("narro") {
+        std::env::set_var("NARRO_PARTS", parts);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
