@@ -104,27 +104,81 @@ def as_typed(slug: str) -> str:
     return shlex.join(["narro", verb, *words]).replace("'{video}'", "{video}", 1)
 
 
-def print_sources(studio: Studio, slug: str, note: dict) -> None:
+class Reasons:
+    """Why something could not be shown, in full the first time only: one mistake in film.json is in the way of every note."""
+    def __init__(self):
+        self.given = []
+
+    def tell(self, reason: Exception) -> str:
+        says = " ".join(str(reason).split())[:600] or type(reason).__name__
+        if says in self.given:
+            return "the same reason as above"
+        self.given.append(says)
+        return says
+
+
+def print_sources(studio: Studio, slug: str, note: dict, reasons: Reasons) -> None:
     """The record of what the person points at, or, when no layer is named, of what stood on the picture then."""
-    then = {source["id"] for source in note.get("sources", [])}
     live = set()
-    for entry in trace.entries(studio, slug, note["v"]):
-        record = entry["record"]
-        if note.get("layer") and entry["layer"] == note["layer"]:
-            print("\n".join(trace.tell(entry, "  ")))
-            live.add(record["id"] if record else None)
-        elif not note.get("layer") and record and entry["start"] is not None and note["frame"] is not None and not entry["hidden"]:
-            if entry["start"] <= note["frame"] / studio.version(slug, note["v"])["fps"] < entry["end"]:
-                print(f"  shown then: {entry['layer']}, {entry['file'] or 'drawn by the layer'}, {trace.made_by(record)}")
+    try:
+        for entry in trace.entries(studio, slug, note["v"]):
+            record = entry["record"]
+            if note.get("layer") and entry["layer"] == note["layer"]:
+                print("\n".join(trace.tell(entry, "  ")))
+                live.add(record["id"] if record else None)
+            elif not note.get("layer") and record and entry["start"] is not None and note["frame"] is not None and not entry["hidden"]:
+                if entry["start"] <= note["frame"] / studio.version(slug, note["v"])["fps"] < entry["end"]:
+                    print(f"  shown then: {entry['layer']}, {entry['file'] or 'drawn by the layer'}, {trace.made_by(record)}")
+    except Exception as reason:
+        print(f"  what it is made from cannot be looked up: {reasons.tell(reason)}")
     for source in note.get("sources", []):
         if source["id"] not in live:
             print(f"  when they wrote this it was {trace.made_by(source)}")
 
 
-def print_notes(settings: dict, studio: Studio, slug: str, everything: bool) -> None:
+def print_moment(settings: dict, studio: Studio, slug: str, note: dict) -> None:
+    """When the note is, and the picture of that moment. Whatever fails here is told by print_notes, in place of what is missing."""
     from . import render as engine
-    with studio.talk(slug) as talk:
-        talk["read"] = now()
+    try:
+        version = studio.version(slug, note["v"])
+    except Exception:
+        print(f"  at frame {note['frame']}{' to ' + str(note['end']) if note['end'] else ''}")
+        raise
+    seconds = note["frame"] / version["fps"]
+    until = f" to {clock(note['end'] / version['fps'])} (frame {note['end']})" if note["end"] else ""
+    print(f"  at {clock(seconds)} (frame {note['frame']}){until}")
+    for scene in version["scenes"]:
+        if scene["start"] <= seconds < scene["start"] + scene["duration"]:
+            print(f"  scene: {scene['name']}")
+    folder = studio.version_folder(slug, note["v"])
+    picture = studio.folder(slug) / "stills" / f"note-{note['id'][:8]}.png"
+    if not note["v"]:
+        with tempfile.TemporaryDirectory(dir=studio.root) as temporary:
+            [seen] = engine.glimpse(settings, studio, slug, [round(min(seconds, (version["frames"] - 1) / version["fps"]), 3)], Path(temporary))
+            picture.parent.mkdir(exist_ok=True)
+            seen.replace(picture)
+        engine.draw_marks(picture, note["drawing"])
+    elif not picture.exists():
+        engine.still(settings, folder / "video.mp4", version, note["frame"], picture, note["drawing"])
+    print(f"  frame{' with their drawing' if note['drawing'] else ''}: {picture}")
+    near = engine.close_up(picture, note.get("region"), note.get("point"))
+    if near:
+        print(f"  what they point at: {near}")
+
+
+def print_attached(studio: Studio, slug: str, said: dict, indent: str) -> None:
+    for file in said.get("files", []):
+        try:
+            print(f"{indent}attached: {studio.attachment(slug, file['file'])}")
+        except Refused:
+            print(f"{indent}attached, but the file is gone: {file['name']}")
+
+
+def print_notes(settings: dict, studio: Studio, slug: str, everything: bool) -> None:
+    """Every note with its words, whatever fails around them. They count as read once all are printed, as of the moment the list was read, so one sent meanwhile is still to come."""
+    seen = now()
+    talk = studio.read_talk(slug)
+    reasons = Reasons()
     if talk["approved"]:
         print(f"The person approved version {talk['approved']}.")
     shown = 0
@@ -132,45 +186,29 @@ def print_notes(settings: dict, studio: Studio, slug: str, everything: bool) -> 
         if not everything and (note["status"] != "open" or not note["sent"]):
             continue
         shown += 1
-        version = studio.version(slug, note["v"])
         print(f"\n[{note['id'][:8]}] {note['status']}, by {note['by']}, on {'version ' + str(note['v']) if note['v'] else 'the film in the editor'}")
         if note.get("layer"):
             print(f"  layer: {note['layer']}")
         if note["frame"] is None:
             print("  about the whole video")
         else:
-            seconds = note["frame"] / version["fps"]
-            until = f" to {clock(note['end'] / version['fps'])} (frame {note['end']})" if note["end"] else ""
-            print(f"  at {clock(seconds)} (frame {note['frame']}){until}")
-            for scene in version["scenes"]:
-                if scene["start"] <= seconds < scene["start"] + scene["duration"]:
-                    print(f"  scene: {scene['name']}")
-            folder = studio.version_folder(slug, note["v"])
-            picture = studio.folder(slug) / "stills" / f"note-{note['id'][:8]}.png"
-            if not note["v"]:
-                with tempfile.TemporaryDirectory(dir=studio.root) as temporary:
-                    [seen] = engine.glimpse(settings, studio, slug, [round(min(seconds, (version["frames"] - 1) / version["fps"]), 3)], Path(temporary))
-                    picture.parent.mkdir(exist_ok=True)
-                    seen.replace(picture)
-                engine.draw_marks(picture, note["drawing"])
-            elif not picture.exists():
-                engine.still(settings, folder / "video.mp4", version, note["frame"], picture, note["drawing"])
+            try:
+                print_moment(settings, studio, slug, note)
+            except Exception as reason:
+                print(f"  no picture of it: {reasons.tell(reason)}")
             if note.get("place"):
                 print(f"  place: {note['place']}")
-            print(f"  frame{' with their drawing' if note['drawing'] else ''}: {picture}")
-            near = engine.close_up(picture, note.get("region"), note.get("point"))
-            if near:
-                print(f"  what they point at: {near}")
-        print_sources(studio, slug, note)
+        print_sources(studio, slug, note, reasons)
         print(f"  {note['text']}")
-        for file in note.get("files", []):
-            print(f"  attached: {studio.attachment(slug, file['file'])}")
+        print_attached(studio, slug, note, "  ")
         for reply in note["replies"]:
             print(f"    {reply['by']}: {reply['text']}")
-            for file in reply.get("files", []):
-                print(f"    attached: {studio.attachment(slug, file['file'])}")
+            print_attached(studio, slug, reply, "    ")
     if not shown:
         print("No open notes.")
+    sys.stdout.flush()
+    with studio.talk(slug) as talk:
+        talk["read"] = max(seen, talk["read"] or "")
 
 
 def wait(settings: dict, studio: Studio, slug) -> None:
@@ -1043,7 +1081,10 @@ def run(args, settings: dict) -> None:
     elif args.verb == "notes":
         if args.context:
             from . import find
-            print(find.tell_film(studio, args.slug))
+            try:
+                print(find.tell_film(studio, args.slug))
+            except Refused as reason:
+                print(f"The film cannot be told: {reason}")
         print_notes(settings, studio, args.slug, args.all)
         tell_kept_taste(studio)
     elif args.verb == "reply":
