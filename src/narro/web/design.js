@@ -100,10 +100,13 @@ function colourCard(anchor, label, value, edits, none) {
     shutSheet();
     change(edits(next));
   };
+  const own = Object.entries(desk.style?.colors ?? {});
+  const others = SWATCHES.filter((swatch) => !own.some(([, colour]) => colour.toLowerCase() === swatch));
+  const offered = [...own, ...others.map((swatch) => [swatch, swatch])];
   openSheet(anchor, [el("div", { class: "colours", role: "group", "aria-label": label },
     none ? el("button", { type: "button", "aria-pressed": !value, onclick: choose(null) }, "None") : null,
-    ...SWATCHES.map((swatch) => el("button", { type: "button", "data-color": "", style: `--colour:${swatch}`, "aria-label": `${label} ${swatch}`, "aria-pressed": swatch === value, onclick: choose(swatch) })),
-    el("span", { "aria-pressed": Boolean(value && !SWATCHES.includes(value)) }, "Custom", custom))], "card-menu");
+    ...offered.map(([name, colour]) => el("button", { type: "button", "data-color": "", style: `--colour:${colour}`, "aria-label": `${label} ${name}`, "aria-pressed": colour === value, onclick: choose(colour) })),
+    el("span", { "aria-pressed": Boolean(value && !offered.some(([, colour]) => colour === value)) }, "Custom", custom))], "card-menu");
 }
 const tint = (label, glyph, value, edits, none = false) => el("button", { type: "button", class: "tint", "aria-label": label, "aria-haspopup": "dialog", "aria-expanded": false, onclick: (event) => colourCard(event.currentTarget, label, value, edits, none) }, icon(glyph, 16), el("i", { style: `--colour:${value ?? "transparent"}` }));
 const colourButton = (label, value, edits, none = false) => el("button", { type: "button", class: "shown", "aria-label": label, "aria-haspopup": "dialog", "aria-expanded": false, onclick: (event) => colourCard(event.currentTarget, label, value, edits, none) }, value ? el("i", { style: `--colour:${value}` }) : "None");
@@ -617,7 +620,7 @@ function cloneForm(anchor) {
 
 /* ---- forms, as folio's New deck */
 export const radio = (value, now, label, about, choose) => el("button", { type: "button", class: "radio", "aria-pressed": value === now, onclick: () => choose(value) }, el("i"), el("span", {}, label), about ? el("small", {}, about) : null);
-export function newVideo(anchor, templates, folder, go) {
+export function newVideo(anchor, { templates, styled }, folder, go) {
   const dialog = $("dialog");
   let kind = "video";
   let shape = "vertical";
@@ -626,6 +629,7 @@ export function newVideo(anchor, templates, folder, go) {
   const brief = el("textarea", { class: "field", rows: 2, placeholder: "Leave empty to make it yourself", "aria-label": "Ask Claude to start it" });
   const kinds = el("div", { class: "choices", role: "group", "aria-label": "Kind" });
   const shapes = el("div", { class: "radios", role: "group", "aria-label": "Shape" });
+  const look = styled?.includes(folder) ? el("div", { class: "hint" }) : null;
   const draw = () => {
     kinds.replaceChildren(...Object.entries({ video: "Video", poster: "Poster" }).map(([value, label]) => el("button", { type: "button", "aria-pressed": value === kind, onclick: () => { kind = value; template = null; if (!desk.choices.shapes[shape].kinds.includes(kind)) shape = "vertical"; draw(); } }, label)));
     const rows = [];
@@ -636,6 +640,7 @@ export function newVideo(anchor, templates, folder, go) {
     }
     for (const each of templates) if (each.film.kind === kind) rows.push(radio(each.name, template, each.label, "Template", (next) => { template = next; draw(); }));
     shapes.replaceChildren(...rows);
+    if (look) look.textContent = template ? "A template keeps its own look." : `Starts in the style of ${folder}.`;
   };
   const make = async (event) => {
     event.preventDefault();
@@ -649,7 +654,7 @@ export function newVideo(anchor, templates, folder, go) {
     }
   };
   draw();
-  dialog.replaceChildren(el("form", { onsubmit: make }, el("label", { class: "asked" }, "Title", name), el("div", { class: "asked" }, "Kind", kinds), el("div", { class: "asked" }, "Start from", shapes), el("label", { class: "asked" }, "Ask Claude to start it", brief), el("div", { class: "row end" }, word("Cancel", () => dialog.close()), el("button", { type: "submit", class: "word solid" }, "Create"))));
+  dialog.replaceChildren(el("form", { onsubmit: make }, el("label", { class: "asked" }, "Title", name), el("div", { class: "asked" }, "Kind", kinds), el("div", { class: "asked" }, "Start from", shapes, look), el("label", { class: "asked" }, "Ask Claude to start it", brief), el("div", { class: "row end" }, word("Cancel", () => dialog.close()), el("button", { type: "submit", class: "word solid" }, "Create"))));
   hang(dialog, anchor);
   name.focus();
 }

@@ -625,7 +625,7 @@ function drawHome() {
   const typed = document.activeElement?.closest?.("#home") && document.activeElement.type === "search";
   $("home").replaceChildren(el("div", { class: "home" },
     el("header", {}, el("h1", {}, "narro"), el("span", {},
-      word("New", (event) => desk.choices && newVideo(event.currentTarget, library.templates, folder, go), { kind: "outline", icon: "plus" }),
+      word("New", (event) => desk.choices && newVideo(event.currentTarget, library, folder, go), { kind: "outline", icon: "plus" }),
       word("New folder", (event) => nameForm(event.currentTarget, "Name", "Research", "", "Create", (name) => askLibrary({ do: "add folder", name })), { kind: "outline", icon: "folder-plus" }),
       themeButton())),
     el("nav", { class: "where", "aria-label": "Location" }, iconButton("up", "Up", () => goFolder(null), { class: "icon small", disabled: !folder, "data-tip": undefined }), el("button", { type: "button", class: folder ? "" : "now", onclick: () => goFolder(null) }, "All videos"), folder ? icon("forward", 14) : "", folder ? el("span", { class: "now" }, folder) : ""),
@@ -634,7 +634,7 @@ function drawHome() {
 }
 
 /* What Claude keeps about the person's taste, theirs to read, add to and strike out. */
-let library = { templates: [], taste: [], folders: [] };
+let library = { templates: [], taste: [], folders: [], styled: [] };
 let avoiding = false;
 async function loadLibrary() {
   library = await fetch(api("api/library")).then((answer) => answer.json()).catch(() => library);

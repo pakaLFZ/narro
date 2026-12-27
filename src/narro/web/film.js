@@ -11,6 +11,7 @@ export const desk = {
   score: null,
   sound: null,
   wrong: null,
+  style: null,
   revision: null,
   choices: null,
   picked: [],
@@ -275,7 +276,7 @@ export function adopt(state, mine = false, sure = false) {
   }
   const other = !mine && before && state.film && desk.revision && state.revision !== desk.revision;
   keepLayers(state.film);
-  Object.assign(desk, { film: state.film, music: state.music, score: state.score, sound: state.sound, wrong: state.wrong, revision: state.revision });
+  Object.assign(desk, { film: state.film, music: state.music, score: state.score, sound: state.sound, wrong: state.wrong, style: state.style, revision: state.revision });
   if (other) {
     const back = {};
     const go = {};
@@ -294,7 +295,7 @@ export function adopt(state, mine = false, sure = false) {
 export const settle = adoptLate;
 
 export function enterFilm(slug) {
-  Object.assign(desk, { slug, film: null, music: null, score: null, sound: null, wrong: null, revision: null, picked: [], stretch: null, notes: [], now: 0, playing: false, typing: false });
+  Object.assign(desk, { slug, film: null, music: null, score: null, sound: null, wrong: null, style: null, revision: null, picked: [], stretch: null, notes: [], now: 0, playing: false, typing: false });
   held = false;
   late = moving = null;
   formerly.clear();

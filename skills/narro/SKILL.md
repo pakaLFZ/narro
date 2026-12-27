@@ -8,7 +8,7 @@ A video is `film.json` (layers with keyframes) and, beside it, `music.json`. The
 ## The loop
 
 1. `narro taste` prints what the person likes and avoids. Read it before making anything.
-2. `narro new NAME --title "Title"` prints the path of a starter `film.json`. Add `--shape`, `--fps 60`, `--poster` or `--template NAME`. A title chosen in the app may already have a film: `narro list`.
+2. `narro new NAME --title "Title"` prints the path of a starter `film.json`. Add `--shape`, `--fps 60`, `--poster`, `--template NAME` or `--folder FOLDER`. In a folder with a style it starts in that style and prints it: follow it. A title chosen in the app may already have a film: `narro list`.
 3. Write `film.json`. Put pictures, clips, sounds and fonts in `media/` beside it.
 4. `narro check NAME` names the layer and field of any mistake, and prints the scenes, the layers and the length of a beat.
 5. `narro look NAME --at 0,1.2,3` draws those moments without a render. Open the picture. The next look replaces it, unless `--out FILE` names another. Look at the first frame, the middle of every movement and every scene. For a poster, page 1 is `0.5` and page 2 is `1.5`.
@@ -223,6 +223,25 @@ A template keeps the film, its music and its media, so take the person's private
 Before planning a demo, see what worked for others: `narro bank find terminal zoom --views 100k`, `narro bank patterns --field science`, `narro bank show TOOL`. A pattern is something many did, not proof that it brought the views. Take structure and pace from it, never pictures, words or music.
 
 `narro bank add FILE` takes posts (`url`, `tool`, `handle`, `field`, `shows`, `style`, `posted`), readings (`url`, `read_at`, `views`, `likes`) and notes (`url`, `seconds`, `hook`, `shots`, `elements`, `ending`, `lessons`), as a JSON list or one object a line. `narro bank due` lists posts whose counts are old: open each one, then `narro bank read URL --views 2.3m`. Write only what you saw.
+
+## The style of a folder
+
+`narro style list` names the folders that have one. A folder's style is what everything in it has in common: background, colours, text styles, logo, measures and rules. Before making something for a folder with a style, read `narro style show FOLDER --shape link`. It prints the margins and sizes for that shape, worked out from the nearest one if the style has none for it. `narro new NAME --title T --folder FOLDER` starts with the logo, the title and one line in place.
+
+`narro check NAME` ends with the text colours, faces and sizes that are not in the style. It does not look inside HTML layers. Bring them into the style, or leave them where the person asked for them.
+
+To make or change one, write `style.json` with the logo beside it in `media/`, and run `narro style save FOLDER style.json`. Take the values from a film the person approved, and save only a style they asked for. `narro style show` prints the path of the one there is: copy its folder, change the copy, and save that.
+
+| Field | What it takes |
+|---|---|
+| `background`, `colors` | a colour; `{"ink": "#0b0c0e", "blue": "#2346ad"}` |
+| `texts` | `{"title": {"font", "weight", "line", "spacing", "color", "align"}, "say": ...}`; `title` and `say` must be there, others are yours to name. `color` is a name from `colors` |
+| `code` | the face for code |
+| `logo` | `media/logo.svg`, or a PNG, JPEG or WebP |
+| `measures` | for each shape: `margin`, `logo` (its side), `sizes` (one for each text style), and if wanted `top` (the logo's top, else the margin) and `column` (how wide a title runs, else to the right margin) |
+| `rules` | sentences for whoever makes the next one |
+
+`narro style drop FOLDER` takes a style away. Films already made keep their look.
 
 ## Taste
 

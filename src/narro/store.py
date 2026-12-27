@@ -287,10 +287,10 @@ class Studio:
         })
         return folder
 
-    def start(self, slug: str, title: str, shape: str, kind: str = "video", empty: bool = False) -> Path:
-        """A new film: the starter to write over, or nothing on it."""
+    def start(self, slug: str, title: str, shape: str, kind: str = "video", empty: bool = False, film: dict | None = None) -> Path:
+        """A new film: the starter to write over, narro's own or the one given, or nothing on it."""
         from . import film as films
-        film = films.poster_starter(title, shape) if kind == "poster" else films.starter(title, shape)
+        film = film or (films.poster_starter(title, shape) if kind == "poster" else films.starter(title, shape))
         if empty:
             film["layers"], film["scenes"] = [], []
         film = films.check(film)

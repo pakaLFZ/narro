@@ -50,7 +50,7 @@ Both need [Bun](https://bun.sh), [Rust](https://rustup.rs) and, to publish, [uv]
 
 ## Make a video by hand
 
-The app opens on the list of your videos and posters. Press New, give it a title, choose a shape or one of your templates, and press Create.
+The app opens on the list of your videos and posters. Press New, give it a title, choose a shape or one of your templates, and press Create. In a folder with a style, a new one starts with the style's backdrop, logo and type.
 
 | Where | What is there |
 |---|---|
@@ -110,6 +110,8 @@ Link the skill once: `ln -s "$PWD/skills/narro" ~/.claude/skills/narro`. Then as
 3. Its changes appear in the editor, and Undo takes them back. It marks a note fixed; only you mark it done, and only you approve a version.
 
 Your taste is a list of what you like and what to avoid. Claude reads it before making anything and adds only what you said. You can add to it or strike things out.
+
+A folder can have a style, so that everything made in it looks alike: colours, faces, sizes for each shape, margins, a logo and a few rules. Ask Claude to make one from a video you like the look of. Then New in that folder starts in it, the style's colours come first in the colour card, and `narro check` says what is not in it. `narro style list`, `show`, `save` and `drop` do the same by hand.
 
 Claude can also measure a video you like, compare two videos, and turn a structure into a template: `narro study`, `narro compare`, `narro template`.
 

@@ -588,8 +588,8 @@ function span(seconds = LASTS) {
   const start = short(Math.min(toFrame(desk.now), Math.max(0, desk.film.duration - 0.5)));
   return { start, end: short(Math.max(start + 0.2, Math.min(desk.film.duration, start + seconds))) };
 }
-function dark() {
-  const [r, g, b] = [1, 3, 5].map((at) => parseInt(desk.film.background.slice(at, at + 2), 16));
+function dark(colour = desk.film.background) {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
   return 0.3 * r + 0.59 * g + 0.11 * b < 128;
 }
 
@@ -597,10 +597,13 @@ export function add(layer, more = []) {
   change([...more, { do: "add", at: layer.type === "audio" ? desk.film.layers.length : 0, layer }]);
   pick([layer.id]);
 }
+/* In a folder with a style, a text is the style's title; where its colour would not show on the backdrop, it takes the style's own backdrop for one. */
 export function addText() {
   const place = middle();
+  const { title, x, background } = desk.style ?? {};
+  const style = title ? { ...title, color: dark() === dark(title.color) ? background : title.color } : { size: Math.round(desk.film.width / 11), weight: 800, width: place.width, color: dark() ? "#ffffff" : "#111111" };
   const id = freeId("text");
-  add({ id, name: "Text", type: "text", ...span(), x: place.x, y: place.y, text: "Your text", style: { size: Math.round(desk.film.width / 11), weight: 800, width: place.width, color: dark() ? "#ffffff" : "#111111" }, ...(isPoster() ? {} : { in: { kind: "rise", seconds: 0.5 } }) });
+  add({ id, name: "Text", type: "text", ...span(), x: x ?? place.x, y: place.y, text: "Your text", style, ...(isPoster() ? {} : { in: { kind: "rise", seconds: 0.5 } }) });
   type(id);
 }
 export function addShape(form) {

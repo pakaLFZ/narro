@@ -177,11 +177,8 @@ The source is folio-desktop as of 2026-12-24: `doc/top-row-spec.md`, `inject/edi
 - Comments on the film move with the time, as the effects do; one in the time taken out goes to the cut. Layers, scenes, effects and comments are one step to undo. `narro scene` and `narro beats --snap` do not move comments yet.
 - `narro scene` does the same from the command line, at the end of a scene, by the same rules; what is seen until that end is seen until the new one. `tests/test_scene.py` compares it with the editor on one film.
 - Speed is a field of the layer, 0.5 to 8, kept at the same pitch. The editor, the mix and the render play it alike.
-<<<<<<< HEAD
 - The picture comes back by itself: a clip that falls behind makes one jump at a time, so that it can land; a clip or the whole picture that did not load, as when the server started again, is asked for again. "this state is lag as fuck. when I use this app, I expect u to explore the full mac performance. right now i nthis satte the video is not palyable at all"
-=======
 - Comments have a row under the scenes ("in terms of the track, consider add a track for delicated comments showing"), in place of the dots on the ruler; a film without comments has no such row. Each stands at its moment, or along its stretch, with its first words where there is room. One that would lie on another goes to a line below it. A filled dot is open, a ring is answered, a grey dot is done. A click goes to its moment and opens it at the right.
->>>>>>> comments-row
 - Checked by `tests/test_edit.py` in Chrome and in WebKit, with real drags and wheels, at 1440 x 900 and 720 x 480, light and dark: the button and what stays, the height, the scroll bar and the playhead by pixel, zoom around the pointer, following, the marked stretch, time taken out and put in, comments, and a clip at twice its speed measured in the rendered file.
 
 What people's editors have in this panel, from their own pages. Premiere's site refuses automated reading, so its cells rest on what a search of helpx.adobe.com quoted, as do Final Cut Pro's pages on removing and on soloing clips and Descript's on its Split button. Resolve's are from its manuals for versions 12.5 and 18.5.
@@ -222,6 +219,21 @@ Left out as work for long films: linked picture and sound, sync locks, several c
 - The list has folders as folio's has: New folder, a button on each row to move it, a folder opened in place with the way back above it. A folder is a name kept with each video, so moving one changes nothing else about it. Removing a folder puts what it held back in the list.
 - The window opens at 720 x 480, its smallest size and folio's own. Under 900 px the right pane lies over the picture and starts shut, and the least used buttons go into a "..." menu.
 - Checked by `tests/test_edit.py`, at that size.
+
+## A style for a folder
+
+Asked what narro lacks, the shared style was named first and the user picked it, 2026-12-27. They keep all media of cavitas in one folder and want Swiss Style every time, their choice "as always"; for the last poster the margins, sizes, colours and logo were rebuilt by hand from the last film.
+
+- A folder can hold a style: a background, named colours, named text styles, a face for code, a logo, rules in words, and measures for each shape. It is `.library/styles/FOLDER/style.json` with the logo in `media/` beside it. `styles.check` refuses a mistake by the name of its field, as `film.check` does.
+- The names are data, not code: only `title` and `say` must be there, as a new film starts with them. A text style names its colour, so changing the blue changes it everywhere. That follows the [Design Tokens format](https://www.designtokens.org/TR/drafts/format/), plain JSON of named values in which one value refers to another by name. The format itself is not used: it is a draft that asks not to be implemented yet, and it has no measures that depend on a frame's shape.
+- A text style holds the face, weight, line height and letter spacing, as in [Figma's text styles](https://help.figma.com/hc/en-us/articles/360039957034-Create-and-apply-text-styles). Unlike Figma's, it also holds the colour and the alignment, because flush left and grey are part of what the user repeats, and its size lies with the measures of each shape.
+- Colours, faces, logo and guidelines in one place that every new design starts from: [Canva's Brand Kit](https://www.canva.com/help/brand-kit/). Canva can hold a team to its kit. narro only tells what is not in the style, because a film may have a reason.
+- A shape without measures takes those of the nearest shape by its proportions, times the square root of the two areas' ratio, and keeps clear of the room the apps take. A shape with its own measures is taken at its word at the top and sides.
+- New in the folder starts with the logo, the title flush left under it and one line of text; the capitals begin half a logo below the logo. narro breaks the title into lines itself, from rough widths of letters, so that the line under it never overlaps it. A title too long for its size takes the next size of the style. A template that is chosen wins. The app and `narro new` go through one function, `library.begin`.
+- In the editor the style's colours come first on the colour card, and a text that is added is the style's title. There is no form to change a style: Claude writes the file.
+- Renaming a folder keeps its style. A style that is dropped, replaced, or whose folder is removed goes to the studio's `.trash`. Films made before are never changed by it.
+- A mistake in a kept style stops New in that folder, with the reason, and never keeps a film from opening.
+- Checked by `tests/test_style.py`: the nearest shape, the refusals, every shape with short, long, German and Chinese titles, renaming and removing, the commands, and New, Add text and the colours in Chrome and in WebKit.
 
 ## Demos: a cursor, clicks, zooms and recording
 

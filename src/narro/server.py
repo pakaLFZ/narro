@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import film as films
-from . import comments, library, music, render, sound, stills, voice
+from . import comments, library, music, render, sound, stills, styles, voice
 from .clips import KINDS, Clips, clips_in, mark_of
 from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
 
@@ -302,6 +302,7 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                         "templates": library.templates(studio),
                         "taste": library.taste(studio),
                         "folders": library.folders(studio),
+                        "styled": library.styled(studio),
                     })
                 match = re.fullmatch(r"template/([a-z0-9-]+)/(media/[A-Za-z0-9][A-Za-z0-9._-]*)", unquote(rest))
                 if match:
@@ -451,14 +452,8 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
 
         def begin(self, body: dict) -> dict:
             title = clean_text(body.get("title"))[:120]
-            shape = body.get("shape", "vertical")
             slug = studio.free_slug(title)
-            if body.get("template"):
-                library.start_from(studio, slug, title, str(body["template"]))
-            else:
-                studio.start(slug, title, shape, body.get("kind", "video"), bool(body.get("empty")))
-            if body.get("folder"):
-                library.move(studio, slug, str(body["folder"]))
+            library.begin(studio, slug, title, body.get("shape", "vertical"), body.get("kind", "video"), body.get("template"), body.get("folder"), bool(body.get("empty")))
             brief = str(body.get("brief") or "").strip()
             if brief:
                 note = {
@@ -616,7 +611,13 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 self.close_connection = True
 
     def state_of(slug: str) -> dict:
-        state = studio.state(slug)
+        state = studio.state(slug) | {"style": None}
+        try:
+            style = library.style_for(studio, slug)
+            if style and state["film"]:
+                state["style"] = styles.for_editor(style, state["film"]["shape"])
+        except Refused:
+            pass  # a mistake in the folder's style is told by New and `narro check`, and keeps no film from opening
         try:
             return state | heard(slug)
         except Refused as reason:

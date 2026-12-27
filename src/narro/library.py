@@ -1,4 +1,4 @@
-"""What is kept from one video to the next: templates to start from, and the person's taste in their own words. The agent and the person read and change the same lists."""
+"""What is kept from one video to the next: templates to start from, a style for each folder, and the person's taste in their own words. The agent and the person read and change the same lists."""
 import fcntl
 import json
 import re
@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import film as films
+from . import styles
 from .store import Refused, Studio, clean_text, now, write_json
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
@@ -143,6 +144,11 @@ def change_folder(studio: Studio, name: str, new_name=None) -> None:
         new_name = " ".join(clean_text(new_name).split())[:60]
         if new_name.casefold() != name.casefold() and folder_name(studio, new_name) in folders(studio):
             raise Refused(f"There is a folder {new_name} already.")
+    if style_folder(studio, name).exists():
+        if new_name:
+            style_folder(studio, name).rename(style_folder(studio, new_name))
+        else:
+            drop_style(studio, name)
     left = [each for each in folders(studio) if each != name]
     for path in studio.root.glob("*/video.json"):
         facts = json.loads(path.read_text())
@@ -153,6 +159,90 @@ def change_folder(studio: Studio, name: str, new_name=None) -> None:
             facts["folder"] = new_name
         write_json(path, facts)
     keep_folders(studio, [*left, new_name] if new_name else left)
+
+
+def style_folder(studio: Studio, folder: str) -> Path:
+    """Where a folder's style lies: under the folder's own name, made fit to be a file's."""
+    name = folder.replace("%", "%25").replace("/", "%2F")
+    if name.startswith("."):
+        name = f"%2E{name[1:]}"
+    return room(studio) / "styles" / name
+
+
+def styled(studio: Studio) -> list:
+    """The folders that hold a style."""
+    found = []
+    for folder in folders(studio):
+        if (style_folder(studio, folder) / "style.json").exists():
+            found.append(folder)
+    return found
+
+
+def read_style(path: Path) -> dict:
+    try:
+        return styles.check(json.loads(path.read_text()))
+    except (json.JSONDecodeError, UnicodeDecodeError) as reason:
+        raise Refused(f"{path.name} is not JSON: {reason}")
+    except OSError as reason:
+        raise Refused(f"{path} cannot be read: {reason.strerror}.")
+
+
+def style_of(studio: Studio, folder) -> dict | None:
+    """The folder's style, checked; None for a folder without one, and outside any folder."""
+    if folder not in styled(studio):
+        return None
+    return read_style(style_folder(studio, folder) / "style.json")
+
+
+def style_for(studio: Studio, slug: str) -> dict | None:
+    """The style of the folder a video is in."""
+    return style_of(studio, json.loads((studio.folder(slug) / "video.json").read_text()).get("folder"))
+
+
+def save_style(studio: Studio, folder: str, source: Path) -> str:
+    """A style from a file, with the logo beside it, for a folder, which is made if it is new. The style it had goes to the bin."""
+    style = read_style(source)
+    folder = folder_name(studio, folder)
+    place = style_folder(studio, folder)
+    fresh = room(studio) / f".style-{uuid.uuid4().hex[:6]}"
+    fresh.mkdir()
+    try:
+        styles.copy_media(style, source.parent, fresh)
+        write_json(fresh / "style.json", style)
+        place.parent.mkdir(exist_ok=True)
+        if place.exists():
+            drop_style(studio, folder)
+        fresh.rename(place)
+    finally:
+        shutil.rmtree(fresh, ignore_errors=True)
+    keep_folders(studio, {*folders(studio), folder})
+    return folder
+
+
+def drop_style(studio: Studio, folder: str) -> None:
+    """Into the studio's own bin, from which it can be put back."""
+    place = style_folder(studio, folder)
+    if not place.exists():
+        raise Refused(f"The folder {folder} has no style. `narro style list` shows those that have one.")
+    trash = studio.root / ".trash"
+    trash.mkdir(exist_ok=True)
+    place.rename(trash / f"style-{place.name}-{uuid.uuid4().hex[:6]}")
+
+
+def begin(studio: Studio, slug: str, title: str, shape: str = "vertical", kind: str = "video", template=None, folder=None, empty: bool = False) -> Path:
+    """A new video or poster, however it is asked for: from the template chosen, else in the style of its folder, else narro's own starter."""
+    folder = folder_name(studio, folder) if folder else None
+    style = style_of(studio, folder)
+    if template:
+        path = start_from(studio, slug, title, template)
+    elif style:
+        path = studio.start(slug, title, shape, kind, empty, styles.starter(style, title, shape, kind))
+        styles.copy_media(style, style_folder(studio, folder), path.parent)
+    else:
+        path = studio.start(slug, title, shape, kind, empty)
+    if folder:
+        move(studio, slug, folder)
+    return path
 
 
 def taste(studio: Studio) -> list:

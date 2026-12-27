@@ -224,6 +224,7 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("--fps", type=int, choices=RATES, help="frames a second; left out, 30 or the template's own")
     verb.add_argument("--template", help="start from a kept template, with its own shape")
     verb.add_argument("--poster", action="store_true", help="a poster, or several pages of one, instead of a video")
+    verb.add_argument("--folder", help="put it in this folder of the list, made if it is new; it starts in the folder's style unless a template is named")
     bank.add_verb(verbs)
     verb = verbs.add_parser("study", help="measure a video: cuts, shots, pace, colours, sound and beat, with pictures of every shot")
     verb.add_argument("video", help="a file, a video's name, or name@3 for version 3")
@@ -244,6 +245,16 @@ def parser() -> argparse.ArgumentParser:
     keep.add_argument("label")
     keep.add_argument("--says", default="", help="what it is for")
     does.add_parser("drop").add_argument("name")
+    verb = verbs.add_parser("style", help="the look of a folder: every new film or poster in it starts with its background, logo, colours and text styles")
+    does = verb.add_subparsers(dest="does", required=True)
+    does.add_parser("list")
+    tells = does.add_parser("show")
+    tells.add_argument("folder")
+    tells.add_argument("--shape", help="the measures for this shape; left out, for each shape the style has its own for")
+    keep = does.add_parser("save", help="give a folder the style in a file, in place of the one it has")
+    keep.add_argument("folder")
+    keep.add_argument("file", type=Path, help="the style as JSON, with its logo in a media folder beside it")
+    does.add_parser("drop").add_argument("folder")
     verb = verbs.add_parser("demo", help="play steps on a web page in a hidden browser and put the recording in the film, with a pointer and zooms; done over, it replaces what the same file of steps made before")
     verb.add_argument("slug")
     verb.add_argument("steps", help="a JSON file of steps")
@@ -530,17 +541,23 @@ def tell_kept_taste(studio: Studio) -> None:
         print(f"\nThe person's taste:\n{said}")
 
 
+def tell_style(studio: Studio, folder: str, shape=None) -> None:
+    from . import library, styles
+    folder = library.folder_name(studio, folder)
+    style = library.style_of(studio, folder)
+    if style is None:
+        raise Refused(f"The folder {folder} has no style. `narro style list` shows those that have one.")
+    print(f"The style of {folder}, {library.style_folder(studio, folder) / 'style.json'}\n{styles.tell(style, shape)}")
+
+
 def run(args, settings: dict) -> None:
     from . import render as engine
     studio = Studio(settings["studio"])
     if args.verb == "bank":
         return bank.run(args, studio.root)
     if args.verb == "new":
-        if args.template:
-            from .library import start_from
-            film = start_from(studio, args.slug, args.title, args.template)
-        else:
-            film = studio.start(args.slug, args.title, args.shape, "poster" if args.poster else "video")
+        from . import library
+        film = library.begin(studio, args.slug, args.title, args.shape, "poster" if args.poster else "video", args.template, args.folder)
         if args.fps:
             studio.edit(args.slug, [{
                 "do": "film",
@@ -549,7 +566,11 @@ def run(args, settings: dict) -> None:
                 },
             }])
         print(film)
+        tell(settings, {"type": "library"})
         tell(settings, {"type": "videos"})
+        if library.style_for(studio, args.slug):
+            print()
+            tell_style(studio, args.folder, studio.film(args.slug)["shape"])
         tell_kept_taste(studio)
     elif args.verb == "study":
         from . import study
@@ -584,6 +605,18 @@ def run(args, settings: dict) -> None:
             for each in library.templates(studio):
                 print(f"{each['name']}: {each['label']}, {each['film']['kind']}, {each['film']['shape']}, {each['film']['duration']:g} {'pages' if each['film']['kind'] == 'poster' else 's'}{'. ' + each['says'] if each['says'] else ''}")
         tell(settings, {"type": "library"})
+    elif args.verb == "style":
+        from . import library
+        if args.does == "list":
+            print("\n".join(library.styled(studio)) or "No folder has a style yet. `narro style save FOLDER FILE.json` gives it one.")
+        elif args.does == "show":
+            tell_style(studio, args.folder, args.shape)
+        elif args.does == "save":
+            tell_style(studio, library.save_style(studio, args.folder, args.file.expanduser()))
+        else:
+            library.drop_style(studio, library.folder_name(studio, args.folder))
+        if args.does in {"save", "drop"}:
+            tell(settings, {"type": "library"})
     elif args.verb in {"demo", "record"}:
         from . import demo, live
         width, _, height = getattr(args, "size", "0x0").partition("x")
@@ -649,6 +682,13 @@ def run(args, settings: dict) -> None:
             print(f"  {layer['start']:6.2f} to {layer['end']:.2f}  {layer['type']:8} {layer['id']}{'  hidden' if layer.get('hidden') else ''}{'  past the end' if layer['start'] >= film['duration'] else ''}")
         if score and "bpm" in score:
             print(f"music: {score['style']}, {score['bpm']:g} bpm, {score['key']}, a beat every {60 / score['bpm']:.3f} s")
+        from . import library, styles
+        try:
+            style = library.style_for(studio, args.slug)
+            for line in styles.strays(film, style) if style else []:
+                print(line)
+        except Refused as reason:
+            print(reason)
     elif args.verb == "music":
         set_music(args, settings, studio)
     elif args.verb == "voices":
