@@ -76,7 +76,7 @@ export function drawDockTop() {
   if (!desk.film || isPoster()) return $("dock-top").replaceChildren();
   const [one] = pickedLayers();
   const keyable = Boolean(one) && one.type !== "audio";
-  dock.draw(() => fill($("dock-top"), dock.keep("buttons", [desk.playing, Boolean(desk.stretch), desk.looping, desk.recording, keyable], () => dockButtons(keyable))));
+  dock.draw(() => fill($("dock-top"), dock.keep("buttons", [desk.playing, desk.waiting, Boolean(desk.stretch), desk.looping, desk.recording, keyable], () => dockButtons(keyable))));
   measure();
   drawNow();
 }
@@ -94,6 +94,7 @@ const dockButtons = (keyable) => [
       event.stopPropagation();
       typeTime();
     } }),
+    desk.waiting ? el("span", { class: "hint", role: "status" }, "Mixing the sound…") : "",
     el("div", { class: "space" }),
     iconButton("split", "Split at the playhead (S)", split),
     iconButton("key", "Keyframe here (K)", keyHere, { disabled: !keyable }),

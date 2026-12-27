@@ -18,6 +18,9 @@ UNDER_VOICE_DB = -9
 UNDER_SOUND_DB = -5
 DUCK_DB = -5
 KEEP_MIXES = 8
+# The loudness filter works through a sound in stretches: one transform over a whole film takes seconds. Its answer to a click is over well within the edge.
+STRETCH = 1 << 18
+EDGE = 1 << 14
 
 
 def db(value: float) -> float:
@@ -35,18 +38,35 @@ def decode(settings: dict, path: Path, start: float, length: float, speed: float
     return sound
 
 
+def weigh(sound: np.ndarray) -> np.ndarray:
+    """The sound as the ear weighs it (K-weighting)."""
+    z = np.exp(-2j * np.pi * np.fft.rfftfreq(STRETCH, 1 / RATE) / RATE)
+    shelf = (1.53512485958697 - 2.69169618940638 * z + 1.19839281085285 * z**2) / (1 - 1.69065929318241 * z + 0.73248077421585 * z**2)
+    high = (1 - 2 * z + z**2) / (1 - 1.99004745483398 * z + 0.99007225036621 * z**2)
+    gain = np.abs(shelf * high).astype(np.float32)
+    count = sound.shape[1]
+    weighted = np.empty((2, count), np.float32)
+    inside = STRETCH - 2 * EDGE
+    for at in range(0, count, inside):
+        first = max(0, at - EDGE)
+        piece = sound[:, first : at + inside + EDGE]
+        lead = first - (at - EDGE)
+        stretch = np.zeros((2, STRETCH), np.float32)
+        stretch[:, lead : lead + piece.shape[1]] = piece
+        done = np.fft.irfft(np.fft.rfft(stretch) * gain, STRETCH)
+        length = min(inside, count - at)
+        weighted[:, at : at + length] = done[:, EDGE : EDGE + length]
+    return weighted
+
+
 def loudness(sound: np.ndarray) -> float:
     """Integrated loudness in LUFS (ITU-R BS.1770: K-weighting, 400 ms blocks, two gates)."""
     count = sound.shape[1]
-    frequency = np.fft.rfftfreq(count, 1 / RATE)
-    z = np.exp(-2j * np.pi * frequency / RATE)
-    shelf = (1.53512485958697 - 2.69169618940638 * z + 1.19839281085285 * z**2) / (1 - 1.69065929318241 * z + 0.73248077421585 * z**2)
-    high = (1 - 2 * z + z**2) / (1 - 1.99004745483398 * z + 0.99007225036621 * z**2)
-    weighted = np.fft.irfft(np.fft.rfft(sound) * np.abs(shelf * high), count)
     block, hop = int(0.4 * RATE), int(0.1 * RATE)
     if count < block:
         return -70.0
-    sums = np.concatenate([np.zeros((2, 1)), np.cumsum(weighted**2, axis=1)], axis=1)
+    weighted = weigh(sound)
+    sums = np.concatenate([np.zeros((2, 1)), np.cumsum(weighted**2, axis=1, dtype=np.float64)], axis=1)
     starts = np.arange(0, count - block + 1, hop)
     power = ((sums[:, starts + block] - sums[:, starts]) / block).sum(axis=0)
     levels = -0.691 + 10 * np.log10(np.maximum(power, 1e-12))

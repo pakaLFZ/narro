@@ -17,6 +17,7 @@ export const desk = {
   picked: [],
   now: 0,
   playing: false,
+  waiting: false,
   looping: false,
   stretch: null,
   notes: [],
@@ -295,7 +296,7 @@ export function adopt(state, mine = false, sure = false) {
 export const settle = adoptLate;
 
 export function enterFilm(slug) {
-  Object.assign(desk, { slug, film: null, music: null, score: null, sound: null, wrong: null, style: null, revision: null, picked: [], stretch: null, notes: [], now: 0, playing: false, typing: false });
+  Object.assign(desk, { slug, film: null, music: null, score: null, sound: null, wrong: null, style: null, revision: null, picked: [], stretch: null, notes: [], now: 0, playing: false, waiting: false, typing: false });
   held = false;
   late = moving = null;
   formerly.clear();

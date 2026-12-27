@@ -39,8 +39,23 @@ export function drag(event, { move, end, still }) {
 /* ---- the clock and the sound */
 let speaker = null;
 let voice = null;
+/* When the voice began on the speaker's own clock, and where in the film. */
+let voiceFrom = 0;
+let voiceAt = 0;
+let begun = 0;
+let from = 0;
+/* The picture moves: from when picture and sound have set off until pause. */
+let rolling = false;
+let looked = 0;
+let lastReached = 0;
+/* How long play waits for the Mac to open its sound output. */
+const SPEAKER_WAIT = 600;
+const LOOK_AGAIN = 500;
+const MOST_APART = 0.12;
+const ASK_AGAIN = 1000;
+const MOST_ASKED = 5;
 export const PEAK_SECONDS = 0.005;
-export const heard = { name: null, buffer: null, peaks: [] };
+export const heard = { name: null, ready: false, buffer: null, peaks: [] };
 const decoded = (bytes) => new OfflineAudioContext(2, 48000, 48000).decodeAudioData(bytes).catch(() => null);
 /* The loudest sample in each few milliseconds, to draw a sound from. */
 function peaksOf(buffer) {
@@ -73,41 +88,86 @@ export function forgetPeaks() {
   own.clear();
   tell("sound");
 }
-let begun = 0;
-let from = 0;
 
+/* The film's mix. It is asked for until it comes, or until the film sounds otherwise; the one before it plays on meanwhile. */
 async function hear() {
-  const name = desk.sound;
+  const { slug, sound: name } = desk;
   if (!name || name === heard.name) return;
   heard.name = name;
-  const bytes = await fetch(api(`api/v/${desk.slug}/sound/${name}.wav`)).then((answer) => (answer.ok ? answer.arrayBuffer() : null)).catch(() => null);
-  if (heard.name !== name) return;
-  if (!bytes) {
-    heard.name = null;
-    return;
+  const wanted = () => desk.slug === slug && heard.name === name;
+  for (let asked = 1; ; asked += 1) {
+    const mix = await fetchMix(slug, name).catch(() => null);
+    if (!wanted()) return;
+    if (mix) {
+      Object.assign(heard, { ready: true, buffer: mix.buffer, peaks: mix.buffer ? peaksOf(mix.buffer) : [] });
+      break;
+    }
+    if (asked === MOST_ASKED) {
+      Object.assign(heard, { name: null, ready: true });
+      toast("The film's sound could not be made, so it plays without it.");
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN * asked));
+    if (!wanted()) return;
   }
-  heard.buffer = bytes.byteLength ? await decoded(bytes) : null;
-  heard.peaks = heard.buffer ? peaksOf(heard.buffer) : [];
-  if (desk.playing) sing();
+  if (desk.waiting) begin();
+  else if (rolling) sing();
   tell("sound");
+}
+/* An empty answer is a silent film. */
+async function fetchMix(slug, name) {
+  const answer = await fetch(api(`api/v/${slug}/sound/${name}.wav`));
+  if (!answer.ok) return null;
+  const bytes = await answer.arrayBuffer();
+  if (!bytes.byteLength) return { buffer: null };
+  const buffer = await decoded(bytes);
+  return buffer && { buffer };
 }
 
 export function hush() {
-  Object.assign(heard, { name: null, buffer: null, peaks: [] });
+  Object.assign(heard, { name: null, ready: false, buffer: null, peaks: [] });
+}
+
+/* Each time the film is played it opens the sound output anew: one kept from before may have been stopped by the Mac, as by sleep or other headphones, and would stay silent. */
+function openSpeaker() {
+  shutSpeaker();
+  lastReached = 0;
+  speaker = new AudioContext();
+  return Promise.race([speaker.resume(), new Promise((resolve) => setTimeout(resolve, SPEAKER_WAIT))]).catch(() => {});
+}
+function shutSpeaker() {
+  voice = null;
+  if (speaker && speaker.state !== "closed") speaker.close().catch(() => {});
+  speaker = null;
 }
 
 function sing() {
   voice?.stop();
   voice = null;
-  if (!heard.buffer) return;
-  speaker ??= new AudioContext();
-  speaker.resume();
+  const at = clockNow();
+  if (!heard.buffer || speaker?.state !== "running" || at >= heard.buffer.duration) return;
   voice = speaker.createBufferSource();
   voice.buffer = heard.buffer;
   voice.connect(speaker.destination);
+  voice.start(0, at);
+  voiceFrom = speaker.currentTime;
+  voiceAt = at;
+}
+
+/* While the picture moves, its sound has to move with it. When the Mac stopped the output, or it runs apart from the picture, it is opened again where the film is now. */
+function listen() {
+  if (performance.now() - looked < LOOK_AGAIN) return;
+  looked = performance.now();
   const at = clockNow();
-  if (at < heard.buffer.duration) voice.start(0, at);
-  else voice = null;
+  if (!heard.buffer || at >= heard.buffer.duration) return;
+  const reached = speaker?.state === "running" ? speaker.currentTime : 0;
+  const alive = reached > lastReached;
+  lastReached = reached;
+  if (alive && voice && Math.abs(voiceAt + reached - voiceFrom - at) < MOST_APART) return;
+  if (alive) return sing();
+  const turn = plays;
+  looked += SPEAKER_WAIT;
+  openSpeaker().then(() => turn === plays && rolling && sing());
 }
 
 const clockNow = () => from + (performance.now() - begun) / 1000;
@@ -118,27 +178,41 @@ const played = () => (desk.looping && desk.stretch) || { start: 0, end: desk.fil
 export function play() {
   if (!desk.film || isPoster()) return;
   if (desk.playing) return pause();
+  desk.playing = true;
+  desk.waiting = Boolean(desk.sound) && !heard.ready;
+  hear();
+  if (!desk.waiting) begin();
+  tell("playing");
+}
+
+/* Picture and sound set off together, once the sound is there and its output is open. */
+let plays = 0;
+async function begin() {
+  const turn = (plays += 1);
+  desk.waiting = false;
+  if (heard.buffer) await openSpeaker();
+  if (turn !== plays || !desk.playing || !desk.film) return;
   const { start, end } = played();
   from = desk.now >= Math.min(end, lastFrame()) - 1e-6 || desk.now < start ? start : desk.now;
-  begun = performance.now();
-  desk.playing = true;
+  begun = looked = performance.now();
+  rolling = true;
   sing();
   tell("playing");
-  requestAnimationFrame(tick);
+  requestAnimationFrame(() => tick(turn));
 }
 
 export function pause() {
   if (!desk.playing) return;
-  desk.playing = false;
-  voice?.stop();
-  voice = null;
+  desk.playing = desk.waiting = rolling = false;
+  plays += 1;
+  shutSpeaker();
   desk.now = Math.min(lastFrame(), toFrame(desk.now));
   tell("playing");
   show();
 }
 
-function tick() {
-  if (!desk.playing || !desk.film) return;
+function tick(turn) {
+  if (turn !== plays || !desk.playing || !desk.film) return;
   desk.now = clockNow();
   const { start, end } = played();
   if (desk.now >= end || desk.now < start) {
@@ -147,14 +221,15 @@ function tick() {
     begun = performance.now();
     sing();
   }
+  listen();
   show();
-  requestAnimationFrame(tick);
+  requestAnimationFrame(() => tick(turn));
 }
 
 export function seek(seconds) {
   if (!desk.film) return;
   desk.now = isPoster() ? within(Math.floor(seconds), 0, desk.film.duration - 1) + 0.5 : within(toFrame(seconds), 0, lastFrame());
-  if (desk.playing) {
+  if (rolling) {
     from = desk.now;
     begun = performance.now();
     sing();
@@ -191,7 +266,7 @@ export function jump(way) {
 
 function show() {
   stage?.paint(desk.now);
-  stage?.follow(desk.playing);
+  stage?.follow(rolling);
   drawHand();
   tell("time");
 }
