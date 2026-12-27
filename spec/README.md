@@ -19,6 +19,14 @@ Asked for by the user, 2026-12-26: "make a module on fornax that allows u to mak
 - The agent can pin a question to a moment.
 - A comment reaches the agent as soon as it is written. `narro wait` blocks on the server's event stream and does not poll. The page says whether an agent is listening.
 
+## The skill inside the command
+
+"ideally all app have skills built inside them so that no skills file is enough" (2026-12-28).
+
+- `narro skill` prints the start of the guide for an agent, at most 8 KB, with its list of topics; `narro skill TOPIC` prints one, `narro skill all` everything. It needs no config, no network and no skill file.
+- `narro --help`, and `narro` alone, say `Agents: run "narro skill" first` on the second line. A refusal ends with the topic that explains it, and `narro wait` names the guide once notes have come, on stderr.
+- One text: `skills/narro/SKILL.md`, for people who install a skill, and its copy `src/narro/skill.md`, which travels with the package. A heading `## <topic>: <title>` begins a topic. `tests/test_skill.py` holds both to it.
+
 ## Reviewer
 
 - For rendered versions: play, step by frame, speed, loop, filmstrip, scenes, note marks, version switch at the same moment.
