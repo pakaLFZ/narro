@@ -39,3 +39,9 @@ cp "$here/licences/GPL-3.0.txt" "$to/licences/"
 cp "$to/python/lib/python3.12/LICENSE.txt" "$to/licences/Python.txt"
 cp "$here/licences/Node.txt" "$to/licences/"
 "$to/ffmpeg/ffmpeg" -version > "$to/licences/ffmpeg-build.txt"
+cd "$to"
+{ printf '%s\n' licences/README.txt; find licences -type f ! -name README.txt | sort; find engine/node_modules python/lib/python3.12/site-packages -type f \( -iname 'license*' -o -iname 'licence*' -o -iname 'copying*' -o -iname 'notice*' \) | sort; } | while IFS= read -r text; do
+  printf '==== %s\n' "$text"
+  cat "$text"
+  printf '\n\n'
+done > NOTICES.txt
