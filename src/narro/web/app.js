@@ -820,13 +820,18 @@ function onward(path) {
 }
 const wayButtons = () => [iconButton("go-back", "Back", () => history.back(), { disabled: wayAt() === 0 }), iconButton("go-on", "Forward", () => history.forward(), { disabled: wayAt() >= wayEnd() })];
 
-/* The words an agent needs to find this place: the video, the moment and the scene. */
+/* The words an agent needs to find this place: the video, the moment and the scene. The button is lit for a moment. */
+const COPIED_MS = 900;
+let copiedUntil = 0;
 async function copyPlace() {
   const found = scenesNow();
   const moment = railMoment();
   const index = found.scenes.findLastIndex((scene) => scene.start <= moment + 0.01);
   const text = isPoster() ? `narro ${slug} page ${index + 1}` : `narro ${slug}${mode === "review" ? `@${current.v}` : ""} at ${moment.toFixed(2)} s (${found.scenes[index]?.name ?? ""})`;
   await navigator.clipboard.writeText(text).catch(() => {});
+  copiedUntil = Date.now() + COPIED_MS;
+  $("copy")?.toggleAttribute("data-copied", true);
+  setTimeout(() => $("copy")?.toggleAttribute("data-copied", Date.now() < copiedUntil - 20), COPIED_MS);
   toast(`Copied ${text}`);
 }
 
@@ -915,7 +920,7 @@ for (const name of ["scene", "stage"]) $(name).addEventListener("click", (event)
 
 /* What the row has no room for in a narrow window. */
 function folded() {
-  const rows = [{ label: "All videos", pick: () => go("") }, { label: "Copy video and moment", pick: copyPlace }];
+  const rows = [{ label: "All videos", pick: () => go("") }];
   if (rendering === null) rows.push({ label: "Export", pick: exportNow });
   rows.push({ label: waiting() ? `Comments, ${waiting()} answered` : "Comments", pick: askClaude });
   rows.push({ label: `Theme: ${THEMES[theme()].label}`, pick: () => setTheme({ light: "dark", dark: "system", system: "light" }[theme()]) });
@@ -942,6 +947,7 @@ function drawTop() {
     if (comments.tool !== "cursor") comments.setTool("cursor");
     $("strip").hidden = true;
     document.body.classList.remove("strip");
+    comments.drawInk();
     return;
   }
   const versions = state?.versions ?? [];
@@ -956,13 +962,12 @@ function drawTop() {
     narrow.matches ? "" : iconButton("home", "All videos", () => go("")),
     iconButton("left", rail ? "Hide the scenes" : "Show the scenes", () => setPane("rail", !rail), { "aria-expanded": rail, "data-pane": "" }),
     iconButton(MODES[mode].icon, `Mode: ${MODES[mode].label}`, (event) => openMenu(event.currentTarget, Object.entries(MODES).map(([name, each]) => ({ label: each.label, about: each.about, on: name === mode, pick: () => setMode(name) }))), { disabled: !both }),
-    narrow.matches ? "" : iconButton("copy", "Copy video and moment", copyPlace));
+    iconButton("copy", "Copy video and moment", copyPlace, { id: "copy", "data-copied": Date.now() < copiedUntil }));
   if (review) {
     const hair = () => el("i", { class: "hair" });
-    const [select, ...marks] = comments.toolButtons(["cursor", "region", "pen", "box", "arrow"]);
-    const [eraser] = comments.toolButtons(["eraser"]);
-    $("tools").replaceChildren(...(current ? [select, hair(), ...marks, hair(),
-      iconButton("undo", "Undo the last mark", comments.undoMark, { disabled: !comments.draft?.marks.length && !comments.draft?.region, "data-tool-button": "" }), eraser, hair(),
+    comments.drawInk();
+    $("tools").replaceChildren(...(current ? [...comments.toolButtons(["cursor", "region", "pen", "box"]), hair(), ...comments.toolButtons(["arrow", "eraser"]),
+      iconButton("undo", "Undo the last mark", comments.undoMark, { disabled: !comments.draft?.marks.length && !comments.draft?.region, "data-tool-button": "" }), hair(),
       versionButton(narrow.matches ? `v${current.v}` : `Version ${current.v}`),
       narrow.matches ? iconButton("check", approved ? "Approved" : "Approve", approve, { "aria-pressed": approved }) : word(approved ? "Approved" : "Approve", approve, { icon: approved ? "check" : undefined }),
     ] : []));
@@ -1047,7 +1052,7 @@ function drawTimeline() {
     const from = versionOf(note.v);
     const left = Math.min(1, note.frame / from.fps / current.duration);
     const width = note.end ? Math.min(1 - left, (note.end - note.frame) / from.fps / current.duration) : 0;
-    return el("button", { type: "button", class: `mark ${note.status} ${note.id === selected ? "on" : ""}`, style: `left:${left * 100}%;width:calc(${width * 100}% + 24px)`, "aria-label": `Note: ${note.text}`, onpointerdown: (event) => event.stopPropagation(), onclick: () => open(note) });
+    return el("button", { type: "button", class: `mark ${note.status} ${note.id === selected ? "on" : ""}`, style: `left:${left * 100}%;width:calc(${width * 100}% + 24px)`, "aria-label": `Note: ${note.text || "marked, without words"}`, onpointerdown: (event) => event.stopPropagation(), onclick: () => open(note) });
   }));
 }
 
@@ -1076,12 +1081,13 @@ function card(note) {
   }
   if (on && note.status === "done") acts.push(word("Reopen", stop(() => act({ kind: "status", note: note.id, status: "open" }))));
   if (on && note.by === "person" && !note.replies.length) acts.push(word("Delete", stop(() => act({ kind: "delete", note: note.id })), { kind: "quiet" }));
-  const bubble = (by, text, files) => [text ? el("div", { class: `say ${by === "agent" ? "theirs" : "mine"}` }, text) : null, files?.length ? el("div", { class: by === "agent" ? "theirs-files" : "mine-files" }, comments.pictures(files)) : null];
+  const bubble = (by, text, files) => [by === "agent" ? el("span", { class: "who" }, "Claude") : null, text ? el("div", { class: `say ${by === "agent" ? "theirs" : "mine"}` }, text) : null, files?.length ? el("div", { class: by === "agent" ? "theirs-files" : "mine-files" }, comments.pictures(files)) : null];
   return el("article", { class: `card ${note.status} ${on ? "on" : ""}`, tabindex: 0, onclick: (event) => !getSelection().toString() && !event.target.closest(".input-bar, .files") && open(note), onkeydown: (event) => event.key === "Enter" && event.target === event.currentTarget && open(note) },
     unread(note) ? el("span", { class: "corner bell", "aria-label": "New reply" }, icon("bell", 14)) : null,
     note.status === "done" ? null : iconButton("check", "Resolve", stop(() => { if (on) selected = null; act({ kind: "status", note: note.id, status: "done" }); }), { class: "icon corner resolve", "data-tip": undefined }),
     el("div", { class: "about" }, el("span", {}, where), note.layer ? el("span", {}, note.layer) : null, el("span", { class: "space" }), el("span", {}, status)),
     ...bubble(note.by, note.text, note.files),
+    note.text || note.files?.length ? null : el("div", { class: "say mine", role: "img", "aria-label": "Marked, without words" }, icon(note.drawing[0]?.type ?? "region", 14)),
     ...note.replies.flatMap((reply) => bubble(reply.by, reply.text, reply.files)),
     acts.length ? el("div", { class: "acts" }, ...acts) : null,
     on && note.status !== "done" ? comments.inputBar(answer, { name: "reply", label: "Reply", placeholder: "Message Claude", verb: "Send", done: () => sendReply(note) }) : null);

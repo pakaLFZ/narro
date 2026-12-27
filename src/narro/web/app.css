@@ -102,6 +102,10 @@ i { font-style: normal; }
 .icon:hover:not(:disabled) { background: var(--hover); color: var(--icon-strong); }
 .icon[aria-pressed="true"], .icon[aria-expanded="true"]:not([data-pane]) { background: var(--on); color: var(--icon-strong); }
 .icon[aria-pressed="true"]:hover { background: var(--on-hover); }
+#tools [data-tool-button] svg { width: 18px; height: 18px; stroke-width: 1.6; }
+#tools [data-tool-button][aria-pressed="true"], [data-copied] { background: var(--an-chosen); color: var(--an-chosen-ink); }
+#tools [data-tool-button][aria-pressed="true"]:hover, .icon[data-copied]:hover:not(:disabled) { background: var(--an-chosen-hover); color: var(--an-chosen-ink); }
+#tools :is([data-tool-button="cursor"], [data-tool-button="pen"])[aria-pressed="true"] svg { fill: currentColor; }
 .icon:active:not(:disabled) { background: var(--press); color: var(--icon-strong); }
 .icon:disabled { color: var(--icon-off); }
 .icon:focus-visible { outline-offset: -2px; border-radius: 6px; }
@@ -121,7 +125,13 @@ i { font-style: normal; }
 .rendering { background: linear-gradient(90deg, var(--on) var(--done), var(--field) var(--done)); }
 
 /* ---- the second row: the options of what is chosen */
-#strip { position: fixed; z-index: 30; inset: 40px 0 auto; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px; overflow: auto hidden; scrollbar-width: none; white-space: nowrap; border-bottom: 1px solid var(--line-soft); background: var(--row); -webkit-backdrop-filter: blur(30px) saturate(1.2); backdrop-filter: blur(30px) saturate(1.2); }
+/* It lies between the panels, so that nothing moves when it comes. */
+#strip, #ink { position: fixed; z-index: 30; inset: 40px var(--panel-w) auto var(--rail-w); }
+.no-rail :is(#strip, #ink) { left: 0; }
+.no-panel :is(#strip, #ink) { right: 0; }
+#ink { z-index: 31; background: var(--ring); }
+#strip:has(~ #ink:not([hidden])) { visibility: hidden; }
+#strip { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px; overflow: auto hidden; scrollbar-width: none; white-space: nowrap; border-bottom: 1px solid var(--line-soft); background: var(--row); -webkit-backdrop-filter: blur(30px) saturate(1.2); backdrop-filter: blur(30px) saturate(1.2); }
 #strip::-webkit-scrollbar { display: none; }
 #strip > * { flex: none; }
 #strip > :first-child { margin-left: auto; }
@@ -160,7 +170,6 @@ main { position: fixed; inset: 40px 0 0; }
 #rail, #talk { position: absolute; z-index: 20; top: 0; bottom: 0; background: var(--pane); }
 #rail { left: 0; width: var(--rail-w); border-right: 1px solid var(--line-soft); }
 #talk { right: 0; width: var(--panel-w); display: flex; flex-direction: column; border-left: 1px solid var(--line-soft); }
-.strip #rail, .strip #talk { top: 40px; }
 #watch, #edit { position: absolute; top: 0; bottom: 0; left: var(--rail-w); right: var(--panel-w); display: flex; flex-direction: column; min-width: 0; }
 .no-rail #watch, .no-rail #edit { left: 0; }
 .no-panel #watch, .no-panel #edit { right: 0; }
@@ -274,14 +283,16 @@ input[type="range"] { width: 148px; accent-color: var(--ink); }
 #notes { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 8px 12px; }
 .version { font-size: 12px; color: var(--ink-muted); }
 .version b { font-weight: 500; color: var(--ink); }
-.card { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; transition: border-color 120ms, background-color 120ms; }
-.card:hover { border-color: var(--line-strong); }
-.card.on { border-color: var(--line-strong); background: var(--whisper); }
+.card { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; transition: background-color 120ms; }
+.card:hover { background: var(--field); }
+.card.on { background: var(--on); }
 .card.done { opacity: 0.6; }
 .about { display: flex; align-items: center; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
 .say { max-width: 88%; padding: 6px 12px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.375; }
 .say.mine { align-self: flex-end; border-bottom-right-radius: 4px; background: var(--ink); color: var(--on-ink); }
-.say.theirs { align-self: flex-start; border-bottom-left-radius: 4px; background: var(--surface); outline: 1px solid var(--line); }
+.say.theirs { align-self: flex-start; border-bottom-left-radius: 4px; background: var(--on); }
+.card.on .say.theirs, .card.on .input-bar { background: var(--surface); }
+.who { align-self: flex-start; margin: 0 4px -6px; font-size: 11px; line-height: 16px; color: var(--ink-faint); }
 .acts { display: flex; gap: 2px; margin: 0 -6px -4px; }
 .acts .word { padding: 0 8px; font-size: 12px; }
 #composer { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 12px; }
@@ -450,6 +461,7 @@ dialog .hint { padding: 0; }
 .sketch .inks .area { stroke-width: 1.25; stroke-dasharray: 5 4; stroke-linecap: butt; }
 .sketch .inks .ring { stroke-width: 1.5; }
 .sketch .inks .dot { fill: #ffffff; stroke: none; }
+.sketch .colours * { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .sketch .tints rect { fill: rgb(0 0 0 / 0.04); }
 .sketch[data-tool="region"] { cursor: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgdmlld0JveD0iMCAwIDMyIDMyIj4KICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSg0IDQpIj4KICAgIDxwYXRoIGQ9Ik00LjAzNyA0LjY4OGEuNDk1LjQ5NSAwIDAgMSAuNjUxLS42NTFsMTYgNi41YS41LjUgMCAwIDEtLjA2My45NDdsLTYuMTI0IDEuNThhMiAyIDAgMCAwLTEuNDM4IDEuNDM1bC0xLjU3OSA2LjEyNmEuNS41IDAgMCAxLS45NDcuMDYzeiIgZmlsbD0id2hpdGUiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogICAgPHBhdGggZD0iTTQuMDM3IDQuNjg4YS40OTUuNDk1IDAgMCAxIC42NTEtLjY1MWwxNiA2LjVhLjUuNSAwIDAgMS0uMDYzLjk0N2wtNi4xMjQgMS41OGEyIDIgMCAwIDAtMS40MzggMS40MzVsLTEuNTc5IDYuMTI2YS41LjUgMCAwIDEtLjk0Ny4wNjN6IiBmaWxsPSJ3aGl0ZSIgc3Ryb2tlPSIjMTExIiBzdHJva2Utd2lkdGg9IjEuNzUiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICA8L2c+Cjwvc3ZnPgo=") 8 8, crosshair; }
 .sketch[data-tool="pen"] { cursor: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgdmlld0JveD0iMCAwIDMyIDMyIj4KICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSg0IDQpIj4KICAgIDxwYXRoIGQ9Ik0yMS4xNzQgNi44MTJhMSAxIDAgMCAwLTMuOTg2LTMuOTg3TDMuODQyIDE2LjE3NGEyIDIgMCAwIDAtLjUuODNsLTEuMzIxIDQuMzUyYS41LjUgMCAwIDAgLjYyMy42MjJsNC4zNTMtMS4zMmEyIDIgMCAwIDAgLjgzLS40OTd6IiBmaWxsPSJ3aGl0ZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgICA8cGF0aCBkPSJNMjEuMTc0IDYuODEyYTEgMSAwIDAgMC0zLjk4Ni0zLjk4N0wzLjg0MiAxNi4xNzRhMiAyIDAgMCAwLS41LjgzbC0xLjMyMSA0LjM1MmEuNS41IDAgMCAwIC42MjMuNjIybDQuMzUzLTEuMzJhMiAyIDAgMCAwIC44My0uNDk3eiIgZmlsbD0id2hpdGUiIHN0cm9rZT0iIzExMSIgc3Ryb2tlLXdpZHRoPSIxLjc1IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgPC9nPgo8L3N2Zz4K") 7 25, crosshair; }
@@ -595,7 +607,7 @@ dialog .hint { padding: 0; }
 #peek span { display: block; padding-top: 4px; text-align: center; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
 
 .cinema { background: #000000; }
-.cinema :is(#comment-bar, .sketch, #top, #strip, #rail, #talk, #dock, #review-dock, .resizer, #toast, #hand) { display: none !important; }
+.cinema :is(#comment-bar, .sketch, #top, #strip, #ink, #rail, #talk, #dock, #review-dock, .resizer, #toast, #hand) { display: none !important; }
 .cinema main { inset: 0; }
 .cinema :is(#edit, #watch) { left: 0 !important; right: 0 !important; }
 .cinema :is(#scene, #stage) { margin: 0; }
@@ -605,8 +617,10 @@ dialog .hint { padding: 0; }
 .resting, .resting * { cursor: none !important; }
 
 @media (width < 900px) {
-  #watch, #edit { right: 0; }
+  #watch, #edit, #strip, #ink { right: 0; }
   #talk { width: min(var(--panel-w), calc(100% - 48px)); box-shadow: var(--lift); }
+  /* No room to centre the tools in the window beside the traffic lights: they stand between the groups. */
+  :root[data-app="mac"]:not([data-full]) #left-tools { margin-right: 0; }
   .resizer[data-side="panel"] { display: none; }
   #scene { margin: 44px 12px 4px; }
   #dock { --first: clamp(148px, 31vh, 320px); }

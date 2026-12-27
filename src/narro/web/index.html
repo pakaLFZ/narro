@@ -8,11 +8,13 @@
 <base href="{{base}}">
 <link rel="icon" href="data:,">
 <script>try { const look = JSON.parse(localStorage.getItem("narro.look")); if (look === "dark" || (look === "system" && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.dataset.theme = "dark"; } catch {}</script>
+<link rel="stylesheet" href="shared.css">
 <link rel="stylesheet" href="app.css">
 <link rel="modulepreload" href="ui.js">
 <link rel="modulepreload" href="edit.js">
 <script src="gsap.min.js" defer></script>
 <script src="stage.js" defer></script>
+<script src="shared.js" defer></script>
 </head>
 <body>
 <header id="top" data-tauri-drag-region="deep">
@@ -21,6 +23,7 @@
   <div id="right-tools" class="group"></div>
 </header>
 <div id="strip" role="toolbar" aria-label="Options of what is chosen" hidden></div>
+<adnotae-options id="ink" hidden></adnotae-options>
 <main id="main">
   <div id="opening" role="status"></div>
   <section id="home" aria-label="All videos and posters" hidden></section>
