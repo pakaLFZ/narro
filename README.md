@@ -200,6 +200,7 @@ Export renders the video if it changed, writes an MP4 and a cover picture, and s
 ## Built on
 
 - [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache 2.0) turns the film into the MP4.
-- [GSAP](https://gsap.com) and [Inter](https://rsms.me/inter/) draw it.
+- [GSAP](https://gsap.com) moves the layers. It is not under narro's Apache 2.0 licence: it is copyright GreenSock, belongs to Webflow, and is under its own [Standard "No Charge" GSAP License](https://gsap.com/standard-license), which limits its use in tools that build animations without code. Read it before you build on narro.
+- [Inter](https://rsms.me/inter/) is the typeface.
 - [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) speaks, if you installed `[voice]`.
 - [retake](https://github.com/rafabittt/retake) (MIT) is the reference for notes on exact frames that go from open to fixed to approved. No code is copied.
