@@ -100,7 +100,7 @@ def stop(process: int) -> None:
 
 
 def replace(part: Path, path: Path) -> None:
-    """Windows refuses to replace a file while another process reads it, which takes a moment."""
+    """Puts a file or folder in its place. Windows refuses while somebody still reads one of them, which takes a moment."""
     until = time.monotonic() + BUSY_SECONDS
     while True:
         try:

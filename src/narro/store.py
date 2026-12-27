@@ -270,7 +270,7 @@ class Studio:
         trash = self.root / ".trash"
         trash.mkdir(exist_ok=True)
         target = trash / f"{slug}-{uuid.uuid4().hex[:6]}"
-        folder.rename(target)
+        replace(folder, target)
         return target
 
     def create(self, slug: str, title: str) -> Path:

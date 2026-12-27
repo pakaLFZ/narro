@@ -1,16 +1,19 @@
-# Builds narro for Windows: puts all that it runs on into desktop/bundled, then makes narro.exe and its installer.
+# Builds narro for Windows: a folder with narro.exe and all that it runs on, which works from anywhere, and that folder as a zip in desktop/published.
 # Needs uv, Bun, Rust and Node, and toolchain/ as README.md says how to fill it. Installs and publishes nothing.
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
 $root = Split-Path $here
-$to = Join-Path $here "bundled"
+$version = (Get-Content "$here\src-tauri\tauri.conf.json" -Raw | ConvertFrom-Json).version
+$out = Join-Path $here "published"
+$app = Join-Path $out "narro"
+$to = Join-Path $app "narro"
 
 function Run($program) {
     & $program @args
     if ($LASTEXITCODE) { throw "$program stopped with $LASTEXITCODE" }
 }
 
-if (Test-Path $to) { Remove-Item $to -Recurse -Force }
+if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 foreach ($folder in "bin", "node\bin", "ffmpeg", "licences") { New-Item (Join-Path $to $folder) -ItemType Directory | Out-Null }
 
 Run uv python install 3.12
@@ -46,8 +49,13 @@ Push-Location $here
 try {
     Run bun install
     Run bun make-icons.ts
-    Run bunx tauri build
+    Run bunx tauri build --no-bundle
 } finally {
     Pop-Location
 }
-Get-ChildItem "$here\src-tauri\target\release\bundle\nsis\*.exe" | Get-FileHash -Algorithm SHA256 | Format-List Path, Hash
+Copy-Item "$here\src-tauri\target\release\narro.exe" $app
+
+$zip = Join-Path $out "narro-$version-windows-portable.zip"
+if (Test-Path $zip) { Remove-Item $zip }
+Run "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C $out narro
+Get-FileHash $zip -Algorithm SHA256 | Format-List Path, Hash

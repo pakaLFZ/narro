@@ -602,9 +602,9 @@ def tell_media(args, settings: dict, studio: Studio) -> None:
             path = Path(name).expanduser()
             if not path.is_file():
                 path = media.find(studio, name)
-            print(media.add(studio, path, args.folder).relative_to(studio.root))
+            print(media.add(studio, path, args.folder).relative_to(studio.root).as_posix())
     elif args.does == "move":
-        print(media.move(studio, args.file, args.folder).relative_to(studio.root))
+        print(media.move(studio, args.file, args.folder).relative_to(studio.root).as_posix())
     else:
         media.drop(studio, args.file)
     tell(settings, {"type": "media"})
