@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "narro"
-version = "0.1.0"
+version = "0.2.0"
 description = "Short videos made by a person and an agent on one film of layers, with keyframes, motion and music."
 requires-python = ">=3.10"
 dependencies = ["numpy", "pillow"]
