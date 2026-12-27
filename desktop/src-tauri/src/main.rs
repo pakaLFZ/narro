@@ -16,6 +16,10 @@ const MOST_MISSES: u32 = 3;
 
 struct Editor(Arc<Mutex<Option<Url>>>);
 
+mod agent_door;
+#[cfg(target_os = "macos")]
+mod agent_menu;
+
 #[derive(Clone)]
 struct Narro {
     command: PathBuf,
@@ -100,6 +104,12 @@ fn own_narro(app: &AppHandle, home: &Path) -> Result<Narro, String> {
 #[tauri::command]
 async fn open_editor(app: AppHandle) -> Result<Url, String> {
     let narro = find_narro(&app)?;
+    agent_door::open(agent_door::Door {
+        app: "narro",
+        run: vec![narro.command.clone()],
+        env: vec![("NARRO_CONFIG", narro.config.clone())],
+        kept: narro.config.with_file_name("bin"),
+    });
     let url = narro.address()?;
     *app.state::<Editor>().0.lock().unwrap() = Some(url.clone());
     if app.manage(narro.clone()) {
@@ -181,7 +191,11 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(Editor(Arc::new(Mutex::new(None))))
         .invoke_handler(tauri::generate_handler![open_editor])
-        .setup(|app| Ok(open_window(app.handle())?))
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            agent_menu::add(app.handle(), "narro", 2)?;
+            Ok(open_window(app.handle())?)
+        })
         .build(tauri::generate_context!())
         .expect("narro's window did not open")
         .run(|app, event| {
