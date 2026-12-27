@@ -356,7 +356,7 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("--address", help="the web address it was fetched from")
     verb.add_argument("--title", help="what it shows, in words to find it by")
     verb = verbs.add_parser("trace", help="what made each picture, clip and sound of a film, the line that makes it again, and what has changed since")
-    verb.add_argument("video", help="a video's name, or name@3 for version 3")
+    verb.add_argument("video", help="a video's name, name@3 for version 3, or an MP4 that narro exported, wherever it is now")
     verb.add_argument("layer", nargs="?", help="a layer's id, or a file such as media/chart.png; left out, all of them")
     verb.add_argument("--json", action="store_true")
     verb = verbs.add_parser("find", help="where a number, words, a data file or a script is, over all films: the layer and the seconds it is shown")
@@ -397,6 +397,7 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("slug")
     verb.add_argument("--version", type=int)
     verb.add_argument("--cover", type=float, default=0, help="the second to take the cover picture from")
+    verb.add_argument("--plain", action="store_true", help="leave out of the MP4 the names and sha256 of what its pictures were made from")
     verb = verbs.add_parser("comments", help="a version's comments as files: a table for a spreadsheet, and markers for DaVinci Resolve and Premiere Pro")
     verb.add_argument("slug")
     verb.add_argument("--version", type=int, help="left out, the newest; 0 is the film as it is in the editor")
@@ -713,7 +714,28 @@ def add_source(args, settings: dict, studio: Studio) -> None:
     changed(settings, args.slug)
 
 
+def tell_sealed(args, path: Path) -> None:
+    """What an exported MP4 says of itself, without the film it came from."""
+    said = trace.sealed(path)
+    if not said:
+        raise Refused(f"{path.name} does not say what it was made from. narro writes that into the MP4s it exports; an app that a video went through may have taken it out.")
+    found = []
+    for entry in said["shown"]:
+        if not args.layer or args.layer in {entry.get("layer"), entry.get("file")}:
+            found.append(entry)
+    if not found:
+        raise Refused(f"{path.name} says nothing of {args.layer}.")
+    if args.json:
+        print(json.dumps(found, indent=1, ensure_ascii=False))
+        return
+    for entry in found:
+        print("\n".join(trace.tell_sealed(entry)))
+
+
 def tell_trace(args, studio: Studio) -> None:
+    path = Path(args.video).expanduser()
+    if path.is_file() and path.suffix.lower() == ".mp4":
+        return tell_sealed(args, path)
     slug, _, number = args.video.partition("@")
     if number and not number.isdigit():
         raise Refused(f"{args.video}: a version is a number, as in {slug}@3.")
@@ -965,7 +987,7 @@ def run(args, settings: dict) -> None:
         studio.edit(args.slug, edits)
         print(f"{name}: {args.at:g} to {layer['end']:g} s")
     elif args.verb == "export":
-        made = engine.export(settings, studio, args.slug, args.version, args.cover)
+        made = engine.export(settings, studio, args.slug, args.version, args.cover, args.plain)
         for check in made["checks"]:
             print(f"{check['place']}: {check['says']}")
         for path in made["files"]:

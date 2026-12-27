@@ -24,6 +24,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from .store import LAYER_WORDS, Refused, Studio, now, write_json
 
 ROOM = "made-from"
+SEAL = uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/pakaLFZ/narro#trace")
 LARGEST_KEPT = 5 * 1024 * 1024
 UNTRACED = {"file", "pictures"}
 FONTS = (".woff2", ".ttf", ".otf")
@@ -521,14 +522,88 @@ def made_by(record: dict, digests: bool = True) -> str:
     if kind == "pictures":
         given.append(f"joined from {record['pictures']}; nothing says what drew them")
     if kind == "voice":
-        given.append(f"spoken by {record['voice']}: \"{record['words']}\"")
+        given.append(f"spoken by {record['voice']}: \"{record['words']}\"" if "voice" in record else "spoken by a computer's voice")
     if kind == "recording":
         given.append("recorded from the screen by the person")
     if kind == "given":
         given.append(f"given by the person{', as ' + record['name'] if record.get('name') else ''}")
     if kind == "file":
         given.append(f"taken from {record['taken']}; nothing says what made it" if record.get("taken") else "nothing says what made it")
-    return f"{', '.join(given)}, {day(record)}"
+    return ", ".join([*given, day(record)] if "at" in record else given)
+
+
+def boxes(path: Path) -> list:
+    """The boxes an MP4 is made of, from its first byte to its last: (what it is, where it begins, its size). Empty for a file that is not one, or whose boxes do not add up."""
+    found, at, whole = [], 0, path.stat().st_size
+    with open(path, "rb") as file:
+        while at < whole:
+            file.seek(at)
+            head = file.read(16)
+            size, name = int.from_bytes(head[:4], "big"), head[4:8]
+            if size == 1:
+                size = int.from_bytes(head[8:16], "big")
+            if size < 8 or at + size > whole or not found and name != b"ftyp":
+                return []
+            found.append((name, at, size))
+            at += size
+    return found
+
+
+def seal(video: Path, found: list) -> bool:
+    """Writes into an exported MP4 what its pictures were made from: names and sha256 alone, since the film may be posted for anyone. It is one more box at the end, of the kind that ISO 14496-12 keeps for a program's own use and tells players to pass over, so no byte of the picture or the sound changes."""
+    shown = []
+    for entry in found:
+        record = entry["record"]
+        if entry["hidden"] or entry["type"] == "not shown":
+            continue
+        told = {}
+        for name in ("layer", "type", "start", "end", "file"):
+            if entry[name] is not None:
+                told[name] = entry[name]
+        if record and entry["traced"]:
+            told |= {
+                "kind": record["kind"],
+                "sha256": record["sha256"],
+            }
+            for name in ("source", "app", "address"):
+                if record.get(name):
+                    told[name] = record[name]
+        else:
+            told["untraced"] = True
+        shown.append(told)
+    if not any(entry["record"] for entry in found) or not boxes(video):
+        return False
+    body = json.dumps({
+        "trace": 1,
+        "from": "narro",
+        "shown": shown,
+    }, separators=(",", ":")).encode()
+    with open(video, "ab") as file:
+        file.write((24 + len(body)).to_bytes(4, "big") + b"uuid" + SEAL.bytes + body)
+    return True
+
+
+def sealed(video: Path):
+    """What an exported MP4 says its pictures were made from; None when it says nothing."""
+    for name, at, size in boxes(video):
+        if name == b"uuid" and 24 <= size <= LARGEST_KEPT:
+            with open(video, "rb") as file:
+                file.seek(at + 8)
+                body = file.read(size - 8)
+            if body[:16] == SEAL.bytes:
+                try:
+                    return json.loads(body[16:])
+                except ValueError:
+                    return None
+    return None
+
+
+def tell_sealed(entry: dict) -> list:
+    when = f", {entry['start']:.2f} to {entry['end']:.2f} s" if "start" in entry else ""
+    shows = f", {entry['file']}" if "file" in entry and "layer" in entry else ""
+    lines = [f"{entry.get('layer') or entry.get('file')} ({entry['type']}){when}{shows}"]
+    lines.append("  untraced: nothing says what made it" if entry.get("untraced") else f"  {made_by(entry)}")
+    return lines
 
 
 def tell(entry: dict, indent: str = "") -> list:

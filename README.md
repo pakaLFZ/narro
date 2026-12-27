@@ -122,7 +122,7 @@ narro find 0.674
 narro notes NAME --context
 ```
 
-The first puts a chart in with what made it, the second says what made it and what has changed since, the third finds a number over all your films with the layer and the seconds it is shown, and the last tells an agent everything about a film it has not seen. Scripts and data of up to 5 MB are copied into the film's folder, under `script/made-from`, and go where it goes. Larger data stays where it is; its path is noted on this Mac only. An exported video holds none of it.
+The first puts a chart in with what made it, the second says what made it and what has changed since, the third finds a number over all your films with the layer and the seconds it is shown, and the last tells an agent everything about a film it has not seen. Scripts and data of up to 5 MB are copied into the film's folder, under `script/made-from`, and go where it goes. Larger data stays where it is; its path is noted on this Mac only. An exported MP4 carries only the names and checksums of what its pictures were made from, which `narro trace FILE.mp4` reads back; `narro export NAME --plain` leaves them out.
 
 Your taste is a list of what you like and what to avoid. Claude reads it before making anything and adds only what you said. You can add to it or strike things out.
 

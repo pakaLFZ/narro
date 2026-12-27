@@ -66,6 +66,7 @@ It copies the picture, the script and the data into the film and prints the `src
 - Give every file that a number in the picture comes from. Up to 5 MB it is copied into the film. A larger one stays where it is and is known by name and sha256: reduce it to the small table the picture shows, draw from that, and give both.
 - `narro demo`, `narro record`, `narro clip` and `narro voice` keep their own record. `narro clip` takes `--script` and `--data` for whatever drew its pictures.
 - `narro check` ends with a note on pictures nothing is known of, and on data that has changed since. A note is not a mistake. When the data changed, draw the picture again and tell the person which numbers moved.
+- An exported MP4 carries the names and sha256 of what its pictures were made from, no contents, commands, titles or paths: `narro trace FILE.mp4` reads them. `narro export NAME --plain` leaves them out, for a film whose file names nobody should see.
 - Never guess a source. If you do not know what made a picture, leave it untraced and say so.
 - The record holds file names only, no path of this computer. The script and the data are copied as they are and go where the film's folder goes, so keep passwords, keys and private paths out of them; `narro add` says when one names the home folder.
 - `narro find` reads text files. A number in an `.npz` or `.xlsx` is not found: give the table as CSV.

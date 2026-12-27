@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 
 from narro import find, media, trace
+from narro import render as engine
 from narro.store import Refused, Studio
 
 DRAW = """import csv, sys
@@ -338,3 +339,38 @@ def test_a_clip_and_a_demo_say_what_they_were_made_from(desk, tmp_path):
     assert [each["file"] for each in entry["record"]["source"]["inputs"]] == ["page.html"]
     assert entry["again"].endswith(f"narro demo clip {steps} --size 640x400")
     assert len(list((studio.folder("clip") / "script/made-from/media").glob("demo-*"))) == 1
+
+
+def test_an_exported_film_says_by_itself_what_it_was_made_from(desk, desktop, tmp_path):
+    settings, studio, _, narro, _ = desk
+    with_chart(studio, desktop)
+    studio.edit("clip", [{"do": "film", "set": {"duration": 4}}])
+    narro("render", "clip", "--summary", "First", "--draft")
+    video = tmp_path / "posted.mp4"
+    shutil.move(narro("export", "clip").splitlines()[-2], video)
+    rendered = (studio.version_folder("clip", 1) / "video.mp4").read_bytes()
+    assert video.read_bytes()[: len(rendered)] == rendered and video.stat().st_size > len(rendered)
+    assert engine.probe(settings, video) == engine.probe(settings, studio.version_folder("clip", 1) / "video.mp4")
+    decoded = subprocess.run([engine.tool(settings, "ffmpeg"), "-v", "error", "-i", str(video), "-f", "null", "-"], capture_output=True, text=True)
+    assert (decoded.returncode, decoded.stderr) == (0, "")
+    shutil.rmtree(studio.folder("clip"))
+    [entry] = json.loads(narro("trace", str(video), "chart", "--json"))
+    assert entry["source"]["inputs"] == [{"file": "energies.csv", "sha256": trace.digest_of(desktop / "data" / "energies.csv")}]
+    assert "made by chart.py" in narro("trace", str(video))
+    said = json.dumps(trace.sealed(video))
+    for private in (str(Path.home()), str(tmp_path), "python chart.py", "Binding energy", "-0.67412"):
+        assert private not in said
+
+
+def test_only_a_whole_mp4_with_a_record_is_written_to(tmp_path, desktop):
+    studio = Studio(tmp_path / "studio")
+    with_chart(studio, desktop)
+    found = trace.entries(studio, "clip")
+    video = tmp_path / "a.mp4"
+    whole = b"\0\0\0\x08ftyp" + b"\0\0\0\x0cmdatabcd"
+    video.write_bytes(whole)
+    assert not trace.seal(video, []) and video.read_bytes() == whole and trace.sealed(video) is None
+    assert trace.seal(video, found) and trace.sealed(video)["shown"][0]["layer"] == "chart"
+    for broken in (b"", b"text", whole[:-1], b"\0\0\0\x08ftyp\0\0\0\0mdatabcd"):
+        video.write_bytes(broken)
+        assert not trace.seal(video, found) and video.read_bytes() == broken

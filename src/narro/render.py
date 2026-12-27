@@ -398,7 +398,7 @@ def exports_folder(settings: dict, studio: Studio, slug: str) -> Path:
     return folder
 
 
-def export(settings: dict, studio: Studio, slug: str, number=None, cover: float = 0) -> dict:
+def export(settings: dict, studio: Studio, slug: str, number=None, cover: float = 0, plain: bool = False) -> dict:
     """The files to upload, and what each app will make of them."""
     film = studio.film(slug)
     if film and film["kind"] == "poster":
@@ -408,6 +408,8 @@ def export(settings: dict, studio: Studio, slug: str, number=None, cover: float 
     folder = exports_folder(settings, studio, slug)
     video = folder / f"{slug}-v{version['v']}.mp4"
     shutil.copy2(source, video)
+    if not plain:
+        trace.seal(video, trace.entries(studio, slug, version["v"]))
     picture = folder / f"{slug}-v{version['v']}-cover.jpg"
     seconds = max(0, (min(version["frames"] - 1, round(cover * version["fps"])) - 0.5) / version["fps"])
     subprocess.run([tool(settings, "ffmpeg"), "-v", "error", "-y", "-ss", f"{seconds:.4f}", "-i", str(source), "-frames:v", "1", "-q:v", "2", str(picture)], check=True)
