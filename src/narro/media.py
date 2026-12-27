@@ -18,6 +18,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import trace
 from .store import SLUG, Refused, Studio
 
 SHELF = "media"
@@ -186,11 +187,11 @@ def add(studio: Studio, source: Path, folder=None, name=None) -> Path:
     if not kind_of(Path(name)):
         raise Refused(f"The library keeps pictures, videos, sounds, fonts and texts, not {Path(name).suffix or 'files without an ending'}.")
     room = folder_at(studio, folder, make=True)
-    there = alike(room, source)
-    if there:
-        return there
-    target = free_path(room, name)
-    copy(source, target)
+    target = alike(room, source)
+    if not target:
+        target = free_path(room, name)
+        copy(source, target)
+    trace.carry(studio, source, target)
     return target
 
 
@@ -201,12 +202,61 @@ def use(studio: Studio, slug: str, name, room: str = "media") -> Path:
         raise Refused(f"A video takes pictures, videos, sounds and fonts, not {source.suffix}.")
     folder = studio.folder(slug) / "script" / room
     folder.mkdir(parents=True, exist_ok=True)
-    there = alike(folder, source)
-    if there:
-        return there
-    target = free_path(folder, film_name(source.name))
-    copy(source, target)
+    target = alike(folder, source)
+    if not target:
+        target = free_path(folder, film_name(source.name))
+        copy(source, target)
+    trace.carry(studio, source, target)
     return target
+
+
+def take(studio: Studio, slug: str, source: Path, **made) -> tuple:
+    """A file from anywhere for a video to use, with what made it: `script`, `data`, `command`, `app`, `address`, `title`. One drawn again by the same script, or taken again from the same place, goes in place of the one before; another of the same name goes beside it. A file already in the video's media folder stays where it is."""
+    source = Path(source).expanduser()
+    if not source.is_file():
+        raise Refused(f"There is no file {source}.")
+    if source.suffix.lower() not in KINDS:
+        raise Refused(f"A video takes pictures, videos, sounds and fonts, not {source.suffix or 'files without an ending'}. The data a picture is drawn from goes with it: --data {source.name}")
+    folder = studio.folder(slug) / "script" / "media"
+    folder.mkdir(parents=True, exist_ok=True)
+    if not any(made.get(name) for name in ("script", "data", "app", "address")):
+        said = trace.beside(source)
+        for name, value in made.items():
+            if value:
+                said[name] = value
+        made = said
+    made_at = datetime.fromtimestamp(source.stat().st_mtime, timezone.utc).isoformat(timespec="microseconds")
+    if source.resolve().parent == folder.resolve():
+        target = source.resolve()
+    else:
+        target = folder / film_name(source.name)
+        before = trace.read(trace.place_of(target)) if target.exists() else None
+        if not (before and same_maker(before, made)):
+            target = alike(folder, source) or free_path(folder, target.name)
+        if not target.exists() or not filecmp.cmp(source, target, shallow=False):
+            copy(source, target)
+    if made.get("script"):
+        kind = "script"
+    elif made.get("app"):
+        kind = "app"
+    elif made.get("address"):
+        kind = "address"
+    else:
+        kind = "data" if made.get("data") else "file"
+    if kind == "file" and not made.get("title"):
+        trace.carry(studio, source, target)
+        kept = trace.read(trace.place_of(target))
+        if kept:
+            return target, kept
+    return target, trace.keep(studio, trace.place_of(target), kind, target, was=source, at=made_at, **made)
+
+
+def same_maker(record: dict, made: dict) -> bool:
+    if made.get("script"):
+        return record.get("source", {}).get("script") == Path(made["script"]).name
+    if made.get("app"):
+        return record.get("app") == made["app"]
+    return bool(made.get("address")) and record.get("address") == made["address"]
 
 
 def film_name(name: str) -> str:
@@ -220,7 +270,13 @@ def move(studio: Studio, name, folder=None) -> Path:
     room = folder_at(studio, folder, make=True)
     if room == path.parent:
         return path
-    return path.rename(free_path(room, path.name))
+    return renamed(path, free_path(room, path.name))
+
+
+def renamed(path: Path, target: Path) -> Path:
+    path.rename(target)
+    trace.follow(path, target)
+    return target
 
 
 def rename(studio: Studio, name, to: str) -> Path:
@@ -234,7 +290,7 @@ def rename(studio: Studio, name, to: str) -> Path:
         return path
     if target.exists() and not target.samefile(path):
         raise Refused(f"There is a {target.name} in this folder already.")
-    return path.rename(target)
+    return renamed(path, target)
 
 
 def rename_folder(studio: Studio, name: str, to: str) -> str:
@@ -263,4 +319,4 @@ def drop_folder(studio: Studio, name: str) -> Path:
 def throw(studio: Studio, path: Path, name: str) -> Path:
     trash = studio.root / ".trash"
     trash.mkdir(exist_ok=True)
-    return path.rename(trash / name)
+    return renamed(path, trash / name)

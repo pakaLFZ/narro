@@ -292,7 +292,7 @@ def begin(settings: dict, studio, slug: str, target: dict, sound: bool) -> dict:
 
 def finish(settings: dict, studio, slug: str) -> dict:
     """The recording as the video's own media, with the pointer's path, its clicks and the zooms to them."""
-    from . import render
+    from . import render, trace
     folder = studio.folder(slug) / "recording"
     stop(settings, folder)
     facts = render.media_facts(settings, folder / "screen.mp4")
@@ -303,6 +303,7 @@ def finish(settings: dict, studio, slug: str) -> dict:
     while (media / f"recording-{count}.mp4").exists():
         count += 1
     (folder / "screen.mp4").replace(media / f"recording-{count}.mp4")
+    trace.keep(studio, trace.place_of(media / f"recording-{count}.mp4"), "recording", media / f"recording-{count}.mp4", by="person")
     return facts | tidied | {
         "src": f"media/recording-{count}.mp4",
     }
