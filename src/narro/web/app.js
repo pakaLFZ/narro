@@ -1,5 +1,5 @@
 /* The page around the picture: the top row, the scenes, the notes, the list of videos, and the review of rendered versions. */
-import { $, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, shutSheet, toast, within, word } from "./ui.js";
+import { $, WINDOWS, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, shutSheet, tight, toast, within, word } from "./ui.js";
 import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, tell, undo } from "./film.js";
 import { addScreen, boxesNow, addText, addFiles, copy, cutScene, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, sceneCuts, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys, forgetPeaks } from "./edit.js";
 import { drawTracks, drawDockTop, dropKeyChoice, focusOn, fitAll, keyedOr, removeKey, rename, sortable, zoomBy } from "./tracks.js";
@@ -370,6 +370,7 @@ function markPanes() {
   for (const name of ["rail", "panel", "dock"]) document.body.classList.toggle(`no-${name}`, !paneOpen(name));
 }
 narrow.addEventListener("change", placePanes);
+tight.addEventListener("change", () => drawTop());
 
 /* A pane's inner edge is its grip; double-click puts the size back. The least and greatest heights are in the style sheet too, so a small window does not forget the height chosen in a large one. */
 const wideTo = (most) => () => Math.min(most, innerWidth * 0.4);
@@ -949,18 +950,18 @@ function drawTop() {
   const both = desk.film && versions.length;
   const approve = () => act({ kind: "approve", v: approved ? null : current.v });
   $("left-tools").replaceChildren(...wayButtons(),
-    narrow.matches ? "" : iconButton("home", "All videos", () => go("")),
+    tight.matches ? "" : iconButton("home", "All videos", () => go("")),
     iconButton("left", rail ? "Hide the scenes" : "Show the scenes", () => setPane("rail", !rail), { "aria-expanded": rail, "data-pane": "" }),
     iconButton(MODES[mode].icon, `Mode: ${MODES[mode].label}`, (event) => openMenu(event.currentTarget, Object.entries(MODES).map(([name, each]) => ({ label: each.label, about: each.about, on: name === mode, pick: () => setMode(name) }))), { disabled: !both }),
-    narrow.matches ? "" : iconButton("copy", "Copy video and moment", copyPlace));
+    tight.matches ? "" : iconButton("copy", "Copy video and moment", copyPlace));
   if (review) {
     const hair = () => el("i", { class: "hair" });
     const [select, ...marks] = comments.toolButtons(["cursor", "region", "pen", "box", "arrow"]);
     const [eraser] = comments.toolButtons(["eraser"]);
     $("tools").replaceChildren(...(current ? [select, hair(), ...marks, hair(),
       iconButton("undo", "Undo the last mark", comments.undoMark, { disabled: !comments.draft?.marks.length && !comments.draft?.region, "data-tool-button": "" }), eraser, hair(),
-      versionButton(narrow.matches ? `v${current.v}` : `Version ${current.v}`),
-      narrow.matches ? iconButton("check", approved ? "Approved" : "Approve", approve, { "aria-pressed": approved }) : word(approved ? "Approved" : "Approve", approve, { icon: approved ? "check" : undefined }),
+      versionButton(tight.matches ? `v${current.v}` : `Version ${current.v}`),
+      tight.matches ? iconButton("check", approved ? "Approved" : "Approve", approve, { "aria-pressed": approved }) : word(approved ? "Approved" : "Approve", approve, { icon: approved ? "check" : undefined }),
     ] : []));
   } else {
     drawTools();
@@ -968,10 +969,10 @@ function drawTop() {
   $("right-tools").replaceChildren(
     rendering !== null ? el("span", { class: "chip rendering", style: `--done:${rendering}%` }, `Rendering ${rendering}%`) : "",
     recording ? el("button", { type: "button", class: "chip live", onclick: stopRecording }, recording.stopping ? "Finishing…" : `Stop recording ${clock(Math.floor((Date.now() - recording.since) / 1000), 1).slice(0, -3)}`) : "",
-    !review && versions.length && !narrow.matches ? versionButton(`v${versions.at(-1).v}`) : "",
-    desk.film && !isPoster() && !narrow.matches ? iconButton("film", "Render a version", startRender, { disabled: !stale() || rendering !== null }) : "",
-    isPoster() && !narrow.matches ? iconButton("expand", "Show full screen (F)", () => cinema()) : "",
-    ...(narrow.matches ? [iconButton("more", "More", (event) => openMenu(event.currentTarget, folded()), { id: "export", class: `icon ${waiting() ? "dot" : ""}` })] : [
+    !review && versions.length && !tight.matches ? versionButton(`v${versions.at(-1).v}`) : "",
+    desk.film && !isPoster() && !tight.matches ? iconButton("film", "Render a version", startRender, { disabled: !stale() || rendering !== null }) : "",
+    isPoster() && !tight.matches ? iconButton("expand", "Show full screen (F)", () => cinema()) : "",
+    ...(tight.matches ? [iconButton("more", "More", (event) => openMenu(event.currentTarget, folded()), { id: "export", class: `icon ${waiting() ? "dot" : ""}` })] : [
       iconButton("download", "Export", exportNow, { disabled: rendering !== null || !(desk.film || current), id: "export" }),
       iconButton("inbox", "Comments", askClaude, { class: `icon ${waiting() ? "dot" : ""}` }),
       themeButton(),
@@ -1465,7 +1466,17 @@ onChange((what) => {
 onChange((what) => what?.record && (recording ? stopRecording() : chooseRecording(what.record)));
 new ResizeObserver(() => requestAnimationFrame(drawRail)).observe($("rail"));
 markPanes();
-if (shell) document.documentElement.dataset.app = "mac";
+if (shell) document.documentElement.dataset.app = WINDOWS ? "windows" : "mac";
+if (shell && WINDOWS) {
+  $("window-buttons").hidden = false;
+  for (const button of $("window-buttons").children) button.addEventListener("click", () => shell.invoke(`plugin:window|${button.dataset.does}`, { label: "main" }));
+  const drawMaximised = () => shell.invoke("plugin:window|is_maximized", { label: "main" }).then((maximised) => {
+    document.documentElement.toggleAttribute("data-maximised", maximised);
+    $("window-buttons").children[1].setAttribute("aria-label", maximised ? "Restore" : "Maximise");
+  });
+  addEventListener("resize", drawMaximised);
+  drawMaximised();
+}
 /* In full screen the traffic lights are away, so the row begins at the edge. */
 const placeLights = () => shell && shell.invoke("plugin:window|is_fullscreen", { label: "main" }).then((full) => document.documentElement.toggleAttribute("data-full", full)).catch(() => {});
 /* The window still says it is full screen while it shrinks, and sends no resize once it is not. */

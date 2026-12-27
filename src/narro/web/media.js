@@ -1,5 +1,5 @@
 /* The studio's one library: what is kept for every video, what the videos gave, and what they are made of. Shown at home, and as a card to choose from while a film is edited. */
-import { $, api, el, icon, iconButton, openMenu, openSheet, post, shutSheet, toast, word } from "./ui.js";
+import { $, WINDOWS, api, el, icon, iconButton, openMenu, openSheet, post, shutSheet, toast, word } from "./ui.js";
 import { nameForm, radio } from "./design.js";
 
 const PLACES = { library: "Library", finished: "Finished", video: "In videos" };
@@ -35,6 +35,7 @@ async function tidy(body) {
 }
 const orSay = (doing) => doing.catch((reason) => toast(reason.message));
 /* A file by its id, or a folder of the library by its name. */
+export const FINDER = WINDOWS ? "Explorer" : "Finder";
 export const openInFinder = (what) => orSay(post("api/media", { do: "show", ...what }));
 
 /* The library's folders, and a new one, for a file to go to. */
@@ -59,7 +60,7 @@ const keepIt = (anchor, file) => chooseFolder(anchor, null, async (folder) => {
 function actsOf(file, anchor) {
   const mine = file.place === "library";
   return [
-    { label: "Open in Finder", pick: () => openInFinder({ id: file.id }) },
+    { label: `Open in ${FINDER}`, pick: () => openInFinder({ id: file.id }) },
     ...(mine ? [
       { label: "Rename", pick: () => nameForm(anchor, "Name", "Name", file.name.replace(/\.[^.]+$/, ""), "Rename", (to) => tidy({ do: "rename", id: file.id, to })) },
       { label: "Move to a folder", pick: () => chooseFolder(anchor, file.folder, (folder) => tidy({ do: "move", id: file.id, folder })) },
@@ -88,7 +89,7 @@ function folderTile(name, go, acts) {
     acts ? iconButton("more", `Options for ${lastOf(name)}`, (event) => {
       const button = event.currentTarget;
       openMenu(button, [
-        { label: "Open in Finder", pick: () => openInFinder({ folder: name }) },
+        { label: `Open in ${FINDER}`, pick: () => openInFinder({ folder: name }) },
         { label: "Rename", pick: () => nameForm(button, "Name", "Launch", lastOf(name), "Rename", (to) => tidy({ do: "rename folder", name, to })) },
         { label: "Move to the bin", about: "With what it holds", pick: () => orSay(tidy({ do: "drop folder", name })) },
       ]);
@@ -150,7 +151,7 @@ export function mediaPage(folder, goFolder, buttons) {
     if (whole) {
       page.replaceChildren(
         el("header", {}, ...buttons([word("Add files", () => adds.click(), { kind: "outline", icon: "plus" }), word("New folder", (event) => nameForm(event.currentTarget, "Name", "Launch", "", "Create", (name) => tidy({ do: "add folder", name: folder ? `${folder}/${name}` : name })), { kind: "outline", icon: "folder-plus" })])),
-        el("nav", { class: "where", "aria-label": "Location" }, placesRow(draw), ...(place === "library" ? [...trail(folder, go), el("span", { class: "space" }), word("Open in Finder", () => openInFinder({ folder }), { icon: "folder" })] : [])),
+        el("nav", { class: "where", "aria-label": "Location" }, placesRow(draw), ...(place === "library" ? [...trail(folder, go), el("span", { class: "space" }), word(`Open in ${FINDER}`, () => openInFinder({ folder }), { icon: "folder" })] : [])),
         finder(draw), holder, adds);
     }
     holder.replaceChildren(tiles({ folder, go, pick: look, acts: true }));
@@ -202,7 +203,7 @@ function look(file) {
       row.prepend(act("Copy the text", () => navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast("The text was not copied."))));
     }).catch(() => {});
   }
-  row.append(act("Open in Finder", () => openInFinder({ id: file.id })));
+  row.append(act(`Open in ${FINDER}`, () => openInFinder({ id: file.id })));
   if (file.place !== "library") row.append(act("Keep in the library", () => {
     dialog.close();
     const again = [...document.querySelectorAll("#home .tile .open")].find((each) => each.getAttribute("aria-label") === file.name) ?? $("home");

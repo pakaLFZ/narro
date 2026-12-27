@@ -1,5 +1,6 @@
 //! narro in its own window: it asks the `narro` command for the editor's address and shows it.
-//! On a Mac where narro was set up by hand, the command is "command" in narro's config file, because an app opened from the Dock has no shell PATH. On any other Mac it is the one inside the app, with all that it runs on.
+//! Where narro was set up by hand, the command is "command" in narro's config file, because an app opened from the Dock or the Start menu has no shell PATH. Anywhere else it is the one inside the app, with all that it runs on.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,7 +9,10 @@ use std::time::Duration;
 use tauri::{webview::NewWindowResponse, AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The traffic lights stand on the centre line of the editor's top row, over the list (src/narro/web/app.css, --lights).
+#[cfg(target_os = "macos")]
 const TRAFFIC_LIGHTS: (f64, f64) = (13.0, 22.0);
 const LOOK_EVERY: Duration = Duration::from_secs(3);
 const ANSWER_WITHIN: Duration = Duration::from_secs(1);
@@ -26,7 +30,11 @@ struct Narro {
 
 impl Narro {
     fn run(&self, verb: &str) -> Result<String, String> {
-        let output = Command::new(&self.command).arg(verb).env("NARRO_CONFIG", &self.config).output().map_err(|reason| format!("{} did not start: {reason}", self.command.display()))?;
+        let mut command = Command::new(&self.command);
+        command.arg(verb).env("NARRO_CONFIG", &self.config);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+        let output = command.output().map_err(|reason| format!("{} did not start: {reason}", self.command.display()))?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
         }
@@ -38,7 +46,7 @@ impl Narro {
         let last = said.lines().last().unwrap_or_default();
         let url = Url::parse(last).map_err(|_| format!("narro answered: {last}"))?;
         if url.host_str() != Some("127.0.0.1") {
-            return Err("narro's address is not on this Mac.".into());
+            return Err("narro's address is not on this computer.".into());
         }
         Ok(url)
     }
@@ -60,9 +68,17 @@ fn find_narro(app: &AppHandle) -> Result<Narro, String> {
     Ok(Narro { command, config, own: false })
 }
 
+/// Tauri writes a folder of Windows as \\?\C:\..., from which Node starts no script.
+fn plain(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 /// The app may have been moved since it was last open, so the places inside it are written each time. What the person set stays.
 fn own_narro(app: &AppHandle, home: &Path) -> Result<Narro, String> {
-    let inside = app.path().resource_dir().map_err(|reason| reason.to_string())?;
+    let inside = plain(app.path().resource_dir().map_err(|reason| reason.to_string())?);
     let kept = app.path().app_config_dir().map_err(|reason| reason.to_string())?;
     let parts = inside.join("narro");
     if !parts.exists() {
@@ -71,18 +87,24 @@ fn own_narro(app: &AppHandle, home: &Path) -> Result<Narro, String> {
     let path = kept.join("config.json");
     let mut config = if path.exists() { read_config(&path)? } else { serde_json::json!({}) };
     let settings = config.as_object_mut().ok_or_else(|| format!("{} is not a JSON object.", path.display()))?;
-    settings.entry("studio").or_insert_with(|| serde_json::json!(home.join("Movies/narro")));
+    let videos = app.path().video_dir().unwrap_or_else(|_| home.join("Movies"));
+    settings.entry("studio").or_insert_with(|| serde_json::json!(videos.join("narro")));
     settings.entry("workers").or_insert_with(|| serde_json::json!(2));
-    let command = parts.join("bin/narro");
+    let command = parts.join("bin").join(if cfg!(windows) { "narro.cmd" } else { "narro" });
+    let (chrome, open, reveal) = if cfg!(windows) {
+        (kept.join("chrome").join("chrome-headless-shell.exe"), vec!["rundll32", "url.dll,FileProtocolHandler"], vec!["explorer", "/select,"])
+    } else {
+        (kept.join("chrome"), vec!["open"], vec!["open", "-R"])
+    };
     let places = serde_json::json!({
         "command": command,
         "engine": parts.join("engine"),
-        "node_bin": parts.join("node/bin"),
+        "node_bin": parts.join("node").join("bin"),
         "ffmpeg_bin": parts.join("ffmpeg"),
         "recorder": inside.join("narro recorder.app"),
-        "chrome": kept.join("chrome"),
-        "open_command": ["open"],
-        "reveal_command": ["open", "-R"],
+        "chrome": chrome,
+        "open_command": open,
+        "reveal_command": reveal,
     });
     for (name, place) in places.as_object().unwrap() {
         settings.insert(name.clone(), place.clone());
@@ -141,17 +163,15 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let editor = app.state::<Editor>().0.clone();
     let outside = app.clone();
     let elsewhere = app.clone();
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("narro")
         .inner_size(720.0, 480.0)
         .min_inner_size(720.0, 480.0)
         .center()
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(TRAFFIC_LIGHTS.0, TRAFFIC_LIGHTS.1))
         .disable_drag_drop_handler()
         .on_navigation(move |url| {
-            if url.scheme() != "http" && url.scheme() != "https" {
+            // Windows gives the app's own page this address.
+            if (url.scheme() != "http" && url.scheme() != "https") || url.host_str() == Some("tauri.localhost") {
                 return true;
             }
             if let Some(home) = editor.lock().unwrap().as_ref() {
@@ -165,8 +185,15 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
         .on_new_window(move |url, _| {
             let _ = elsewhere.opener().open_url(url.as_str(), None::<&str>);
             NewWindowResponse::Deny
-        })
-        .build()?;
+        });
+    #[cfg(target_os = "macos")]
+    let window = window
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(TRAFFIC_LIGHTS.0, TRAFFIC_LIGHTS.1));
+    #[cfg(windows)]
+    let window = window.decorations(false);
+    window.build()?;
     Ok(())
 }
 

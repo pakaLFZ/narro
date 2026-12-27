@@ -1,8 +1,8 @@
 /* The timeline: a row for each layer, its keyframes, the scenes above and the sound below. A poster has its pages here instead. */
-import { $, clock, el, fill, icon, iconButton, keeper, openMenu, within } from "./ui.js";
+import { $, clock, el, fill, freely, icon, iconButton, keeper, openMenu, within } from "./ui.js";
 import { beats, change, desk, frameOf, gesture, isPoster, layerOf, onChange, pick, pickedLayers, setMusic, short, tell, toFrame } from "./film.js";
 import { PEAK_SECONDS, addKeys, closeOrOffer, drag, duplicate, endsBetween, fullScenes, heard, mark, markHere, paced, pause, peaksIn, play, removePicked, retime, retimed, runs, sceneAt, sceneCuts, sceneTo, seek, split, takeOut } from "./edit.js";
-import { openInFinder } from "./media.js";
+import { FINDER, openInFinder } from "./media.js";
 
 const HEAD = 160;
 const PULL = 7;
@@ -225,7 +225,7 @@ function showPull(at) {
 }
 function pulled(places, targets, event) {
   showPull(null);
-  if (!desk.snapping || event.metaKey) return 0;
+  if (!desk.snapping || freely(event)) return 0;
   let best = 0;
   let nearest = PULL / perSecond;
   for (const at of places) {
@@ -401,7 +401,7 @@ function layerMenu(event) {
     { label: "Split at the playhead", divide: true, pick: split },
     { label: "Duplicate", pick: duplicate },
     ...(media.length ? [{ label: "Speed", pick: () => openMenu(tracks, SPEEDS.map((speed) => ({ label: `${speed}×`, on: media.every((layer) => (layer.speed ?? 1) === speed), pick: () => change(media.map((layer) => paced(layer)(speed))) })), false, event) }] : []),
-    ...(layers.length === 1 && layers[0].src ? [{ label: "Open in Finder", pick: () => openInFinder({ id: `${desk.slug}/script/${layers[0].src}` }) }] : []),
+    ...(layers.length === 1 && layers[0].src ? [{ label: `Open in ${FINDER}`, pick: () => openInFinder({ id: `${desk.slug}/script/${layers[0].src}` }) }] : []),
     { label: "Delete", divide: true, pick: removePicked },
     { label: "Take its time out of every row", pick: () => { mark(null); takeOut(); } },
   ];

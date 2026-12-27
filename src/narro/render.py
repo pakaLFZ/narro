@@ -25,7 +25,7 @@ BT709 = "out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,
 
 def browser(settings: dict) -> str:
     if not Path(settings["chrome"]).is_file():
-        raise Refused("The part that draws videos, Chrome Headless Shell from Google, is not on this Mac yet. The app gets it when it opens and is online; try again in a few minutes.")
+        raise Refused("The part that draws videos, Chrome Headless Shell from Google, is not on this computer yet. The app gets it when it opens and is online; try again in a few minutes.")
     return settings["chrome"]
 
 

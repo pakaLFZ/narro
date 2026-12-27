@@ -97,6 +97,17 @@ i { font-style: normal; }
 .group { display: flex; align-items: center; gap: 2px; }
 #right-tools { justify-content: flex-end; }
 :root[data-app="mac"]:not([data-full]) #left-tools { margin-right: calc(8px - var(--lights)); }
+:root[data-app="windows"]:not([data-full]) #right-tools { padding-right: 138px; }
+:root[data-app="windows"] #top { gap: 6px; }
+#window-buttons { position: absolute; inset: 0 0 auto auto; display: flex; }
+:root[data-full] #window-buttons { display: none; }
+#window-buttons button { display: grid; place-items: center; width: 46px; height: 40px; }
+#window-buttons button:hover { background: var(--hover); }
+#window-buttons button:active { background: var(--press); }
+#window-buttons [data-does="close"]:hover { background: #c42b1c; color: #ffffff; }
+#window-buttons button:focus-visible { outline-offset: -2px; }
+#window-buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; }
+:root[data-maximised] #window-buttons svg:has(> g) > rect, :root:not([data-maximised]) #window-buttons g { display: none; }
 .icon { position: relative; flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; font-weight: 500; color: var(--icon); transition: background-color 80ms linear, color 80ms linear; }
 .icon svg { width: 16px; height: 16px; stroke-width: 1.7; }
 .icon:hover:not(:disabled) { background: var(--hover); color: var(--icon-strong); }

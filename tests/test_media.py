@@ -12,6 +12,8 @@ from narro.store import Refused, Studio
 from narro.system import WINDOWS
 from test_edit import make, open_browser, shot
 
+FINDER = "Open in Explorer" if WINDOWS else "Open in Finder"
+
 
 @pytest.fixture
 def studio(tmp_path):
@@ -228,31 +230,31 @@ def test_every_folder_file_and_layer_opens_in_the_finder(desk, tmp_path):
         browser = open_browser(driver, settings)
         page = browser.new_page(viewport={"width": 1200, "height": 800})
         page.goto(url + "?media=")
-        here = page.get_by_role("button", name="Open in Finder", exact=True)
+        here = page.get_by_role("button", name=FINDER, exact=True)
         here.click()
         finder(page, f"opened {root}")
         page.get_by_role("button", name="Options for tool.app").click()
-        page.get_by_role("menuitem", name="Open in Finder").click()
+        page.get_by_role("menuitem", name=FINDER).click()
         finder(page, f"shown {root}/tool.app")
         page.get_by_role("button", name="Options for launch").click()
-        page.get_by_role("menuitem", name="Open in Finder").click()
+        page.get_by_role("menuitem", name=FINDER).click()
         finder(page, f"opened {root}/launch")
         page.get_by_role("button", name="Open folder launch").click()
         page.get_by_role("button", name="Open folder 1 Post").click()
         here.click()
         finder(page, f"opened {root}/launch/1 Post")
         page.get_by_role("button", name="Options for logo.svg").click()
-        page.get_by_role("menuitem", name="Open in Finder").click()
+        page.get_by_role("menuitem", name=FINDER).click()
         finder(page, f"shown {root}/launch/1 Post/logo.svg")
         shot(page, "open-in-finder")
         page.goto(url + "v/clip")
         make(page, "From the media library")
         page.get_by_label("Search the media").fill("logo")
         page.get_by_role("button", name="logo.svg", exact=True).click()
-        page.locator("#design").get_by_role("button", name="Open in Finder").click()
+        page.locator("#design").get_by_role("button", name=FINDER).click()
         finder(page, f"shown {studio.root}/clip/script/media/logo.svg")
         shot(page, "layer-finder")
         page.locator(".track .bar", has_text="logo").click(button="right")
-        page.get_by_role("menuitem", name="Open in Finder").click()
+        page.get_by_role("menuitem", name=FINDER).click()
         finder(page, f"shown {studio.root}/clip/script/media/logo.svg")
         browser.close()
