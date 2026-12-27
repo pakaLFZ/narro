@@ -379,6 +379,9 @@ dialog .field:focus { border-color: var(--ink); background: var(--surface); }
 .home.media { max-width: 72rem; min-height: 100%; }
 .home.media.drop { box-shadow: inset 0 0 0 2px var(--mark); border-radius: 10px; }
 .home header > .choices { margin-left: -8px; }
+.home.media .where { flex-wrap: wrap; }
+.home.media .where > .space { flex: 1; }
+.home.media .where > .word { margin: -4px -8px -4px 0; font-size: 12px; }
 .home .where .choices { margin: -4px 4px -4px -8px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 20px 16px; }
 .tile { position: relative; min-width: 0; }

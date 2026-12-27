@@ -34,7 +34,8 @@ async function tidy(body) {
   return made;
 }
 const orSay = (doing) => doing.catch((reason) => toast(reason.message));
-const showInFinder = (file) => orSay(post("api/media", { do: "show", id: file.id }));
+/* A file by its id, or a folder of the library by its name. */
+export const openInFinder = (what) => orSay(post("api/media", { do: "show", ...what }));
 
 /* The library's folders, and a new one, for a file to go to. */
 function chooseFolder(anchor, now, choose) {
@@ -58,7 +59,7 @@ const keepIt = (anchor, file) => chooseFolder(anchor, null, async (folder) => {
 function actsOf(file, anchor) {
   const mine = file.place === "library";
   return [
-    { label: "Show in Finder", pick: () => showInFinder(file) },
+    { label: "Open in Finder", pick: () => openInFinder({ id: file.id }) },
     ...(mine ? [
       { label: "Rename", pick: () => nameForm(anchor, "Name", "Name", file.name.replace(/\.[^.]+$/, ""), "Rename", (to) => tidy({ do: "rename", id: file.id, to })) },
       { label: "Move to a folder", pick: () => chooseFolder(anchor, file.folder, (folder) => tidy({ do: "move", id: file.id, folder })) },
@@ -87,6 +88,7 @@ function folderTile(name, go, acts) {
     acts ? iconButton("more", `Options for ${lastOf(name)}`, (event) => {
       const button = event.currentTarget;
       openMenu(button, [
+        { label: "Open in Finder", pick: () => openInFinder({ folder: name }) },
         { label: "Rename", pick: () => nameForm(button, "Name", "Launch", lastOf(name), "Rename", (to) => tidy({ do: "rename folder", name, to })) },
         { label: "Move to the bin", about: "With what it holds", pick: () => orSay(tidy({ do: "drop folder", name })) },
       ]);
@@ -148,7 +150,7 @@ export function mediaPage(folder, goFolder, buttons) {
     if (whole) {
       page.replaceChildren(
         el("header", {}, ...buttons([word("Add files", () => adds.click(), { kind: "outline", icon: "plus" }), word("New folder", (event) => nameForm(event.currentTarget, "Name", "Launch", "", "Create", (name) => tidy({ do: "add folder", name: folder ? `${folder}/${name}` : name })), { kind: "outline", icon: "folder-plus" })])),
-        el("nav", { class: "where", "aria-label": "Location" }, placesRow(draw), ...(place === "library" ? trail(folder, go) : [])),
+        el("nav", { class: "where", "aria-label": "Location" }, placesRow(draw), ...(place === "library" ? [...trail(folder, go), el("span", { class: "space" }), word("Open in Finder", () => openInFinder({ folder }), { icon: "folder" })] : [])),
         finder(draw), holder, adds);
     }
     holder.replaceChildren(tiles({ folder, go, pick: look, acts: true }));
@@ -200,7 +202,7 @@ function look(file) {
       row.prepend(act("Copy the text", () => navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast("The text was not copied."))));
     }).catch(() => {});
   }
-  row.append(act("Show in Finder", () => showInFinder(file)));
+  row.append(act("Open in Finder", () => openInFinder({ id: file.id })));
   if (file.place !== "library") row.append(act("Keep in the library", () => {
     dialog.close();
     const again = [...document.querySelectorAll("#home .tile .open")].find((each) => each.getAttribute("aria-label") === file.name) ?? $("home");

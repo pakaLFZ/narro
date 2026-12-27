@@ -20,7 +20,8 @@ def desk(tmp_path):
     settings |= {
         "studio": str(tmp_path / "studio"),
         "port": port,
-        "reveal_command": [],
+        "reveal_command": ["/bin/sh", "-c", f'echo "shown $0" >> "{tmp_path}/finder.txt"'],
+        "open_command": ["/bin/sh", "-c", f'echo "opened $0" >> "{tmp_path}/finder.txt"'],
     }
     config = tmp_path / "config.json"
     config.write_text(json.dumps(settings))

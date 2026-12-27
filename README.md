@@ -147,7 +147,7 @@ Media, beside Videos on the first page, holds the files of all videos in one pla
 | Finished | every export of every video and poster |
 | In videos | the files each video is made of |
 
-Click a file to see it large, or press its ... button to show it in the Finder, rename or move it, or keep a copy of a video's file in the library. While editing, "From the media library" is under the add button and in Music. A video takes its own copy, so changing the library breaks nothing. The library is the plain folder `media` in the studio.
+Click a file to see it large, or press its ... button to open it in the Finder, rename or move it, or keep a copy of a video's file in the library. While editing, "From the media library" is under the add button and in Music. A video takes its own copy, so changing the library breaks nothing. The library is the plain folder `media` in the studio: "Open in Finder" opens the folder you are in, any folder from its ... button, and the file of a layer from the panel or a right-click in the timeline.
 
 ## Demos of an app
 

@@ -519,13 +519,18 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
             hub.tell({"type": "library"})
             return {"ok": True}
 
+        def show(self, path: Path) -> None:
+            """A file is shown in its folder, a folder opened. One that is named like an app is shown too, as opening it would start it."""
+            command = settings["open_command"] if path.is_dir() and not path.suffix else settings["reveal_command"]
+            if command:
+                subprocess.Popen([*command, str(path)])
+
         def tidy(self, body: dict) -> dict:
             """What the person does with the library's files and folders."""
             does, name = body.get("do"), body.get("id")
             made = None
             if does == "show":
-                if settings["reveal_command"]:
-                    subprocess.Popen([*settings["reveal_command"], str(media.find(studio, name))])
+                self.show(media.find(studio, name) if name else media.folder_at(studio, body.get("folder")))
                 return {"ok": True}
             if does == "keep":
                 made = media.add(studio, media.find(studio, name), body.get("folder"))

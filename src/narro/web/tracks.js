@@ -2,6 +2,7 @@
 import { $, clock, el, fill, icon, iconButton, keeper, openMenu, within } from "./ui.js";
 import { beats, change, desk, frameOf, gesture, isPoster, layerOf, onChange, pick, pickedLayers, setMusic, short, tell, toFrame } from "./film.js";
 import { PEAK_SECONDS, addKeys, closeOrOffer, drag, duplicate, endsBetween, fullScenes, heard, mark, markHere, paced, pause, peaksIn, play, removePicked, retime, retimed, runs, sceneAt, sceneCuts, sceneTo, seek, split, takeOut } from "./edit.js";
+import { openInFinder } from "./media.js";
 
 const HEAD = 160;
 const PULL = 7;
@@ -400,6 +401,7 @@ function layerMenu(event) {
     { label: "Split at the playhead", divide: true, pick: split },
     { label: "Duplicate", pick: duplicate },
     ...(media.length ? [{ label: "Speed", pick: () => openMenu(tracks, SPEEDS.map((speed) => ({ label: `${speed}×`, on: media.every((layer) => (layer.speed ?? 1) === speed), pick: () => change(media.map((layer) => paced(layer)(speed))) })), false, event) }] : []),
+    ...(layers.length === 1 && layers[0].src ? [{ label: "Open in Finder", pick: () => openInFinder({ id: `${desk.slug}/script/${layers[0].src}` }) }] : []),
     { label: "Delete", divide: true, pick: removePicked },
     { label: "Take its time out of every row", pick: () => { mark(null); takeOut(); } },
   ];
