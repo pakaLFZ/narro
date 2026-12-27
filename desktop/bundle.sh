@@ -27,6 +27,7 @@ uv pip install --quiet --python "$to/python/bin/python3" --break-system-packages
 rm "$to"/python/bin/{narro,f2py,numpy-config} "$to"/python/lib/python3.12/site-packages/narro-*.dist-info/direct_url.json
 find "$to/python" -name __pycache__ -prune -exec rm -rf {} +
 sed -i '' "s#$HOME[^' :\"]*#/#g" "$to"/python/lib/python3.12/_sysconfigdata*.py
+install_name_tool -id @rpath/libpython3.12.dylib "$to/python/lib/libpython3.12.dylib" 2>/dev/null
 "$to/python/bin/python3" -m compileall -q --invalidation-mode unchecked-hash "$to/python/lib/python3.12"
 
 lipo "$node" -thin arm64 -output "$to/node/bin/node" 2>/dev/null || cp "$node" "$to/node/bin/node"
