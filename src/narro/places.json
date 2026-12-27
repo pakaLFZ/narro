@@ -75,6 +75,20 @@
     "left": 72
    }
   },
+  "link": {
+   "label": "Link card 2:1",
+   "width": 1280,
+   "height": 640,
+   "kinds": [
+    "poster"
+   ],
+   "safe": {
+    "top": 56,
+    "right": 64,
+    "bottom": 88,
+    "left": 64
+   }
+  },
   "a4": {
    "label": "A4 print",
    "width": 1240,

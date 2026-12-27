@@ -146,7 +146,7 @@ New offers four demo templates. In any film:
 
 ## Posters
 
-Choose Poster in the New form: any video shape, or A4 or A3. A poster has the same layers, holding still, on up to 30 pages. Export writes a PNG of each page at twice its size and one PDF whose text stays text.
+Choose Poster in the New form: any video shape, a link card (the picture a website or GitHub shows when its link is posted), or A4 or A3. A poster has the same layers, holding still, on up to 30 pages. Export writes a PNG of each page at twice its size and one PDF whose text stays text.
 
 ## Music
 

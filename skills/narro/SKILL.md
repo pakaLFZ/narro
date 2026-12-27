@@ -41,6 +41,7 @@ Times are seconds. Sizes and places are pixels of the frame. `x` and `y` are the
 | `feed` | 1080x1350 | 72 to 1008, 72 to 1278 | feed pictures |
 | `square` | 1080x1080 | 72 to 1008, 72 to 984 | X |
 | `wide` | 1920x1080 | 120 to 1800, 72 to 972 | X |
+| `link` | 1280x640 | 64 to 1216, 56 to 552 | posters only: the picture of a link on X, a website or GitHub; X lays the page's title over the bottom left |
 | `a4`, `a3` | 1240x1754, 1754x2480 | margins of 88, 118 | posters only |
 
 | Film field | What it takes |

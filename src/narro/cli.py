@@ -220,7 +220,7 @@ def parser() -> argparse.ArgumentParser:
     verb = verbs.add_parser("new", help="start a video from the starter film")
     verb.add_argument("slug")
     verb.add_argument("--title", required=True)
-    verb.add_argument("--shape", default="vertical", help="vertical (RedNote, Instagram, X), portrait, feed, square or wide; for a poster also a4 and a3")
+    verb.add_argument("--shape", default="vertical", help="vertical (RedNote, Instagram, X), portrait, feed, square or wide; for a poster also link (the picture of a link), a4 and a3")
     verb.add_argument("--fps", type=int, choices=RATES, help="frames a second; left out, 30 or the template's own")
     verb.add_argument("--template", help="start from a kept template, with its own shape")
     verb.add_argument("--poster", action="store_true", help="a poster, or several pages of one, instead of a video")
