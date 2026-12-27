@@ -2,6 +2,7 @@
 # narro.exe finds the inner folder narro beside itself, or where NARRO_PARTS says.
 # Needs uv, Bun, Rust and Node, and toolchain/ as README.md says how to fill it. Installs and publishes nothing.
 $ErrorActionPreference = "Stop"
+foreach ($name in "PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV") { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
 $here = $PSScriptRoot
 $root = Split-Path $here
 $version = (Get-Content "$here\src-tauri\tauri.conf.json" -Raw | ConvertFrom-Json).version
@@ -18,8 +19,9 @@ if (-not (Test-Path "$root\toolchain\engine\package-lock.json")) { throw "Instal
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 foreach ($folder in "bin", "node\bin", "ffmpeg", "licences") { New-Item (Join-Path $to $folder) -ItemType Directory | Out-Null }
 
-Run uv python install 3.12
-$python = Split-Path (Run uv python find --managed-python 3.12)
+Run uv python install --no-bin 3.12
+# Never the .venv of this folder, which runs on a Python that others use too.
+$python = Split-Path (Run uv python find --managed-python --system --no-project 3.12)
 Copy-Item (Get-Item $python).FullName "$to\python" -Recurse
 $unused = "include", "libs", "tcl", "Scripts", "Lib\site-packages", "Lib\idlelib", "Lib\ensurepip", "Lib\tkinter", "Lib\turtledemo", "Lib\test", "DLLs\_tkinter.pyd", "DLLs\tcl86t.dll", "DLLs\tk86t.dll"
 foreach ($name in $unused) { if (Test-Path "$to\python\$name") { Remove-Item "$to\python\$name" -Recurse -Force } }
@@ -28,6 +30,8 @@ $made = Join-Path $env:TEMP "narro-$PID"
 New-Item "$made\src" -ItemType Directory | Out-Null
 Copy-Item "$root\src\narro" "$made\src\narro" -Recurse
 Copy-Item "$root\pyproject.toml" $made
+$prefix = Run "$to\python\python.exe" -I -c "import sys; print(sys.prefix)"
+if ($prefix -ne "$to\python") { throw "The copied Python belongs to $prefix, not to $to\python. Nothing was installed." }
 Run uv pip install --quiet --python "$to\python\python.exe" --break-system-packages --link-mode copy $made
 Remove-Item $made -Recurse -Force
 Remove-Item "$to\python\Scripts" -Recurse -Force

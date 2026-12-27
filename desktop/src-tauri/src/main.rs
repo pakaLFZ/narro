@@ -34,8 +34,9 @@ impl Narro {
     fn run(&self, verb: &str) -> Result<String, String> {
         let mut command = Command::new(&self.command);
         command.arg(verb).env("NARRO_CONFIG", &self.config);
+        // Other programs set PYTHONPATH for everybody on Windows, and narro's Python would load their modules.
         #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+        std::os::windows::process::CommandExt::creation_flags(command.env_remove("PYTHONPATH").env_remove("PYTHONHOME"), CREATE_NO_WINDOW);
         let output = command.output().map_err(|reason| format!("{} did not start: {reason}", self.command.display()))?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
