@@ -3,7 +3,9 @@ import hashlib
 import io
 import json
 import subprocess
+import sys
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +14,7 @@ from . import music
 from .render import tool
 from .store import Refused
 from .synth import RATE, perform
+from .system import GENTLY, nice
 
 TARGET_LUFS = -14
 CEILING_DB = -1.5
@@ -22,6 +25,7 @@ KEEP_MIXES = 8
 # The loudness filter works through a sound in stretches: one transform over a whole film takes seconds. Its answer to a click is over well within the edge.
 STRETCH = 1 << 18
 EDGE = 1 << 14
+WORKERS = 4
 
 
 def db(value: float) -> float:
@@ -48,7 +52,8 @@ def weigh(sound: np.ndarray) -> np.ndarray:
     count = sound.shape[1]
     weighted = np.empty((2, count), np.float32)
     inside = STRETCH - 2 * EDGE
-    for at in range(0, count, inside):
+
+    def weigh_from(at: int) -> None:
         first = max(0, at - EDGE)
         piece = sound[:, first : at + inside + EDGE]
         lead = first - (at - EDGE)
@@ -57,6 +62,10 @@ def weigh(sound: np.ndarray) -> np.ndarray:
         done = np.fft.irfft(np.fft.rfft(stretch) * gain, STRETCH)
         length = min(inside, count - at)
         weighted[:, at : at + length] = done[:, EDGE : EDGE + length]
+
+    # The stretches do not depend on one another, and numpy lets others work while it transforms.
+    with ThreadPoolExecutor(WORKERS) as workers:
+        list(workers.map(weigh_from, range(0, count, inside)))
     return weighted
 
 
@@ -250,3 +259,28 @@ def mixed(settings: dict, cache: Path, script: Path, film, score, duration: floa
         for old in kept[:-KEEP_MIXES]:
             old.unlink(missing_ok=True)
     return path
+
+
+def mixed_apart(settings: dict, cache: Path, script: Path, film, score, duration: float, hurry: bool = True) -> Path:
+    """The same, made in a process of its own, which gives way to all others when there is no hurry. A mix takes most of a gigabyte, which a server that made it would keep, and holds up everything else the server does meanwhile."""
+    path = cache / f"sound-{digest(script, film, score, duration)}.wav"
+    if path.exists():
+        return path
+    asked = {
+        "settings": settings,
+        "cache": str(cache),
+        "script": str(script),
+        "film": film,
+        "score": score,
+        "duration": duration,
+    }
+    way, pace = ([], {}) if hurry else (nice(), GENTLY)
+    result = subprocess.run([*way, sys.executable, "-m", "narro.sound"], input=json.dumps(asked), capture_output=True, text=True, **pace)
+    if result.returncode:
+        raise Refused(f"The film's sound could not be made: {(result.stderr.strip().splitlines() or ['it was stopped'])[-1]}")
+    return path
+
+
+if __name__ == "__main__":
+    asked = json.load(sys.stdin)
+    mixed(asked["settings"], Path(asked["cache"]), Path(asked["script"]), asked["film"], asked["score"], asked["duration"])

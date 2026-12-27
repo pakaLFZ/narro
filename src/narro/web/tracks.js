@@ -27,16 +27,27 @@ export let chosenKey = null;
 const along = (seconds) => `calc(${seconds} * var(--second))`;
 
 /* ---- how much of the film the rows show: all of it, or a closer look that stays as close when the window changes */
-const room = () => tracks.clientWidth - HEAD;
+const room = () => (desk.playing ? held.room : tracks.clientWidth - HEAD);
+/* Asking the page for a place makes it lay everything out first. So while the film plays, what is asked for with every frame is remembered, and read again only when it changes. */
+const held = { room: 0, left: 0 };
+const leftNow = () => (desk.playing ? held.left : tracks.scrollLeft);
+function look() {
+  Object.assign(held, { room: tracks.clientWidth - HEAD, left: tracks.scrollLeft });
+}
+function scrollTo(left) {
+  tracks.scrollLeft = left;
+  look();
+}
 const whole = () => Math.max(0.5, (room() - TAIL) / (desk.film?.duration ?? 10));
 const closest = () => Math.max(whole(), CLOSEST);
 function measure() {
   if (sliding) return;
+  look();
   perSecond = fitted ? whole() : within(perSecond, whole(), closest());
   slider.value = 100 * (Math.log(perSecond / whole()) / Math.log(closest() / whole()) || 0);
   for (const button of document.querySelectorAll("#dock-top [data-zoom]")) button.disabled = button.dataset.zoom === "in" ? perSecond >= closest() - 1e-6 : fitted;
 }
-const inView = (at) => at * perSecond >= tracks.scrollLeft - 1 && at * perSecond <= tracks.scrollLeft + room() + 1;
+const inView = (at) => at * perSecond >= leftNow() - 1 && at * perSecond <= leftNow() + room() + 1;
 
 /* The moment under the pointer stays where it is; without one the playhead does, or the middle when the playhead is out of view. */
 function zoomTo(next, around = inView(desk.now) ? desk.now : (tracks.scrollLeft + room() / 2) / perSecond) {
@@ -44,12 +55,12 @@ function zoomTo(next, around = inView(desk.now) ? desk.now : (tracks.scrollLeft 
   fitted = next <= whole() * 1.001;
   perSecond = next;
   drawTracks();
-  tracks.scrollLeft = around * perSecond - before;
+  scrollTo(around * perSecond - before);
 }
 export const zoomBy = (times) => desk.film && !isPoster() && zoomTo(perSecond * times);
 function lookAt(start, end) {
   zoomTo((room() - 2 * MARGIN) / Math.max(end - start, 0.1));
-  tracks.scrollLeft = start * perSecond - MARGIN;
+  scrollTo(start * perSecond - MARGIN);
 }
 /* What is chosen, else the marked stretch, else the scene at the playhead. */
 export function focusOn() {
@@ -64,7 +75,7 @@ export function focusOn() {
 export function fitAll() {
   if (fitted) {
     zoomTo(closer);
-    tracks.scrollLeft = desk.now * perSecond - room() / 2;
+    scrollTo(desk.now * perSecond - room() / 2);
   } else {
     closer = perSecond;
     zoomTo(whole());
@@ -155,21 +166,25 @@ export function drawNow() {
 }
 /* The rows go along with the playhead. While playing they turn a page at the edge; someone who scrolled away to look elsewhere is left there until the playhead comes by. */
 function follow() {
-  const x = desk.now * perSecond - tracks.scrollLeft;
+  const x = desk.now * perSecond - leftNow();
   const far = room() - (desk.playing ? MARGIN : 0);
-  if (x < 0 || (x > far && desk.playing)) tracks.scrollLeft = desk.now * perSecond - MARGIN;
-  else if (x > far) tracks.scrollLeft = desk.now * perSecond - far + MARGIN;
+  if (x < 0 || (x > far && desk.playing)) scrollTo(desk.now * perSecond - MARGIN);
+  else if (x > far) scrollTo(desk.now * perSecond - far + MARGIN);
 }
 
 /* The playhead lies over every row, the ruler and the music too, but never over the names at the left, however the rows are scrolled. */
 function clearNames() {
   const head = $("head");
   if (!head) return;
-  const past = desk.now * perSecond - tracks.scrollLeft;
-  head.style.visibility = past < -1 ? "hidden" : "";
-  head.style.clipPath = past < 5 ? `inset(0 -6px 0 ${-Math.max(0, past) - 0.75}px)` : "";
+  const past = desk.now * perSecond - leftNow();
+  const seen = past < -1 ? "hidden" : "";
+  const cut = past < 5 ? `inset(0 -6px 0 ${-Math.max(0, past) - 0.75}px)` : "";
+  if (seen !== headLook.seen) head.style.visibility = headLook.seen = seen;
+  if (cut !== headLook.cut) head.style.clipPath = headLook.cut = cut;
 }
+const headLook = { seen: "", cut: "" };
 tracks.addEventListener("scroll", () => {
+  look();
   clearNames();
   requestAnimationFrame(drawSeen);
 }, { passive: true });
@@ -775,6 +790,7 @@ const soon = () => {
 onChange((what) => {
   if (what === "time") return drawNow();
   if (what !== "playing") return soon();
+  look();
   if (desk.playing) follow();
   drawDockTop();
 });

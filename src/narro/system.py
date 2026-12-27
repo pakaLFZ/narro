@@ -35,7 +35,6 @@ if WINDOWS:
     OPEN_EXISTING = 3
     NO_HANDLE = wintypes.HANDLE(-1).value
     NOT_IN_NAMES = r'[<>"|?*\\/:\x00-\x1f]+'
-    NICE = []
     GENTLY = {
         "creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS,
     }
@@ -46,11 +45,15 @@ else:
     import fcntl
 
     NOT_IN_NAMES = r"[/:\x00-\x1f]+"
-    NICE = ["nice", "-n", "5"]
     GENTLY = {}
     APART = {
         "start_new_session": True,
     }
+
+
+def nice(steps: int = 10) -> list:
+    """What goes in front of a command that gives way to others. Windows has GENTLY for it."""
+    return [] if WINDOWS else ["nice", "-n", str(steps)]
 
 
 @contextmanager

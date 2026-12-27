@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 from . import film as films
 from . import trace
 from .store import Refused, Studio, now, write_json
-from .system import GENTLY, NICE, PROGRAM, WINDOWS, alive, locked, put_link, stop
+from .system import GENTLY, PROGRAM, WINDOWS, alive, locked, nice, put_link, stop
 
 STRIP_PICTURES = 24
 PROGRESS = "@hf-progress "
@@ -200,7 +200,7 @@ def engine_options(draft: bool, capped: bool) -> list:
 
 
 def run_engine(settings: dict, script: Path, target: Path, draft: bool, progress, capped: bool = False) -> None:
-    command = [*NICE, *engine_command(settings), "render", str(script), "-o", str(target), "--workers", str(settings["workers"]), *engine_options(draft, capped)]
+    command = [*nice(5), *engine_command(settings), "render", str(script), "-o", str(target), "--workers", str(settings["workers"]), *engine_options(draft, capped)]
     process = subprocess.Popen(command, env=environment(settings), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **GENTLY)
     log = []
     shown = -1

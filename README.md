@@ -56,6 +56,8 @@ Both need [Bun](https://bun.sh), [Rust](https://rustup.rs) and, to publish, [uv]
 
 narro for Windows does all of the above but one thing: it does not record the screen yet. Record with the Snipping Tool and add the video to the film. Shortcuts with Cmd are with Ctrl. The videos are in `Videos\narro`, the ElevenLabs key in the Credential Manager of Windows, and the full path of the narro command stands as `command` in `%APPDATA%\io.github.pakalfz.narro\config.json`. There is nothing to install: the app is one exe, which unpacks what it runs on into `%LOCALAPPDATA%\narro\runtime` when it is first opened. It is not signed, so Windows may ask whether to run it. The first time a video is drawn, narro asks before it gets Chrome Headless Shell from Google, about 100 MB; after that everything but the ElevenLabs voices works without the internet.
 
+To remove narro completely, delete the exe and the folders `%LOCALAPPDATA%\narro`, `%APPDATA%\io.github.pakalfz.narro`, `%LOCALAPPDATA%\io.github.pakalfz.narro` and, if no other program uses HyperFrames, `%USERPROFILE%\.cache\hyperframes`. Your videos in `Videos\narro` stay until you delete them too.
+
 To build it, fill `toolchain/` as above, with `ffmpeg.exe` and `ffprobe.exe` of the release essentials from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/), and run `powershell -ExecutionPolicy Bypass -File desktop\build-windows.ps1`. It needs uv, Bun, Rust and Node, and leaves the one exe in `desktop/published`, beside the folder it is made from. In a config written by hand, `open_command` is `["rundll32", "url.dll,FileProtocolHandler"]` and `reveal_command` is `["explorer", "/select,"]`. Set `PYTHONUTF8=1` before the tests.
 
 ## Make a video by hand
@@ -113,7 +115,7 @@ When you review a rendered version: Space, the arrows (a frame, with Shift a sec
 
 ## Work with Claude
 
-Link the skill once: `ln -s "$PWD/skills/narro" ~/.claude/skills/narro`. Then ask for a video in plain words, or write a brief in the New form.
+Tell your agent: use narro, run `narro skill` first. The guide comes with the command, so there is no skill to install; as a file it is `skills/narro/SKILL.md` (`ln -s "$PWD/skills/narro" ~/.claude/skills/narro`). Then ask for a video in plain words, or write a brief in the New form.
 
 1. Choose Region (R), point at the picture and type, or drag a box, or draw first. Enter sends it. Claude gets your words with the place, the layer and the moment. This works on the film you are making and on a rendered version.
 2. "Claude is here" shows when it is listening; if it is not, ask it in the chat to read your comments.

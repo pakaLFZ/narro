@@ -31,6 +31,14 @@
   const READY_BEFORE = 1.5;
   const NEAR_END = 0.5;
   const HELD = 0.25;
+  /* A browser opens few connections to one server, WebKit six, and a clip keeps one until it is wholly there. So the clips on their way are few, and leave room for the film's sound. */
+  const MOST_COMING = 3;
+  const MOST_UNFINISHED = 4;
+  const MOST_LOADED = 24;
+  const LOOK_EVERY = 200;
+  const SOON = 5;
+  const REST_AFTER = 1000;
+  const REST_FOR = 100;
   const glide = (p) => p * p * p * (10 + p * (6 * p - 15));
 
   /* Where the pointer is, m seconds into the picture. A point marked as a glide is reached from the last one as a hand reaches it, on a slight arc. */
@@ -111,6 +119,7 @@
   }
   /* The second of a layer's own file that shows t seconds into the layer. */
   const inFile = (layer, t) => t * (layer.speed ?? 1) + (layer.from ?? 0);
+  const PLAYS = { muted: true, playsInline: true, preload: "auto" };
   const moves = (layer) => layer.type === "video" || (layer.type === "screen" && /\.(mp4|mov|m4v|webm)$/i.test(layer.src));
 
   function create() {
@@ -119,6 +128,8 @@
   let playing = false;
   let film = null;
   let nodes = new Map();
+  let feed = null;
+  let looked = 0;
 
   /* A property's value, t seconds into the layer. The ease on a keyframe shapes the way from it to the next. */
   function valueOf(layer, name, t) {
@@ -223,8 +234,8 @@
       const written = document.getElementById(`media-${layer.id}`);
       const media = written ?? document.createElement(layer.type === "image" ? "img" : "video");
       if (!written) {
-        if (layer.type === "video") Object.assign(media, { muted: true, playsInline: true, preload: "auto" });
-        media.src = layer.src;
+        if (layer.type === "video") Object.assign(media, PLAYS);
+        if (!feed || layer.type === "image") media.src = layer.src;
       }
       Object.assign(media.style, { display: "block", width: "100%", height: "100%", objectFit: style.fit ?? "cover" });
       kept.media = media;
@@ -288,8 +299,8 @@
     const written = document.getElementById(`media-${layer.id}`);
     const media = written ?? document.createElement(moves(layer) ? "video" : "img");
     if (!written) {
-      if (moves(layer)) Object.assign(media, { muted: true, playsInline: true, preload: "auto" });
-      media.src = layer.src;
+      if (moves(layer)) Object.assign(media, PLAYS);
+      if (!feed || !moves(layer)) media.src = layer.src;
     }
     Object.assign(media.style, { display: "block", width: "100%", height: "100%", objectFit: "fill" });
     whole.append(media);
@@ -333,13 +344,13 @@
       const look = lookOf(layer);
       const old = before.get(layer.id);
       const kept = old?.look === look ? old : build(layer);
-      if (old && old !== kept) old.node.remove();
+      if (old && old !== kept) drop(old);
       Object.assign(kept, { look, layer });
       if (kept !== old && kept.media && !kept.written && moves(layer)) attend(kept);
       before.delete(layer.id);
       nodes.set(layer.id, kept);
     }
-    for (const gone of before.values()) gone.node.remove();
+    for (const gone of before.values()) drop(gone);
     // The first layer is on top, so it comes last in the page.
     [...nodes.values()].reverse().forEach((kept, index) => {
       if (root.children[index] !== kept.node) root.insertBefore(kept.node, root.children[index] ?? null);
@@ -453,9 +464,10 @@
   const lastOf = (media) => media.duration - (playing ? 0.05 : 0.005) || Infinity;
   /* A clip a little ahead of the film comes to its end before its layer does. It keeps its last picture: played again it would begin anew. */
   const over = ({ media, time }) => playing && media.ended && time > media.duration - NEAR_END;
+  const isShown = ({ time }) => time !== null && time !== undefined;
   function place(kept) {
     const { media, time, layer } = kept;
-    if (time === null || time === undefined || media.readyState === 0 || media.seeking || over(kept)) return;
+    if (!isShown(kept) || media.readyState === 0 || media.seeking || over(kept)) return;
     if (kept.asked) {
       kept.took = Math.min(MOST_AHEAD, (performance.now() - kept.asked) / 1000);
       kept.asked = 0;
@@ -467,32 +479,178 @@
   /* A clip whose loading broke, as when the server started again, is loaded again, later each time. */
   function attend(kept) {
     const { media } = kept;
-    for (const name of ["loadedmetadata", "seeked"]) media.addEventListener(name, () => place(kept));
+    const mine = () => kept.media === media;
+    for (const name of ["loadedmetadata", "seeked"]) media.addEventListener(name, () => mine() && place(kept));
     media.addEventListener("loadeddata", () => (kept.broke = 0));
+    media.addEventListener("canplaythrough", feedClips);
     media.addEventListener("error", () => {
+      if (!media.hasAttribute("src")) return;
       kept.broke = (kept.broke ?? 0) + 1;
-      setTimeout(() => media.isConnected && media.load(), 500 * 2 ** Math.min(6, kept.broke));
+      setTimeout(() => mine() && media.isConnected && media.hasAttribute("src") && media.load(), 500 * 2 ** Math.min(6, kept.broke));
     });
   }
+
+  /* A clip that is taken away or not needed gives its connection, its decoder and its memory back now, not when the browser next tidies up. */
+  function letGo(media) {
+    if (!media.hasAttribute("src")) return;
+    media.pause();
+    media.removeAttribute("src");
+    media.load();
+  }
+  function drop(kept) {
+    stopRenewal(kept);
+    clearTimeout(kept.resting);
+    if (kept.media && !kept.written && moves(kept.layer)) letGo(kept.media);
+    kept.node.remove();
+  }
+
+  const clips = () => [...nodes.values()].filter(({ media, written, layer }) => media && !written && moves(layer));
+  const isFed = ({ media }) => media.hasAttribute("src");
+  /* How long until a clip is needed: what is seen now, then what comes, then what was. */
+  function waitOf({ layer }) {
+    if (layer.hidden) return Infinity;
+    if (now >= layer.end) return film.duration + now - layer.end;
+    return Math.max(0, layer.start - now);
+  }
+  const isWhole = ({ media }) => media.buffered.length > 0 && media.buffered.end(media.buffered.length - 1) > media.duration - 0.5;
+  /* Gives the clips their files, the soonest needed first. `feed` turns a layer's source into the address its file has now. */
+  function feedClips() {
+    if (!feed) return;
+    looked = performance.now();
+    let coming = 0;
+    let unfinished = 0;
+    let loaded = 0;
+    for (const kept of clips().sort((one, other) => waitOf(one) - waitOf(other))) {
+      const { media, layer } = kept;
+      const needed = waitOf(kept) === 0;
+      const room = needed || (coming < MOST_COMING && unfinished < MOST_UNFINISHED && loaded < MOST_LOADED);
+      if (!isFed(kept) && room) media.src = feed(layer.src);
+      if (!isFed(kept)) continue;
+      if (!needed && (unfinished >= MOST_UNFINISHED || loaded >= MOST_LOADED)) {
+        letGo(media);
+        continue;
+      }
+      // One that cannot be loaded is tried again by itself, and keeps no other waiting.
+      if (media.error) continue;
+      loaded += 1;
+      if (!isWhole(kept)) unfinished += 1;
+      if (media.readyState < 4) coming += 1;
+    }
+  }
+
+  /* Another file has taken the place of the one a clip plays. The new one is made ready beneath the old, which stays seen until the same moment is drawn, and only while the film stands still; one that is not needed for a while is simply loaded anew. Answers whether all have gone over. A picture of the old one laid on top would do as well, but WebKit stops the whole page for a second to take one from a clip it has not drawn yet. */
+  function renew(names) {
+    let done = true;
+    for (const kept of clips()) {
+      if (!names.includes(kept.layer.src) || !isFed(kept)) continue;
+      if (kept.renewal || (playing && waitOf(kept) < SOON)) {
+        done = false;
+        continue;
+      }
+      if (!isShown(kept) || kept.media.readyState === 0) {
+        letGo(kept.media);
+        continue;
+      }
+      const media = Object.assign(document.createElement("video"), PLAYS);
+      media.style.cssText = `${kept.media.style.cssText};position:absolute;left:0;top:0;z-index:-1`;
+      kept.renewal = media;
+      const moment = () => Math.min(kept.media.currentTime, media.duration - 0.005);
+      let tries = 0;
+      const finish = () => {
+        if (kept.renewal !== media) return;
+        clearInterval(kept.nudging);
+        kept.renewal = null;
+        const old = kept.media;
+        kept.media = media;
+        kept.asked = 0;
+        Object.assign(media.style, { position: "", left: "", top: "", zIndex: "" });
+        attend(kept);
+        letGo(old);
+        old.remove();
+        follow(playing);
+      };
+      media.addEventListener("loadedmetadata", () => (media.currentTime = moment()));
+      media.addEventListener("error", () => kept.renewal === media && stopRenewal(kept));
+      // WebKit may draw the first picture of a file just loaded, and stay on it, though it says it is at another moment. A jump by a hair makes it draw again.
+      kept.nudging = setInterval(() => {
+        tries += 1;
+        if (tries > 10 && media.readyState >= 2) return finish();
+        if (!media.seeking && media.readyState >= 2) media.currentTime = moment() + (tries % 2 ? 0.002 : 0);
+      }, 300);
+      const drawn = (_, { mediaTime }) => (Math.abs(mediaTime - moment()) < 0.1 ? finish() : media.requestVideoFrameCallback(drawn));
+      media.requestVideoFrameCallback(drawn);
+      media.src = feed(kept.layer.src);
+      kept.media.after(media);
+      done = false;
+    }
+    feedClips();
+    return done;
+  }
+  function stopRenewal(kept) {
+    const media = kept.renewal;
+    if (!media) return;
+    kept.renewal = null;
+    clearInterval(kept.nudging);
+    letGo(media);
+    media.remove();
+  }
+
+  /* A layer that has been seen keeps its picture in the browser's memory, at twice the film's size on such a screen: some fifty megabytes for a large one. Taken out of the layout for a moment, it gives that back, and then stands ready again as if never seen. An html layer may measure itself, so it stays. */
+  function rest(kept) {
+    clearTimeout(kept.resting);
+    const { node, layer } = kept;
+    if (layer.type === "html") return;
+    kept.resting = setTimeout(() => {
+      node.style.display = "none";
+      kept.resting = setTimeout(() => (node.style.display = ""), REST_FOR);
+    }, REST_AFTER);
+  }
+  function awake(kept) {
+    clearTimeout(kept.resting);
+    kept.node.style.display = "";
+  }
+
   function follow(plays) {
+    const other = plays !== playing;
     playing = plays;
     for (const kept of nodes.values()) {
+      const seen = kept.node.style.visibility !== "hidden";
+      if (seen !== Boolean(kept.seen)) (seen ? awake : rest)(kept);
+      kept.seen = seen;
+    }
+    const live = clips();
+    if (other || !playing || performance.now() - looked > LOOK_EVERY) feedClips();
+    for (const kept of live) {
       const { media, layer } = kept;
-      if (!media || kept.written || !moves(layer)) continue;
-      const shown = kept.time !== null && kept.time !== undefined;
+      const shown = isShown(kept);
+      if (playing) stopRenewal(kept);
       // The next clip stands ready at its first picture before its turn comes.
       if (!shown && playing && now < layer.start && layer.start - now < READY_BEFORE && Math.abs(media.currentTime - inFile(layer, 0)) > 0.01 && !media.seeking && media.readyState) media.currentTime = inFile(layer, 0);
       if (shown) place(kept);
-      const speed = layer.speed ?? 1;
+      const speed = shown || !playing ? layer.speed ?? 1 : 0;
       if (media.playbackRate !== speed) media.playbackRate = speed;
       if (shown && playing && media.paused && !over(kept)) media.play().catch(() => {});
-      if (!(shown && playing) && !media.paused) media.pause();
+      if (!playing && !media.paused) media.pause();
     }
+  }
+  /* Sets every clip going at no speed, before the film and its sound begin; its turn then only gives it its speed. WebKit asks the Mac's sound for leave each time a clip is told to play while there is sound, also a muted one, and stops the whole page until the answer comes: some milliseconds, or seconds on a busy Mac. */
+  function ready() {
+    for (const { media } of clips()) {
+      if (!media.hasAttribute("src") || !media.paused || media.ended) continue;
+      media.playbackRate = 0;
+      media.play().catch(() => {});
+    }
+  }
+  /* Everything drawn is taken away, and every clip let go of. */
+  function clear() {
+    for (const kept of nodes.values()) drop(kept);
+    nodes = new Map();
   }
 
   /* Where a screen's picture and pointer are inside the layer now, for the editor to put its handles on. */
   function screenOf(layer, moment) {
     const kept = nodes.get(layer.id);
+    if (kept) awake(kept);
     if (!kept?.whole) return null;
     const m = inFile(layer, moment - layer.start);
     const view = viewAt(layer.zooms ?? [], m);
@@ -510,10 +668,13 @@
   }
 
   const sizeOf = (id) => {
-    const node = nodes.get(id)?.node;
-    return node ? { width: node.offsetWidth, height: node.offsetHeight } : null;
+    const kept = nodes.get(id);
+    if (!kept) return null;
+    awake(kept);
+    const { node } = kept;
+    return { width: node.offsetWidth, height: node.offsetHeight };
   };
-  return { mount, paint, follow, open, screenOf, valueOf, stateOf, sizeOf, node: (id) => nodes.get(id)?.node ?? null };
+  return { mount, paint, follow, ready, clear, renew, feedBy: (address) => (feed = address), playing: () => clips().filter(isFed).map(({ media, layer }) => ({ src: layer.src, from: media.src })), open, screenOf, valueOf, stateOf, sizeOf, node: (id) => nodes.get(id)?.node ?? null };
   }
 
   window.Stage = { ...create(), create, moves, inFile };

@@ -1,5 +1,6 @@
 """What made each picture goes where the film goes, and is found by a number in it."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -120,6 +121,7 @@ def test_a_film_moved_to_another_computer_makes_its_chart_again(tmp_path, deskto
     with_chart(studio, desktop)
     other = Studio(tmp_path / "elsewhere")
     shutil.move(studio.folder("clip"), other.root / "clip")
+    os.chdir(tmp_path)
     shutil.rmtree(desktop)
     entry = entry_of(other, "clip")
     assert entry["traced"] and entry["changed"] == []
@@ -341,7 +343,7 @@ def test_a_clip_and_a_demo_say_what_they_were_made_from(desk, tmp_path):
     [entry] = [each for each in trace.entries(studio, "clip") if each["type"] == "screen"]
     assert entry["traced"] and entry["record"]["opens"] == ["page.html"]
     assert [each["file"] for each in entry["record"]["source"]["inputs"]] == ["page.html"]
-    assert entry["again"].endswith(f"narro demo clip {steps} --size 640x400")
+    assert entry["again"].endswith(f"narro demo clip {quoted(str(steps))} --size 640x400")
     assert len(list((studio.folder("clip") / "script/made-from/media").glob("demo-*"))) == 1
 
 

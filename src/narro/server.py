@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import film as films
 from . import comments, library, media, music, render, sound, stills, styles, voice
-from .clips import KINDS, Clips, clips_in, mark_of
+from .clips import AT_ONCE, KINDS, LATER, Clips, clips_in, mark_of
 from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
 from .system import WINDOWS, open_to_send
 from .trace import keep, place_of
@@ -29,6 +29,9 @@ SEE_THROUGH = {".svg", ".png", ".gif", ".webp"}
 SMALL_ENOUGH = 400_000
 MAX_MEDIA = 8_000_000_000
 WATCH_SECONDS = 0.4
+IDLE_SECONDS = 3
+SETTLED_SECONDS = 3
+RECENT_SECONDS = 24 * 3600
 # Windows takes these from its registry, where another program may have written something else.
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
@@ -102,14 +105,106 @@ class Hub:
             return "page" in self.listeners.values()
 
 
-def watch(studio: Studio, hub: Hub) -> None:
-    """Tells the open page when the agent has written a film, its music or one of its clips. Costs a few stats a video, and nothing while no page is open."""
+class Larder:
+    """What a film needs to play at once: its sound mixed, and light copies of its clips. Each is made as soon as the film has settled, so that nobody waits for it when the film is opened."""
+
+    def __init__(self, settings: dict, studio: Studio):
+        self.settings = settings
+        self.studio = studio
+        self.clips = Clips(settings)
+        self.lock = threading.Lock()
+        self.mixing = {}
+        self.asked = queue.Queue()
+        threading.Thread(target=self.work, daemon=True).start()
+
+    def score(self, slug: str, film: dict):
+        return sound.resolve(sound.read_score(self.studio.folder(slug) / "script"), film["duration"], films.scenes_of(film))
+
+    def heard(self, slug: str) -> dict:
+        """What the film sounds like now: the mix's name to fetch it by, and the score laid out for the timeline."""
+        film = self.studio.film(slug)
+        if film is None:
+            return {"sound": None, "score": None}
+        score = self.score(slug, film)
+        return {
+            "sound": sound.digest(self.studio.folder(slug) / "script", film, score, film["duration"]),
+            "score": score,
+        }
+
+    def mixed(self, slug: str, name: str, hurry: bool = True) -> Path:
+        cache = self.studio.folder(slug) / ".cache"
+        path = cache / f"sound-{name}.wav"
+        with self.lock:
+            alone = self.mixing.setdefault(path, threading.Lock())
+        with alone:
+            if path.exists():
+                return path
+            film = self.studio.film(slug)
+            script = self.studio.folder(slug) / "script"
+            score = self.score(slug, film)
+            if name != sound.digest(script, film, score, film["duration"]):
+                raise Refused("The film has changed since that mix.")
+            return sound.mixed_apart(self.settings, cache, script, film, score, film["duration"], hurry)
+
+    def played(self, film) -> list:
+        """The files of the film's clips, the first seen first."""
+        names = []
+        for layer in sorted(film["layers"] if film else [], key=lambda layer: layer["start"]):
+            if films.moving_picture(layer) and not layer.get("hidden") and layer["src"] not in names:
+                names.append(layer["src"])
+        return [Path(name).name for name in names]
+
+    def mix(self, slug: str, film, when: int) -> None:
+        if film and film["kind"] != "poster":
+            self.mixed(slug, self.heard(slug)["sound"], when == AT_ONCE)
+
+    def copy(self, slug: str, film, when: int) -> None:
+        media = self.studio.folder(slug) / "script" / "media"
+        names = self.played(film)
+        self.clips.prepare(media, names, when)
+        self.clips.tidy(media, names)
+
+    def open(self, slug: str) -> int:
+        """The moment by which a page opened now is known. What its film lacks is made before all else: first the sound, which play waits for, then the copies."""
+        opened = self.clips.open(self.studio.folder(slug) / "script" / "media")
+        self.clips.hold(1)
+        threading.Thread(target=self.stock, args=(slug, AT_ONCE), daemon=True).start()
+        return opened
+
+    def stock(self, slug: str, when: int) -> None:
+        try:
+            try:
+                film = self.studio.film(slug)
+                self.mix(slug, film, when)
+            finally:
+                if when == AT_ONCE:
+                    self.clips.hold(-1)
+            self.copy(slug, film, when)
+        except (Refused, OSError) as reason:
+            print(f"{slug} is not made ready: {reason}", flush=True)
+
+    def work(self) -> None:
+        while True:
+            slug = self.asked.get()
+            self.clips.rest()
+            self.stock(slug, LATER)
+
+
+def watch(studio: Studio, hub: Hub, larder: Larder) -> None:
+    """Tells the open page when the agent has written a film, its music or one of its clips, and has a film that has settled made ready to play. Costs a few stats a video, and rarely while no page is open."""
     before = {}
     clips_before = {}
+    settling = {}
+    looked = -IDLE_SECONDS
     while True:
-        time.sleep(WATCH_SECONDS)
-        if not hub.watched():
+        if not hub.watched() and time.monotonic() - looked < IDLE_SECONDS:
+            time.sleep(WATCH_SECONDS)
             continue
+        looked = time.monotonic()
+        for slug, since in list(settling.items()):
+            if time.monotonic() - since > SETTLED_SECONDS:
+                del settling[slug]
+                larder.asked.put(slug)
         for path in studio.root.glob("*/script"):
             marks = []
             for name in ("film.json", "music.json"):
@@ -118,6 +213,8 @@ def watch(studio: Studio, hub: Hub) -> None:
                 except OSError:
                     marks.append(0)
             slug = path.parent.name
+            if before.get(slug, marks) != marks or slug not in before and max(marks) > time.time_ns() - RECENT_SECONDS * 1_000_000_000:
+                settling[slug] = time.monotonic()
             if before.get(slug, marks) != marks:
                 hub.tell({
                     "type": "film",
@@ -131,11 +228,13 @@ def watch(studio: Studio, hub: Hub) -> None:
                 except OSError:
                     clip_marks.append(None)
             if clips_before.get(slug, clip_marks) != clip_marks:
+                settling[slug] = time.monotonic()
                 hub.tell({
                     "type": "clips",
                     "slug": slug,
                 })
             clips_before[slug] = clip_marks
+        time.sleep(WATCH_SECONDS)
 
 
 def receive(stream, length: int, part: Path) -> None:
@@ -237,38 +336,15 @@ class Kitchen:
         })
 
 
-def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
+def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub, larder: Larder):
     kitchen = Kitchen(settings, studio, hub)
-    clips = Clips(settings)
+    clips = larder.clips
     modules = Path(settings["engine"]) / "node_modules"
     shared = {
         "stage.js": films.STAGE,
         "gsap.min.js": modules / "gsap" / "dist" / "gsap.min.js",
         "inter.woff2": modules / "@fontsource-variable" / "inter" / "files" / "inter-latin-wght-normal.woff2",
     }
-
-    def heard(slug: str) -> dict:
-        """What the film sounds like now: the mix's name to fetch it by, and the score laid out for the timeline."""
-        film = studio.film(slug)
-        if film is None:
-            return {"sound": None, "score": None}
-        script = studio.folder(slug) / "script"
-        score = sound.resolve(sound.read_score(script), film["duration"], films.scenes_of(film))
-        return {
-            "sound": sound.digest(script, film, score, film["duration"]),
-            "score": score,
-        }
-
-    def mixed(slug: str, name: str) -> Path:
-        film = studio.film(slug)
-        script = studio.folder(slug) / "script"
-        path = studio.folder(slug) / ".cache" / f"sound-{name}.wav"
-        if path.exists():
-            return path
-        score = sound.resolve(sound.read_score(script), film["duration"], films.scenes_of(film))
-        if name != sound.digest(script, film, score, film["duration"]):
-            raise Refused("The film has changed since that mix.")
-        return sound.mixed(settings, studio.folder(slug) / ".cache", script, film, score, film["duration"])
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -337,7 +413,7 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                     return self.answer_json(state_of(match[1]))
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)/sound/([0-9a-f]{20})\.wav", rest)
                 if match:
-                    return self.file(mixed(match[1], match[2]))
+                    return self.file(larder.mixed(match[1], match[2]))
                 match = re.fullmatch(r"attached/([a-z0-9-]+)/([A-Za-z0-9._-]+)", rest)
                 if match:
                     return self.file(studio.attachment(match[1], match[2]))
@@ -375,7 +451,7 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 full = name.startswith("full/")
                 name = name.removeprefix("full/")
                 if name == "" or films.MEDIA.match(name) and Path(name).suffix.lower() in KINDS:
-                    return self.send_on(f"{'../' * (full + name.count('/'))}{clips.open(media)}{'f' if full else ''}/{name}")
+                    return self.send_on(f"{'../' * (full + name.count('/'))}{larder.open(slug)}{'f' if full else ''}/{name}")
                 opened = 0
             else:
                 opened, full, name = int(known[1]), bool(known[2]), known[3]
@@ -697,7 +773,7 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
         except Refused:
             pass  # a mistake in the folder's style is told by New and `narro check`, and keeps no film from opening
         try:
-            return state | heard(slug)
+            return state | larder.heard(slug)
         except Refused as reason:
             return state | {
                 "wrong": state["wrong"] or str(reason),
@@ -734,58 +810,31 @@ STAGE_PAGE = """<!doctype html>
 html, body { margin: 0; overflow: hidden; }
 #stage { position: relative; overflow: hidden; }
 </style></head><body><div id="stage"></div><script src="gsap.min.js"></script><script src="stage.js"></script><script>
-/* Goes over to newer files by itself: to a light copy once it is made, and to a clip that has replaced the one played. Each clip's address holds the moment by which its file is known, so a file goes on until its address is changed here; currentSrc is the one it was loaded from, as src follows the frame's own address. A clip that is playing goes on, and changes once it stands still. */
+/* Goes over to newer files by itself: to a light copy once it is made, and to a clip that has replaced the one played. Each clip's address holds the moment by which its file is known, so a file goes on until its address is changed here. */
+let moment = location.pathname.match(/[/](\\d+f?)[/]$/)[1];
 let asking = false;
 let told = false;
+Stage.feedBy((src) => new URL(`../${moment}/${src}`, location.href).href);
 async function renew() {
   told = false;
-  const asked = new Map();
-  let later = false;
-  let latest = null;
-  for (const video of document.querySelectorAll("video")) {
-    const [, moment, name] = video.currentSrc.match(/[/](\\d+f?)[/](media[/][^/]+)$/) ?? [];
-    if (!moment) continue;
-    if (!asked.has(moment)) asked.set(moment, await fetch(`../${moment}/clips`).then((answer) => answer.json()));
-    const { now, coming, newer } = asked.get(moment);
-    later ||= coming;
-    if (!newer.includes(name)) continue;
-    latest = now;
-    if (!video.paused && !video.error) {
-      later = true;
-      continue;
-    }
-    const { currentTime } = video;
-    const letGo = video.readyState >= 2 && holdPicture(video);
-    video.src = `../${now}/${name}`;
-    video.currentTime = currentTime;
-    if (letGo) onceRight(video, letGo);
-  }
-  if (latest) history.replaceState(null, "", `../${latest}/`);
-  asking = later || told;
-  if (asking) soon();
-}
-/* The picture shown now, laid over the clip. */
-function holdPicture(video) {
-  const held = Object.assign(document.createElement("canvas"), { width: video.videoWidth, height: video.videoHeight });
-  held.getContext("2d").drawImage(video, 0, 0);
-  held.style.cssText = `position:absolute;left:0;top:0;width:100%;height:100%;object-fit:${video.style.objectFit}`;
-  video.after(held);
-  return () => held.remove();
-}
-/* WebKit may draw the first picture of a file just loaded, and stay on it, though it says it is at another moment. A jump by a hair makes it draw again. */
-function onceRight(video, then) {
-  let tries = 0;
-  const nudging = setInterval(() => {
-    tries += 1;
-    if (tries > 10) return finish();
-    if (video.paused && !video.seeking && video.readyState >= 2) video.currentTime += tries % 2 ? 0.002 : -0.002;
-  }, 300);
-  const finish = () => {
-    clearInterval(nudging);
-    then();
+  const news = new Map();
+  const askOf = async (each) => {
+    if (!news.has(each)) news.set(each, await fetch(`../${each}/clips`).then((answer) => answer.json()));
+    return news.get(each);
   };
-  const drawn = (_, { mediaTime }) => (Math.abs(mediaTime - video.currentTime) < 0.1 ? finish() : video.requestVideoFrameCallback(drawn));
-  video.requestVideoFrameCallback(drawn);
+  await askOf(moment);
+  const names = [];
+  for (const { src, from } of Stage.playing()) {
+    const [, each] = from.match(/[/](\\d+f?)[/]media[/][^/]+$/) ?? [];
+    if (each && (await askOf(each)).newer.includes(src)) names.push(src);
+  }
+  const all = [...news.values()];
+  if (all.some(({ newer }) => newer.length)) {
+    moment = all.at(-1).now;
+    history.replaceState(null, "", `../${moment}/`);
+  }
+  asking = !Stage.renew(names) || told || all.some(({ coming }) => coming);
+  if (asking) soon();
 }
 const soon = () => setTimeout(() => renew().catch(() => { asking = false; }), 1000);
 function lookAgain() {
@@ -806,10 +855,11 @@ class Server(ThreadingHTTPServer):
 def serve(settings: dict) -> None:
     studio = Studio(settings["studio"])
     hub = Hub()
-    placeholder = make_handler(settings, studio, secrets.token_urlsafe(18), hub)
+    larder = Larder(settings, studio)
+    placeholder = make_handler(settings, studio, secrets.token_urlsafe(18), hub, larder)
     server = Server(("127.0.0.1", settings["port"]), placeholder)
     secret = keep_secret(settings["studio"], settings["port"])
-    server.RequestHandlerClass = make_handler(settings, studio, secret, hub)
-    threading.Thread(target=watch, args=(studio, hub), daemon=True).start()
+    server.RequestHandlerClass = make_handler(settings, studio, secret, hub, larder)
+    threading.Thread(target=watch, args=(studio, hub, larder), daemon=True).start()
     print(f"http://127.0.0.1:{settings['port']}/{secret}/", flush=True)
     server.serve_forever()

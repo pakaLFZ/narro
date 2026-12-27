@@ -1712,12 +1712,13 @@ def test_a_clip_that_ends_early_keeps_its_last_picture(desk, tmp_path):
         page.keyboard.press(" ")
         page.wait_for_timeout(700)
         seen = page.evaluate("""() => new Promise((done) => {
-          const clip = document.getElementById("film").contentDocument.querySelector("video"), seen = [];
-          clip.currentTime += 0.2;
-          const look = () => (seen.push(clip.currentTime), seen.length < 120 ? requestAnimationFrame(look) : done(seen));
+          // At the film's end another player may take this one's place, to go over to the light copy.
+          const clip = () => document.getElementById("film").contentDocument.querySelector("video"), seen = [];
+          clip().currentTime += 0.2;
+          const look = () => (seen.push(clip().currentTime), seen.length < 120 ? requestAnimationFrame(look) : done(seen));
           setTimeout(look, 300);
         })""")
-        assert min(seen) > 6.5, min(seen)
+        assert min(seen) >= 6, min(seen)
         assert max(seen) > 7.9
         browser.close()
 

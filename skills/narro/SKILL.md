@@ -3,15 +3,19 @@ name: narro
 description: Make short videos and posters with the person on one film of layers, give them music, a voice and captions, revise them from notes on exact frames, and study or compare videos frame by frame. Use when the user asks for a video, reel, short, clip, animation, motion graphic, poster, cover or background music, wants a video analysed, compared or turned into a template, mentions narro, or has sent notes on a video.
 ---
 
-A video is `film.json` (layers with keyframes) and, beside it, `music.json`. The person edits the same files in the editor, so either of you can do any part. `narro VERB --help` lists every option.
+# narro
 
-Joining a film that is there already: `narro notes NAME --context` gives it in one answer, the scenes, what is shown when, the data behind it, the versions, what was asked before and the open comments. `narro find WORDS` finds a number, a name, a script or a data file over all films.
+Short videos and posters, made by a person and an agent on one film of layers. A video is `film.json` (layers with keyframes) and, beside it, `music.json`. The person edits the same files in the editor, so either of you can do any part. `narro VERB --help` lists every option.
+
+`narro skill` prints this first part, `narro skill TOPIC` one topic of the list at its end, `narro skill all` everything. Read a topic before you do its kind of work.
+
+Joining a film that is there already: `narro notes NAME --context` gives it in one answer, the scenes, what is shown when, the data behind it, the versions, what was asked before and the open comments. `narro find WORDS` finds a number, a name, a script or a data file over all films. `narro list` names every video.
 
 ## The loop
 
 1. `narro taste` prints what the person likes and avoids. Read it before making anything.
 2. `narro new NAME --title "Title"` prints the path of a starter `film.json`. Add `--shape`, `--fps 60`, `--poster`, `--template NAME` or `--folder FOLDER`. In a folder with a style it starts in that style and prints it: follow it. A title chosen in the app may already have a film: `narro list`.
-3. Write `film.json`. Put pictures, clips, sounds and fonts in `media/` beside it; `narro media use NAME FILE` copies one from the library there and prints its `src`. A picture you drew, or anything made from data, goes in with `narro add`: see "What a picture is made from".
+3. Write `film.json`. Put pictures, clips, sounds and fonts in `media/` beside it; `narro media use NAME FILE` copies one from the library there and prints its `src`. A picture you drew, or anything made from data, goes in with `narro add`: see `narro skill data`. The layers and their fields are in `narro skill film`.
 4. `narro check NAME` names the layer and field of any mistake, and prints the scenes, the layers and the length of a beat.
 5. `narro look NAME --at 0,1.2,3` draws those moments without a render. Open the picture. The next look replaces it, unless `--out FILE` names another. Look at the first frame, the middle of every movement and every scene. For a poster, page 1 is `0.5` and page 2 is `1.5`.
 6. Tell the person it is ready. `narro open NAME` shows it on their screen; run it only when they asked to see it.
@@ -32,7 +36,34 @@ Joining a film that is there already: `narro notes NAME --context` gives it in o
 - Layers marked `"locked": true` are the person's to change.
 - Approval and "Done" belong to the person.
 
-## The media library
+## Name a place, trace a number
+
+A video is its NAME, version 3 of it `NAME@3`, a layer its `id`, a moment its seconds, a page of a poster its number. What the person copies for you reads `narro NAME@3 at 12.30 s (Scene)` or `narro NAME page 2`: see it with `narro look NAME --version 3 --at 12.3`, without `--version` for the film in the editor.
+
+`narro trace NAME LAYER` says what script and data a layer was made from, the line that makes it again, and what has changed since; `narro find 0.674` where a number is shown, in every film. Give the script and the data with `narro add` when you put a picture in. Never guess a source: leave it untraced and say so (`narro skill data`).
+
+## Limits
+
+- A person decides whether the music is good. The voice is a computer's.
+- narro generates no footage or pictures. It arranges what it is given and what it can draw.
+- The free areas come from published guides for Instagram. RedNote publishes no official figures that were found.
+
+## Topics
+
+| `narro skill ...` | Holds |
+|---|---|
+| `media` | the library of files that outlive one video |
+| `data` | what a picture is made from: `narro add`, `trace`, `find`, and what an export carries |
+| `film` | `film.json`: shapes, every layer type and its fields, keyframes, clips, an example with every layer |
+| `demos` | recording a web page or an app, pointer, clicks and zooms |
+| `music` | music, effects, beats, voice |
+| `shorts` | what makes a good short: hook, sizes, cuts, length |
+| `study` | measure, review and compare videos, make a template from one |
+| `bank` | what worked in others' demos |
+| `style` | the look of a folder |
+| `taste` | what the person likes and avoids, and when to add to it |
+
+## media: The media library
 
 Files that outlive one video, or are for the person to use, go in the studio's one library, never in Downloads or on the Desktop. The person sees them under Media.
 
@@ -45,7 +76,7 @@ Files that outlive one video, or are for the person to use, go in the studio's o
 
 What `narro export` writes is listed there already.
 
-## What a picture is made from
+## data: What a picture is made from
 
 A film holds the script and the data behind its pictures, so whoever opens it later can say where a number comes from and draw it again. Record it when you put the file in, not afterwards:
 
@@ -71,7 +102,7 @@ It copies the picture, the script and the data into the film and prints the `src
 - The record holds file names only, no path of this computer. The script and the data are copied as they are and go where the film's folder goes, so keep passwords, keys and private paths out of them; `narro add` says when one names the home folder.
 - `narro find` reads text files. A number in an `.npz` or `.xlsx` is not found: give the table as CSV.
 
-## film.json
+## film: film.json
 
 Times are seconds. Sizes and places are pixels of the frame. `x` and `y` are the middle of a layer, not its corner. The first layer in the list is on top.
 
@@ -160,7 +191,7 @@ This film uses every layer type:
 
 A video may instead be a page of its own, `script/index.html` in HyperFrames' form. It is rendered and reviewed the same way but cannot be edited by hand, so write one only when asked.
 
-## Demos of an app or a page
+## demos: Demos of an app or a page
 
 A demo is a `screen` layer: a picture or a recording without a pointer, in a window, with narro's own pointer, click rings and zooms drawn on it. The person can change every one of them in the editor. Start from a template: `demo-vertical`, `demo-wide`, `demo-phone`, or `cursor-builds`, where a cursor drags pieces into place.
 
@@ -171,7 +202,7 @@ A demo is a `screen` layer: a picture or a recording without a pointer, in a win
 | Another Mac app or the desktop | Ask the person to press Record in the editor's top row and do it once. You cannot do this part |
 | Only screenshots | Put them in `media/`, one `screen` layer each, and write `path`, `clicks` and `zooms` yourself |
 
-Steps are a list of objects, each with one action: `{"open": "http://localhost:3000"}` `{"click": "text=New"}` `{"type": "Hello", "into": "#name"}` `{"press": "Enter"}` `{"drag": ".card", "to": "#done"}` `{"hover": …}` `{"scroll": 400}` `{"wait": 1}`. Any of them may have `"say"` (its caption), `"hold"` (seconds to rest after) and `"zoom"` (false, or a number). Never put a password or real personal data in a demo.
+Steps are a list of objects, each with one action: `{"open": "http://localhost:3000"}` `{"click": "text=New"}` `{"type": "Hello", "into": "#name"}` `{"press": "Enter"}` `{"drag": ".card", "to": "#done"}` `{"hover": ...}` `{"scroll": 400}` `{"wait": 1}`. Any of them may have `"say"` (its caption), `"hold"` (seconds to rest after) and `"zoom"` (false, or a number). Never put a password or real personal data in a demo.
 
 - `"open"` takes a web address, an `.html` file, or a folder with an `index.html`. A folder is served on 127.0.0.1 while it is recorded, for a page that needs http. A path is taken from the steps file's own folder.
 - A target is a label, a placeholder, visible text or a selector, and has to name one thing. What is off the page, has no size or lets the pointer through is left out, and so is what is covered when something else fits. A refusal gives each one's size and its left and top on the page.
@@ -180,14 +211,14 @@ Steps are a list of objects, each with one action: `{"open": "http://localhost:3
 - `narro record` slows only what runs in the app's pages. Work outside them, such as a kernel, a server or a terminal's program, keeps its own speed and looks `--slow` times too fast. Film that part as a take of its own with `--slow 1`; the app stays as it was between takes. When the app draws too slowly for the speed asked, frames repeat, and the command names the `--slow` to use instead.
 - A drag may have `"seconds"`, for a long turn of a 3D view.
 
-- `path` is `[[t, x, y], …]`, `x` and `y` from 0 to 1 over the picture, `t` in seconds from the recording's beginning (not the layer's). A fourth value of 1 makes the pointer glide there as a hand does: `[[0, 0.5, 0.9], [1, 0.9, 0.06, 1]]` is enough for one move. End a glide about 0.3 s before its click.
+- `path` is `[[t, x, y], ...]`, `x` and `y` from 0 to 1 over the picture, `t` in seconds from the recording's beginning (not the layer's). A fourth value of 1 makes the pointer glide there as a hand does: `[[0, 0.5, 0.9], [1, 0.9, 0.06, 1]]` is enough for one move. End a glide about 0.3 s before its click.
 - `clicks` are `[{"t": 1.2, "until": 1.3, "x": 0.9, "y": 0.06}]`. Held longer than 0.25 s it is a drag: the ring stays while the path moves on.
 - `zooms` are `[{"start": 0.4, "end": 2.7, "x": 0.85, "y": 0.16, "scale": 1.9}]`, never two at once. When one ends where the next starts, the view pans. Begin 0.8 s before the click, stay under 2.2, and go back to the whole picture before the end.
 - `height` must fit the picture: take it from `narro demo`, or width / ratio plus the frame (a bar of 4% of the width for window and browser, an edge of 3.5% for phone).
 - To let a cursor drag any layer, give the layer keys on `x` and `y`, and a `cursor` layer the same keys, plus a click held from the first to the last.
 - One demo shows one job in three to five steps, 8 to 20 seconds, with a hook before it and one line on where to get it after.
 
-## Music, effects and voice
+## music: Music, effects and voice
 
 `narro music NAME --style calm` writes `music.json`. The styles are `bright` `calm` `lofi` `drive` `bold` `playful`. `--take 2` gives another tune, `--level -4` a softer one, `--off` none, and `--file track.mp3 --from 12` the person's own track.
 
@@ -219,7 +250,7 @@ Steps are a list of objects, each with one action: `{"open": "http://localhost:3
 
 The mix is brought to -14 LUFS. You cannot hear it, and nobody has listened to the generated music to judge it. Say so, ask the person to listen, and use their own track when they have one.
 
-## What makes a good short
+## shorts: What makes a good short
 
 The person's taste comes before these.
 
@@ -236,7 +267,7 @@ The person's taste comes before these.
 - Length: as short as the idea allows. Instagram does not recommend Reels over 3 minutes to new viewers.
 - Truth: use the person's own data and pictures as they are. Never redraw a scientific result by eye.
 
-## Studying and comparing videos
+## study: Studying and comparing videos
 
 VIDEO is a file, a video's name (its newest rendered version), or `name@3` for version 3. A film that was never rendered cannot be studied: use `narro look`.
 
@@ -259,13 +290,13 @@ To make a template from a reference:
 
 A template keeps the film, its music, its media and what they were made from, so take the person's private pictures and data out first.
 
-## The bank of demos
+## bank: The bank of demos
 
 Before planning a demo, see what worked for others: `narro bank find terminal zoom --views 100k`, `narro bank patterns --field science`, `narro bank show TOOL`. A pattern is something many did, not proof that it brought the views. Take structure and pace from it, never pictures, words or music.
 
 `narro bank add FILE` takes posts (`url`, `tool`, `handle`, `field`, `shows`, `style`, `posted`), readings (`url`, `read_at`, `views`, `likes`) and notes (`url`, `seconds`, `hook`, `shots`, `elements`, `ending`, `lessons`), as a JSON list or one object a line. `narro bank due` lists posts whose counts are old: open each one, then `narro bank read URL --views 2.3m`. Write only what you saw.
 
-## The style of a folder
+## style: The style of a folder
 
 `narro style list` names the folders that have one. A folder's style is what everything in it has in common: background, colours, text styles, logo, measures and rules. Before making something for a folder with a style, read `narro style show FOLDER --shape link`. It prints the margins and sizes for that shape, worked out from the nearest one if the style has none for it. `narro new NAME --title T --folder FOLDER` starts with the logo, the title and one line in place.
 
@@ -284,14 +315,8 @@ To make or change one, write `style.json` with the logo beside it in `media/`, a
 
 `narro style drop FOLDER` takes a style away. Films already made keep their look.
 
-## Taste
+## taste: Taste
 
 - `narro taste add "Titles are left-aligned and heavy" --said "their exact words" --from NAME`, with `--avoid` for something to stay away from. `narro taste drop ID` removes one.
 - Add only what the person said or clearly chose, in their own words. A fix for one video is not a preference unless they say so. Never invent one.
 - They see and change the same list in the editor. If a new wish goes against an old entry, ask which holds.
-
-## Limits
-
-- A person decides whether the music is good. The voice is a computer's.
-- narro generates no footage or pictures. It arranges what it is given and what it can draw.
-- The free areas come from published guides for Instagram. RedNote publishes no official figures that were found.

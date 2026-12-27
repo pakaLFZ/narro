@@ -481,12 +481,22 @@ class Studio:
                 note["end"] = end if end is not None and end > frame else None
 
     def add_note(self, talk: dict, slug: str, by: str, op: dict) -> None:
+        from . import film as films
         from . import trace
         note_id = clean_id(op.get("id"))
         for note in talk["notes"]:
             if note["id"] == note_id:
                 return
-        version = self.version(slug, op.get("v"))
+        try:
+            version = self.version(slug, op.get("v"))
+        except (Refused, ValueError):
+            if op.get("v") != 0 or self.film_text(slug) is None:
+                raise
+            # The page still shows the film from before the mistake in film.json, and what the person says of it is kept.
+            version = {
+                "v": 0,
+                "frames": films.MAX_SECONDS * max(films.RATES),
+            }
         start = clean_frame(op.get("frame"), version["frames"])
         end = clean_frame(op.get("end"), version["frames"])
         if start is None or end is None or end <= start:
@@ -494,7 +504,10 @@ class Studio:
         files = self.attached(slug, op.get("files"))
         layer = str(op["layer"])[:40] if op.get("layer") else None
         # What made the thing pointed at, as it was then: it may be drawn again before anyone reads the comment.
-        sources = trace.records_of(self, slug, version["v"], layer) if layer else []
+        try:
+            sources = trace.records_of(self, slug, version["v"], layer) if layer else []
+        except (Refused, ValueError):
+            sources = []
         talk["notes"].append({
             "id": note_id,
             "by": by,
