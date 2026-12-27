@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import film as films
-from . import comments, library, music, render, sound, stills, styles, voice
+from . import comments, library, media, music, render, sound, stills, styles, voice
 from .clips import KINDS, Clips, clips_in, mark_of
 from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
 
@@ -23,30 +23,10 @@ WEB = Path(__file__).parent / "web"
 MAX_BODY = 4_000_000
 CHUNK = 262_144
 HEARTBEAT_SECONDS = 20
+SEE_THROUGH = {".svg", ".png", ".gif", ".webp"}
+SMALL_ENOUGH = 400_000
 MAX_MEDIA = 8_000_000_000
 WATCH_SECONDS = 0.4
-MEDIA_KINDS = {
-    ".jpg": "image",
-    ".jpeg": "image",
-    ".png": "image",
-    ".webp": "image",
-    ".gif": "image",
-    ".svg": "image",
-    ".mp4": "video",
-    ".mov": "video",
-    ".m4v": "video",
-    ".webm": "video",
-    ".mp3": "audio",
-    ".m4a": "audio",
-    ".wav": "audio",
-    ".aac": "audio",
-    ".flac": "audio",
-    ".aiff": "audio",
-    ".ogg": "audio",
-    ".woff2": "font",
-    ".ttf": "font",
-    ".otf": "font",
-}
 
 
 def build_mark() -> str:
@@ -152,36 +132,60 @@ def watch(studio: Studio, hub: Hub) -> None:
             clips_before[slug] = clip_marks
 
 
+def receive(stream, length: int, part: Path) -> None:
+    with open(part, "wb") as file:
+        while length:
+            piece = stream.read(min(CHUNK, length))
+            if not piece:
+                raise Refused("The file did not arrive whole.")
+            file.write(piece)
+            length -= len(piece)
+
+
+def facts_of(settings: dict, path: Path, src: str) -> dict:
+    """What the editor needs to make a layer of a file in a video."""
+    suffix = Path(src).suffix.lower()
+    kind = media.KINDS[suffix]
+    facts = {} if kind == "font" or suffix == ".svg" else render.media_facts(settings, path)
+    return facts | {
+        "src": src,
+        "kind": kind,
+    }
+
+
 def save_media(settings: dict, studio: Studio, slug: str, name: str, stream, length: int, room: str = "media") -> dict:
     """A file dropped on the editor, kept beside the film under a name nothing else has."""
-    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(name).stem).strip("-_")[:60] or "file"
-    suffix = Path(name).suffix.lower()
-    if suffix not in MEDIA_KINDS:
+    name = media.film_name(name)
+    suffix = Path(name).suffix
+    if suffix not in media.KINDS:
         raise Refused(f"narro takes pictures, videos, sounds and fonts, not {suffix or 'files without an ending'}.")
     folder = studio.folder(slug) / "script" / room
     folder.mkdir(parents=True, exist_ok=True)
-    path, count = folder / f"{stem}{suffix}", 1
-    while path.exists():
-        count += 1
-        path = folder / f"{stem}-{count}{suffix}"
+    path = media.free_path(folder, name)
     part = folder / f".{path.name}.part"
     try:
-        with open(part, "wb") as file:
-            while length:
-                piece = stream.read(min(CHUNK, length))
-                if not piece:
-                    raise Refused("The file did not arrive whole.")
-                file.write(piece)
-                length -= len(piece)
-        kind = MEDIA_KINDS[suffix]
-        facts = {} if kind == "font" or suffix == ".svg" else render.media_facts(settings, part)
+        receive(stream, length, part)
+        made = facts_of(settings, part, f"{room}/{path.name}")
         part.replace(path)
     finally:
         part.unlink(missing_ok=True)
-    return facts | {
-        "src": f"{room}/{path.name}",
-        "kind": kind,
-    }
+    return made
+
+
+def shelve(studio: Studio, name: str, folder, stream, length: int) -> dict:
+    """A file dropped on the library."""
+    name = media.clean_name(name)
+    if not media.kind_of(Path(name)):
+        raise Refused(f"The library keeps pictures, videos, sounds, fonts and texts, not {Path(name).suffix or 'files without an ending'}.")
+    room = media.folder_at(studio, folder, make=True)
+    part = room / f".{secrets.token_hex(4)}.part"
+    try:
+        receive(stream, length, part)
+        path = media.free_path(room, name)
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+    return media.told(studio, path, "library")
 
 
 class Kitchen:
@@ -304,6 +308,12 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                         "folders": library.folders(studio),
                         "styled": library.styled(studio),
                     })
+                if rest == "api/media":
+                    return self.answer_json(media.everything(studio))
+                if rest.startswith("kept/"):
+                    return self.file(media.find(studio, unquote(rest).removeprefix("kept/")), "no-cache")
+                if rest.startswith("small/"):
+                    return self.small(media.find(studio, unquote(rest).removeprefix("small/")))
                 match = re.fullmatch(r"template/([a-z0-9-]+)/(media/[A-Za-z0-9][A-Za-z0-9._-]*)", unquote(rest))
                 if match:
                     return self.file(library.template_folder(studio, match[1]) / match[2], "no-cache")
@@ -371,6 +381,13 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 return self.file(clips.playable(media.parent / name, opened, full), "no-cache")
             return self.answer(404, b"Not found", "text/plain")
 
+        def small(self, path: Path) -> None:
+            """A picture of a file for the library. Its address changes with the file, so it is asked for once."""
+            if media.kind_of(path) == "image" and (path.suffix.lower() in SEE_THROUGH or path.stat().st_size < SMALL_ENOUGH):
+                return self.file(path)
+            second = render.media_facts(settings, path)["duration"] / 3 if media.kind_of(path) == "video" else 0
+            return self.file(stills.still(settings, path, second, library.room(studio) / "stills"))
+
         def send_on(self, place: str) -> None:
             self.send_response(302)
             self.send_header("Location", place)
@@ -387,6 +404,15 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                     asked = parse_qs(urlsplit(self.path).query)
                     room = "music" if asked.get("for") == ["music"] else "media"
                     return self.answer_json(save_media(settings, studio, match[1], asked.get("name", ["file"])[0], self.rfile, length, room))
+                except Refused as reason:
+                    self.close_connection = True
+                    return self.answer_json({"error": str(reason)}, 400)
+            if rest == "api/media/add" and length <= MAX_MEDIA:
+                asked = parse_qs(urlsplit(self.path).query)
+                try:
+                    made = shelve(studio, asked.get("name", ["file"])[0], asked.get("folder", [""])[0], self.rfile, length)
+                    hub.tell({"type": "media"})
+                    return self.answer_json(made)
                 except Refused as reason:
                     self.close_connection = True
                     return self.answer_json({"error": str(reason)}, 400)
@@ -419,13 +445,15 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                     return self.answer_json(self.begin(body))
                 if rest == "api/library":
                     return self.answer_json(self.keep(body))
+                if rest == "api/media":
+                    return self.answer_json(self.tidy(body))
                 if rest == "api/voices":
                     if body.get("do") == "connect":
                         voice.keep_key(settings, str(body.get("key") or ""))
                     else:
                         voice.forget_key()
                     return self.answer_json(voice.offered(settings))
-                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|comments|voice|rename|duplicate|discard|template|move|record)", rest)
+                match = re.fullmatch(r"api/v/([a-z0-9-]+)/(film|music|render|export|comments|voice|rename|duplicate|discard|template|move|record|use)", rest)
                 if match:
                     return self.answer_json(self.work(match[1], match[2], body))
                 match = re.fullmatch(r"api/v/([a-z0-9-]+)/op", rest)
@@ -491,6 +519,33 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
             hub.tell({"type": "library"})
             return {"ok": True}
 
+        def tidy(self, body: dict) -> dict:
+            """What the person does with the library's files and folders."""
+            does, name = body.get("do"), body.get("id")
+            made = None
+            if does == "show":
+                if settings["reveal_command"]:
+                    subprocess.Popen([*settings["reveal_command"], str(media.find(studio, name))])
+                return {"ok": True}
+            if does == "keep":
+                made = media.add(studio, media.find(studio, name), body.get("folder"))
+            elif does == "move":
+                made = media.move(studio, name, body.get("folder"))
+            elif does == "rename":
+                made = media.rename(studio, name, body.get("to"))
+            elif does == "drop":
+                media.drop(studio, name)
+            elif does == "add folder":
+                media.folder_at(studio, body.get("name"), make=True)
+            elif does == "rename folder":
+                media.rename_folder(studio, body.get("name"), body.get("to"))
+            elif does == "drop folder":
+                media.drop_folder(studio, body.get("name"))
+            else:
+                raise Refused("That is not something the library does.")
+            hub.tell({"type": "media"})
+            return media.told(studio, made, "library") if made else {"ok": True}
+
         def work(self, slug: str, verb: str, body: dict) -> dict:
             if verb == "record":
                 from . import record
@@ -502,6 +557,10 @@ def make_handler(settings: dict, studio: Studio, secret: str, hub: Hub):
                 hub.tell({"type": "library"})
                 hub.tell({"type": "videos"})
                 return {"ok": True}
+            if verb == "use":
+                room = "music" if body.get("for") == "music" else "media"
+                path = media.use(studio, slug, body.get("id"), room)
+                return facts_of(settings, path, f"{room}/{path.name}")
             if verb == "template":
                 name = library.save_template(studio, slug, str(body.get("label") or ""))
                 hub.tell({"type": "library"})

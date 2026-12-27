@@ -296,6 +296,24 @@ def parser() -> argparse.ArgumentParser:
     verb = verbs.add_parser("move", help="put a video in a folder of the list, or take it out")
     verb.add_argument("slug")
     verb.add_argument("folder", nargs="?", help="left out, the video goes back to the list itself")
+    verb = verbs.add_parser("media", help="the studio's one library of pictures, videos, sounds, fonts and texts: what comes in and what is finished goes here, never to Downloads")
+    does = verb.add_subparsers(dest="does", required=True)
+    tells = does.add_parser("list", help="what there is: in the library, or with --all also what the videos gave and are made of")
+    tells.add_argument("words", nargs="*", help="only what has these words in its name, folder or video")
+    tells.add_argument("--folder", help="only this folder of the library, and what is in it")
+    tells.add_argument("--kind", choices=["image", "video", "audio", "font", "document"])
+    tells.add_argument("--all", action="store_true")
+    keep = does.add_parser("add", help="put copies of files in the library, from anywhere or from a video")
+    keep.add_argument("files", nargs="+", help="paths, or names that `narro media list --all` shows")
+    keep.add_argument("--folder", help="as cavitas or cavitas/launch; made if it is new")
+    takes = does.add_parser("use", help="give a video a copy of a file, and print the src for its layer")
+    takes.add_argument("slug")
+    takes.add_argument("file", help="a name that `narro media list --all` shows")
+    goes = does.add_parser("move", help="put a file of the library in another folder")
+    goes.add_argument("file")
+    goes.add_argument("folder", nargs="?", help="left out, the library itself")
+    does.add_parser("path", help="where a file is on this Mac").add_argument("file")
+    does.add_parser("drop", help="put a file of the library in the studio's bin").add_argument("file")
     verb = verbs.add_parser("taste", help="what the person likes and avoids; read it before making anything")
     does = verb.add_subparsers(dest="does")
     keep = does.add_parser("add")
@@ -550,6 +568,54 @@ def tell_style(studio: Studio, folder: str, shape=None) -> None:
     print(f"The style of {folder}, {library.style_folder(studio, folder) / 'style.json'}\n{styles.tell(style, shape)}")
 
 
+def tell_media(args, settings: dict, studio: Studio) -> None:
+    from . import media
+    if args.does == "list":
+        inside = args.folder.strip("/") if args.folder else None
+        if inside:
+            media.folder_at(studio, inside)
+        shown = 0
+        for each in media.everything(studio)["files"]:
+            about = f"{each['id']} {each['video'] or ''}".casefold()
+            if each["place"] != "library" and (inside or not args.all):
+                continue
+            if inside and not f"{each['folder']}/".startswith(f"{inside}/"):
+                continue
+            if args.kind and each["kind"] != args.kind or not all(word.casefold() in about for word in args.words):
+                continue
+            shown += 1
+            print(f"{each['id']}  {each['kind']}, {size_of(each['bytes'])}")
+        if not shown:
+            print("Nothing like that. `narro media list --all` shows also what the videos gave and are made of." if not args.all else "Nothing like that.")
+        return
+    if args.does == "path":
+        print(media.find(studio, args.file))
+        return
+    if args.does == "use":
+        path = media.use(studio, args.slug, args.file)
+        print(f"media/{path.name}")
+        return
+    if args.does == "add":
+        for name in args.files:
+            path = Path(name).expanduser()
+            if not path.is_file():
+                path = media.find(studio, name)
+            print(media.add(studio, path, args.folder).relative_to(studio.root))
+    elif args.does == "move":
+        print(media.move(studio, args.file, args.folder).relative_to(studio.root))
+    else:
+        media.drop(studio, args.file)
+    tell(settings, {"type": "media"})
+
+
+def size_of(count: int) -> str:
+    for unit in ("B", "KB", "MB"):
+        if count < 1000:
+            return f"{count:.0f} {unit}"
+        count /= 1000
+    return f"{count:.1f} GB"
+
+
 def run(args, settings: dict) -> None:
     from . import render as engine
     studio = Studio(settings["studio"])
@@ -605,6 +671,8 @@ def run(args, settings: dict) -> None:
             for each in library.templates(studio):
                 print(f"{each['name']}: {each['label']}, {each['film']['kind']}, {each['film']['shape']}, {each['film']['duration']:g} {'pages' if each['film']['kind'] == 'poster' else 's'}{'. ' + each['says'] if each['says'] else ''}")
         tell(settings, {"type": "library"})
+    elif args.verb == "media":
+        tell_media(args, settings, studio)
     elif args.verb == "style":
         from . import library
         if args.does == "list":

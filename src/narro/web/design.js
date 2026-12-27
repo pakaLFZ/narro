@@ -3,6 +3,7 @@ import { $, api, el, fill, icon, iconButton, keeper, openMenu, openSheet, post, 
 import { change, desk, gesture, isPoster, onChange, pick, pickedLayers, setMusic, short, toFrame, upload, valued } from "./film.js";
 import { addKeys, addVoice, asScreen, boxOf, captionVoice, dragWithCursor, duplicate, paced, removePicked, runs, screenHeight, seek, stage, zoomsFor } from "./edit.js";
 import { layerHead } from "./tracks.js";
+import { chooseMedia } from "./media.js";
 
 const EASE_WORDS = { linear: "Even", in: "Speeds up", out: "Slows down", inout: "Smooth", back: "Overshoots", bounce: "Bounces", elastic: "Springs", hold: "Holds, then jumps" };
 const IN_WORDS = { fade: "Fade", rise: "Rise", drop: "Drop", left: "From the left", right: "From the right", pop: "Pop", zoom: "Zoom", blur: "Blur", wipe: "Wipe", words: "Word by word", type: "Typed" };
@@ -499,7 +500,15 @@ function musicPanel() {
     }
   } });
   const own = el("button", { type: "button", class: "option", "aria-pressed": Boolean(music?.file), onclick: () => file.click() }, el("span", {}, "Your own track", el("small", {}, music?.file ? music.file.replace("music/", "") : "Any sound file")), music?.file ? icon("check", 16) : null, file);
-  const parts = [section("Music", music ? [word("None", () => setMusic(null), { kind: "quiet" })] : [], ...styles, own)];
+  const kept = el("button", { type: "button", class: "option", onclick: () => chooseMedia({ kinds: ["audio", "video"], pick: async (chosen) => {
+    try {
+      const made = await post(`api/v/${desk.slug}/use`, { id: chosen.id, for: "music" });
+      setMusic({ file: made.src, start: 0, level: 0, ...hits });
+    } catch (reason) {
+      toast(reason.message);
+    }
+  } }) }, el("span", {}, "From the media library", el("small", {}, "A track kept there, or one of another video")));
+  const parts = [section("Music", music ? [word("None", () => setMusic(null), { kind: "quiet" })] : [], ...styles, own, kept)];
   if (music) {
     const loud = el("input", { type: "range", min: -24, max: 6, step: 1, value: music.level ?? 0, "aria-label": "Level", onchange: () => setMusic({ ...music, level: Number(loud.value) }) });
     const rows = [line("Level", loud)];

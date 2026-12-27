@@ -40,6 +40,7 @@ const ICONS = {
   right: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
   beside: '<rect width="18" height="14" x="3" y="5" rx="2"/><path d="M12 5v14"/>',
   bottom: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/>',
+  media: '<path d="M18 22H4a2 2 0 0 1-2-2V6"/><rect width="16" height="16" x="6" y="2" rx="2"/><circle cx="12" cy="8" r="2"/><path d="m22 13-1.300-1.300a2.400 2.400 0 0 0-3.400 0L11 18"/>',
   plus: '<path d="M5 12h14M12 5v14"/>',
   minus: '<path d="M5 12h14"/>',
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',

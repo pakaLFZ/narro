@@ -6,6 +6,7 @@ import { drawTracks, drawDockTop, dropKeyChoice, focusOn, fitAll, keyedOr, remov
 import { forgetSheets, renewStills, sheetOf } from "./rail.js";
 import { beside, closeBeside, drawHeads, follow, hear, showBeside } from "./beside.js";
 import * as comments from "./comment.js";
+import { loadMedia, mediaPage } from "./media.js";
 import { drawDesign, drawMusic, drawStrip, nameForm, newVideo, radio, showExport } from "./design.js";
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
@@ -609,7 +610,30 @@ function videoRow(each) {
     el("span", { class: "long" }, long));
 }
 
+const atMedia = () => new URLSearchParams(location.search).has("media");
+function goMedia(folder = "") {
+  onward(`?media=${encodeURIComponent(folder)}`);
+  drawTop();
+  drawHome();
+  loadMedia();
+}
+/* Home has two pages: the videos, and the media of all of them. */
+const homeRow = (media, buttons) => [
+  el("nav", { class: "choices", "aria-label": "Pages" }, ...[[false, "Videos", () => goFolder(null)], [true, "Media", () => goMedia()]].map(([which, label, open]) => el("button", { type: "button", "aria-current": which === media ? "page" : undefined, "aria-pressed": which === media, onclick: open }, label))),
+  el("span", {}, ...buttons, themeButton()),
+];
+
+let mediaShown = null;
 function drawHome() {
+  if (atMedia()) {
+    const folder = new URLSearchParams(location.search).get("media");
+    // Drawn once for each folder: the list of videos coming in anew leaves it, its search and its scroll alone.
+    if (mediaShown?.folder !== folder || !mediaShown.page.isConnected || mediaShown.theme !== theme()) {
+      mediaShown = { folder, theme: theme(), page: mediaPage(folder, goMedia, (buttons) => homeRow(true, buttons)) };
+      $("home").replaceChildren(mediaShown.page);
+    }
+    return;
+  }
   const folder = folderNow();
   const field = el("input", { class: "field", type: "search", value: query, placeholder: "Search by title", "aria-label": "Search videos", oninput: () => { query = field.value; rows(); } });
   const list = el("div", { class: "list" });
@@ -624,10 +648,10 @@ function drawHome() {
   rows();
   const typed = document.activeElement?.closest?.("#home") && document.activeElement.type === "search";
   $("home").replaceChildren(el("div", { class: "home" },
-    el("header", {}, el("h1", {}, "narro"), el("span", {},
+    el("header", {}, ...homeRow(false, [
       word("New", (event) => desk.choices && newVideo(event.currentTarget, library, folder, go), { kind: "outline", icon: "plus" }),
       word("New folder", (event) => nameForm(event.currentTarget, "Name", "Research", "", "Create", (name) => askLibrary({ do: "add folder", name })), { kind: "outline", icon: "folder-plus" }),
-      themeButton())),
+    ])),
     el("nav", { class: "where", "aria-label": "Location" }, iconButton("up", "Up", () => goFolder(null), { class: "icon small", disabled: !folder, "data-tip": undefined }), el("button", { type: "button", class: folder ? "" : "now", onclick: () => goFolder(null) }, "All videos"), folder ? icon("forward", 14) : "", folder ? el("span", { class: "now" }, folder) : ""),
     el("div", { class: "finder" }, el("label", {}, icon("search", 14), field), sorts), list));
   if (typed) field.focus();
@@ -1207,6 +1231,7 @@ addEventListener("keydown", (event) => {
   /* An Esc the page used is kept from the window, which would leave full screen for it. */
   if (event.key === "Escape" && ($("dialog").open || !$("menu").hidden || event.target.closest?.("textarea, input") || (slug && comments.busyTool()))) event.preventDefault();
   if (event.key === "Escape" && !$("menu").hidden) return shutSheet();
+  if (event.key === "Escape" && $("dialog").open) return $("dialog").close();
   if (event.key === "Escape" && slug && comments.toolKey(event)) return;
   if ($("dialog").open || event.target.closest?.("textarea, input")) return;
   if (event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -1349,6 +1374,7 @@ function listen() {
       drawPanelHead($("design").hidden ? ($("music").hidden ? "notes" : "music") : "design");
     }
     if (event.type === "library") loadLibrary();
+    if (event.type === "media" && !slug && atMedia()) loadMedia();
     if (event.type === "videos" || event.type === "changed") loadVideos();
     if (event.slug !== slug) return;
     if (event.type === "film" && !pending()) load();
@@ -1397,6 +1423,7 @@ async function enter() {
     document.title = "narro";
     drawTop();
     drawHome();
+    if (atMedia()) loadMedia();
     return loadVideos();
   }
   draw();
@@ -1406,6 +1433,8 @@ async function enter() {
   }
 }
 addEventListener("popstate", enter);
+/* Files may have been put in the library's folder with the Finder meanwhile. */
+addEventListener("focus", () => !slug && atMedia() && loadMedia());
 let railTimer;
 const railSoon = () => {
   clearTimeout(railTimer);

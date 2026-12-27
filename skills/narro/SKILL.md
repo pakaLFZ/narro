@@ -9,7 +9,7 @@ A video is `film.json` (layers with keyframes) and, beside it, `music.json`. The
 
 1. `narro taste` prints what the person likes and avoids. Read it before making anything.
 2. `narro new NAME --title "Title"` prints the path of a starter `film.json`. Add `--shape`, `--fps 60`, `--poster`, `--template NAME` or `--folder FOLDER`. In a folder with a style it starts in that style and prints it: follow it. A title chosen in the app may already have a film: `narro list`.
-3. Write `film.json`. Put pictures, clips, sounds and fonts in `media/` beside it.
+3. Write `film.json`. Put pictures, clips, sounds and fonts in `media/` beside it; `narro media use NAME FILE` copies one from the library there and prints its `src`.
 4. `narro check NAME` names the layer and field of any mistake, and prints the scenes, the layers and the length of a beat.
 5. `narro look NAME --at 0,1.2,3` draws those moments without a render. Open the picture. The next look replaces it, unless `--out FILE` names another. Look at the first frame, the middle of every movement and every scene. For a poster, page 1 is `0.5` and page 2 is `1.5`.
 6. Tell the person it is ready. `narro open NAME` shows it on their screen; run it only when they asked to see it.
@@ -29,6 +29,19 @@ A video is `film.json` (layers with keyframes) and, beside it, `music.json`. The
 - A saved change shows in the open editor at once, and the person can undo it. A file with a mistake is not shown, so run `narro check` after each write.
 - Layers marked `"locked": true` are the person's to change.
 - Approval and "Done" belong to the person.
+
+## The media library
+
+Files that outlive one video, or are for the person to use, go in the studio's one library, never in Downloads or on the Desktop. The person sees them under Media.
+
+| To | Run |
+|---|---|
+| Hand something over: finished films, covers, the words of a post | `narro media add FILE... --folder cavitas/launch` |
+| Look for something before making or fetching it again | `narro media list WORDS --all`: the library, the exports, and what every video is made of |
+| Take a file into a video | `narro media use NAME FILE` |
+| Get the path of a file | `narro media path FILE` |
+
+What `narro export` writes is listed there already.
 
 ## film.json
 

@@ -1,5 +1,6 @@
 /* The picture being worked on: played with its sound, and changed by hand on the frame. */
-import { $, api, el, iconButton, openMenu, toast, within } from "./ui.js";
+import { $, api, el, iconButton, openMenu, post, toast, within } from "./ui.js";
+import { chooseMedia } from "./media.js";
 import { setTool, toolButtons, undoMark, writing } from "./comment.js";
 import { canRedo, canUndo, change, desk, freeId, gesture, isPoster, layerOf, onChange, pick, pickedLayers, redo, settle, short, tell, toFrame, undo, upload, valued } from "./film.js";
 
@@ -792,45 +793,56 @@ export async function addFiles(files, at) {
   for (const file of files) {
     toast(`Adding ${file.name || "picture"}…`);
     try {
-      const made = await upload(file);
-      const place = middle();
-      const name = (file.name || "Picture").replace(/\.[^.]+$/, "").slice(0, 60);
-      if (made.kind === "font") {
-        const [layer] = pickedLayers().filter((each) => each.type === "text" || each.type === "captions");
-        if (layer) change([{ do: "layer", id: layer.id, set: { "style.font": made.src } }]);
-        toast(layer ? "Font set." : "Choose a text layer first, then drop the font again.");
-        continue;
-      }
-      if (isPoster() && made.kind !== "image") {
-        toast("A poster takes pictures and fonts.");
-        continue;
-      }
-      const lasting = span(made.kind === "image" ? LASTS : made.duration);
-      const more = [];
-      if (made.kind === "video" && lasting.start + made.duration > desk.film.duration) {
-        const until = Math.min(600, lasting.start + made.duration);
-        lasting.end = short(until);
-        more.push({ do: "film", set: { duration: short(until) } });
-      }
-      const layer = { id: freeId(made.kind), name, type: made.kind, src: made.src, ...lasting };
-      if (made.kind === "audio") {
-        layer.voice = undefined;
-      } else {
-        const wide = made.width || 800;
-        const high = made.height || 800;
-        const whole = made.kind === "video" && Math.abs(wide / high - desk.film.width / desk.film.height) < 0.25;
-        const grow = whole ? Math.max(desk.film.width / wide, desk.film.height / high) : Math.min(place.width / wide, (desk.film.height * 0.6) / high);
-        Object.assign(layer, { x: whole ? desk.film.width / 2 : at?.[0] ?? place.x, y: whole ? desk.film.height / 2 : at?.[1] ?? place.y, style: { width: Math.round(wide * grow), height: Math.round(high * grow) } });
-        if (whole) Object.assign(layer.style, { width: desk.film.width, height: desk.film.height });
-        if (made.kind === "video") layer.volume = made.sound ? 1 : 0;
-      }
-      add(layer, more);
-      $("toast").hidden = true;
+      placeFile(await upload(file), file.name || "Picture", at);
     } catch (reason) {
       toast(reason.message);
     }
   }
 }
+/* A file the video has now, as a layer. */
+function placeFile(made, called, at) {
+  const place = middle();
+  const name = called.replace(/\.[^.]+$/, "").slice(0, 60);
+  if (made.kind === "font") {
+    const [layer] = pickedLayers().filter((each) => each.type === "text" || each.type === "captions");
+    if (layer) change([{ do: "layer", id: layer.id, set: { "style.font": made.src } }]);
+    toast(layer ? "Font set." : "Choose a text layer first, then add the font again.");
+    return;
+  }
+  if (isPoster() && made.kind !== "image") {
+    toast("A poster takes pictures and fonts.");
+    return;
+  }
+  const lasting = span(made.kind === "image" ? LASTS : made.duration);
+  const more = [];
+  if (made.kind === "video" && lasting.start + made.duration > desk.film.duration) {
+    const until = Math.min(600, lasting.start + made.duration);
+    lasting.end = short(until);
+    more.push({ do: "film", set: { duration: short(until) } });
+  }
+  const layer = { id: freeId(made.kind), name, type: made.kind, src: made.src, ...lasting };
+  if (made.kind === "audio") {
+    layer.voice = undefined;
+  } else {
+    const wide = made.width || 800;
+    const high = made.height || 800;
+    const whole = made.kind === "video" && Math.abs(wide / high - desk.film.width / desk.film.height) < 0.25;
+    const grow = whole ? Math.max(desk.film.width / wide, desk.film.height / high) : Math.min(place.width / wide, (desk.film.height * 0.6) / high);
+    Object.assign(layer, { x: whole ? desk.film.width / 2 : at?.[0] ?? place.x, y: whole ? desk.film.height / 2 : at?.[1] ?? place.y, style: { width: Math.round(wide * grow), height: Math.round(high * grow) } });
+    if (whole) Object.assign(layer.style, { width: desk.film.width, height: desk.film.height });
+    if (made.kind === "video") layer.volume = made.sound ? 1 : 0;
+  }
+  add(layer, more);
+  $("toast").hidden = true;
+}
+/* A file of the library: the video takes a copy, or uses the one it has. */
+export const addKept = (at) => chooseMedia({ kinds: isPoster() ? ["image", "font"] : ["image", "video", "audio", "font"], pick: async (file) => {
+  try {
+    placeFile(await post(`api/v/${desk.slug}/use`, { id: file.id }), file.name, at);
+  } catch (reason) {
+    toast(reason.message);
+  }
+} });
 $("file").addEventListener("change", () => {
   addFiles([...$("file").files]);
   $("file").value = "";
@@ -1183,6 +1195,7 @@ function openAdds(anchor) {
     { label: "Box", pick: () => addShape("rect") },
     { label: "Circle", pick: () => addShape("ellipse") },
     { label: poster ? "Picture" : "Picture, video or sound", pick: choose },
+    { label: "From the media library", pick: () => addKept() },
     ...(poster ? [] : [{ label: "Captions", pick: addCaptions }]),
     { label: "HTML", pick: addHtml },
     { label: "Cursor", pick: addCursor },

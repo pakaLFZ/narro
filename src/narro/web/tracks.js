@@ -94,7 +94,7 @@ const dockButtons = (keyable) => [
       event.stopPropagation();
       typeTime();
     } }),
-    desk.waiting ? el("span", { class: "hint", role: "status" }, "Mixing the sound…") : "",
+    ...(desk.waiting ? [el("span", { class: "mixing", role: "status" }, "Mixing the sound…")] : []),
     el("div", { class: "space" }),
     iconButton("split", "Split at the playhead (S)", split),
     iconButton("key", "Keyframe here (K)", keyHere, { disabled: !keyable }),

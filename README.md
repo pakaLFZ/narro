@@ -38,9 +38,13 @@ narro reads `$NARRO_CONFIG`, else `./narro.json`, else `~/.config/narro/config.j
 | `workers` | browsers a render uses (4) |
 | `open_command` | what opens an address on your screen, `["open"]` on a Mac; left out, `narro open` prints the address |
 | `reveal_command` | what shows an export in its folder, `["open", "-R"]` on a Mac; left out, nothing opens |
-| `exports` | folder for exported files; left out, each video has its own `exports` folder |
+| `exports` | folder for exported files, which the media library then does not list; left out, each video has its own `exports` folder |
 
 ## The Mac app
+
+To only use it, open the disk image of the [newest release](https://github.com/pakaLFZ/narro/releases/latest) on a Mac with Apple silicon and drag narro into Applications. All it runs on is inside; the first time, it gets the browser that draws the frames. Your videos are then in `Movies/narro`.
+
+To build it:
 
 `desktop/build.sh --install` builds narro.app and puts it in `/Applications`. This is the build for every ordinary update: it uses the narro of this folder, takes a minute and sends nothing anywhere.
 
@@ -132,6 +136,18 @@ The bank keeps links to demo posts, how often they were seen on each day they we
 3. In the editor, open Music, Voice, press Connect ElevenLabs and paste the key. It goes into this Mac's keychain.
 
 Your voices then come first in the list. The words you have spoken by them are sent to ElevenLabs and count against your plan; the other voices never leave this Mac. After a line is spoken, "Add captions" writes the words on the picture in time with it.
+
+## The media library
+
+Media, beside Videos on the first page, holds the files of all videos in one place, so nothing has to go through Downloads.
+
+| Where | What is there |
+|---|---|
+| Library | what you keep, in folders of your own: drop files on it or press Add files. Pictures, videos, sounds, fonts, and texts such as the words of a post, which can be read and copied there |
+| Finished | every export of every video and poster |
+| In videos | the files each video is made of |
+
+Click a file to see it large, or press its ... button to show it in the Finder, rename or move it, or keep a copy of a video's file in the library. While editing, "From the media library" is under the add button and in Music. A video takes its own copy, so changing the library breaks nothing. The library is the plain folder `media` in the studio.
 
 ## Demos of an app
 
