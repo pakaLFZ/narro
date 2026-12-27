@@ -1,7 +1,7 @@
 """Videos, versions and the conversation about them, as plain files.
 
 studio/<slug>/video.json        title
-studio/<slug>/script/           the script being worked on: film.json, music.json and media/, or a page of its own (index.html)
+studio/<slug>/script/           the script being worked on: film.json, music.json, media/ and made-from/ (what made the media, see trace.py), or a page of its own (index.html)
 studio/<slug>/versions/v001/    video.mp4, strip.jpg, version.json and a copy of the script that made it
 studio/<slug>/talk.json         notes, replies, approval; written by the server and the CLI under one lock
 """
@@ -27,6 +27,7 @@ MAX_ATTACHMENT = 25_000_000
 ATTACHED = re.compile(r"^[0-9a-f]{8}-[A-Za-z0-9_-]+(\.[a-z0-9.]+)?$")
 MAX_POINTS = 4000
 MAX_SHAPES = 50
+LAYER_WORDS = ("text", "lines", "html", "css", "motion")
 
 
 class Refused(Exception):
@@ -480,6 +481,7 @@ class Studio:
                 note["end"] = end if end is not None and end > frame else None
 
     def add_note(self, talk: dict, slug: str, by: str, op: dict) -> None:
+        from . import trace
         note_id = clean_id(op.get("id"))
         for note in talk["notes"]:
             if note["id"] == note_id:
@@ -490,6 +492,9 @@ class Studio:
         if start is None or end is None or end <= start:
             end = None
         files = self.attached(slug, op.get("files"))
+        layer = str(op["layer"])[:40] if op.get("layer") else None
+        # What made the thing pointed at, as it was then: it may be drawn again before anyone reads the comment.
+        sources = trace.records_of(self, slug, version["v"], layer) if layer else []
         talk["notes"].append({
             "id": note_id,
             "by": by,
@@ -502,7 +507,8 @@ class Studio:
             "point": clean_place(op.get("point"), 2, "point"),
             "place": str(op.get("place") or "")[:1200],
             "drawing": clean_drawing(op.get("drawing", [])) if start is not None else [],
-            "layer": str(op["layer"])[:40] if op.get("layer") else None,
+            "layer": layer,
+            "sources": sources,
             "status": "open",
             "fixed_in": None,
             "replies": [],

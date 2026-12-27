@@ -218,6 +218,25 @@ def read_steps(path, opens: bool = True) -> list:
     return steps
 
 
+def opened(steps: list) -> tuple:
+    """What the steps open, by name, and those that are pages on this computer."""
+    from .trace import clean_address
+    names, pages = [], []
+    for step in steps:
+        place = step.get("open")
+        if not place:
+            continue
+        if place.startswith(("http://", "https://")):
+            name = clean_address(place)
+        else:
+            name = Path(place).name
+            if Path(place).is_file() and Path(place) not in pages:
+                pages.append(Path(place))
+        if name not in names:
+            names.append(name)
+    return names, pages
+
+
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self, *words) -> None:
         pass

@@ -119,6 +119,17 @@ Link the skill once: `ln -s "$PWD/skills/narro" ~/.claude/skills/narro`. Then as
 2. "Claude is here" shows when it is listening; if it is not, ask it in the chat to read your comments.
 3. Its changes appear in the editor, and Undo takes them back. It marks a note fixed; only you mark it done, and only you approve a version.
 
+A film holds the script and the data behind its pictures, so you can ask "where is this number from?" about anything on the screen. A comment on a chart brings them along to Claude. In a terminal:
+
+```bash
+narro add NAME chart.png --script chart.py --data energies.csv --command "python chart.py energies.csv chart.png"
+narro trace NAME chart
+narro find 0.674
+narro notes NAME --context
+```
+
+The first puts a chart in with what made it, the second says what made it and what has changed since, the third finds a number over all your films with the layer and the seconds it is shown, and the last tells an agent everything about a film it has not seen. Scripts and data of up to 5 MB are copied into the film's folder, under `script/made-from`, and go where it goes. Larger data stays where it is; its path is noted on this Mac only. An exported MP4 carries only the names and checksums of what its pictures were made from, which `narro trace FILE.mp4` reads back; `narro export NAME --plain` leaves them out.
+
 Your taste is a list of what you like and what to avoid. Claude reads it before making anything and adds only what you said. You can add to it or strike things out.
 
 A folder can have a style, so that everything made in it looks alike: colours, faces, sizes for each shape, margins, a logo and a few rules. Ask Claude to make one from a video you like the look of. Then New in that folder starts in it, the style's colours come first in the colour card, and `narro check` says what is not in it. `narro style list`, `show`, `save` and `drop` do the same by hand.
