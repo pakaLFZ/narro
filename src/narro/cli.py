@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import bank, trace
+from . import bank, skill, trace
 from .config import ConfigError, load
 from .film import RATES
 from .store import SLUG, Refused, Studio, new_id, now
@@ -283,8 +283,9 @@ def takes_source(verb) -> None:
 
 
 def parser() -> argparse.ArgumentParser:
-    top = argparse.ArgumentParser(prog="narro", description=__doc__)
-    verbs = top.add_subparsers(dest="verb", required=True)
+    top = argparse.ArgumentParser(prog="narro", usage=f"narro VERB [options]\n{skill.FIRST}", description=__doc__)
+    verbs = top.add_subparsers(dest="verb", required=True, prog="narro")
+    verbs.add_parser("skill", help="what an agent needs to use narro: the start with its topics, one topic, or all").add_argument("topic", nargs="?")
     verb = verbs.add_parser("new", help="start a video from the starter film")
     verb.add_argument("slug")
     verb.add_argument("--title", required=True)
@@ -1114,6 +1115,7 @@ def run(args, settings: dict) -> None:
         changed(settings, args.slug)
     elif args.verb == "wait":
         wait(settings, studio, args.slug)
+        print("Guide: narro skill", file=sys.stderr)
     elif args.verb == "list":
         for video in studio.list():
             print(f"{video['slug']}  {video['title']}")
@@ -1139,9 +1141,12 @@ def run(args, settings: dict) -> None:
 def main() -> None:
     args = parser().parse_args()
     try:
-        run(args, load())
+        if args.verb == "skill":
+            print(skill.text(args.topic), end="")
+        else:
+            run(args, load())
     except (Refused, ConfigError) as reason:
-        sys.exit(str(reason))
+        sys.exit(f"{reason}{skill.pointer(args.verb)}")
     except KeyboardInterrupt:
         sys.exit(130)
 

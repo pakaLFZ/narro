@@ -21,4 +21,4 @@ narro = "narro.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-narro = ["web/*", "places.json", "templates/*/*", "templates/*/media/*"]
+narro = ["skill.md", "web/*", "places.json", "templates/*/*", "templates/*/media/*"]
