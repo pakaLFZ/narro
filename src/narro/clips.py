@@ -1,4 +1,6 @@
 """What the editor plays for a film's clips: each clip as it was when the page was opened, or a light copy of it made in the background. All of it is kept on disk in the video's .cache. A render always reads the clip itself."""
+import ctypes
+import itertools
 import os
 import queue
 import re
@@ -20,6 +22,8 @@ SETTLES_IN = 1 * SECOND
 KEPT_FOR = 3600 * SECOND
 LONGEST_SIDE = 1280
 KEY_FRAME_EVERY = 15
+MOST_SPARE = 1_000_000_000
+AT_ONCE, LATER = 0, 1
 MOST_MEGABITS = 16
 FIT = f"scale=w='min({LONGEST_SIDE},iw)':h='min({LONGEST_SIDE},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
 RATE = ["-maxrate", f"{MOST_MEGABITS}M", "-bufsize", f"{MOST_MEGABITS}M"]
@@ -55,22 +59,38 @@ def room_of(folder: Path) -> Path:
     return folder.parents[1] / ".cache"
 
 
+VERSION = re.compile(r"clip-((.+)-\d+-\d+)-(\d+)")
+LISTED = {}
+
+
 def versions(clip: Path) -> list:
-    """Every version seen of the clip, the oldest first."""
-    named = re.compile(rf"clip-({re.escape(clip.name)}-\d+-\d+)-(\d+)")
-    found = []
-    for path in room_of(clip.parent).glob(f"clip-{clip.name}-*"):
-        match = named.fullmatch(path.stem)
-        if match:
-            found.append(Version(path, match[1], int(match[2])))
-    return sorted(found, key=lambda version: version.seen)
+    """Every version seen of the clip, the oldest first. The folder is read again only when something was put in it or taken out."""
+    room = room_of(clip.parent)
+    try:
+        changed = room.stat().st_mtime_ns
+    except FileNotFoundError:
+        return []
+    listed = LISTED.get(room)
+    if not listed or listed[0] != changed:
+        by_name = {}
+        for path in room.glob("clip-*"):
+            match = VERSION.fullmatch(path.stem)
+            if match:
+                by_name.setdefault(match[2], []).append(Version(path, match[1], int(match[3])))
+        for found in by_name.values():
+            found.sort(key=lambda version: version.seen)
+        listed = LISTED[room] = (changed, by_name)
+    return list(listed[1].get(clip.name, []))
 
 
 def snapshot(clip: Path, target: Path) -> None:
-    """A copy of its own, so that writing over the clip does not reach it: a clone, which macOS and Linux make at once and without room where the disk can, or else a plain copy."""
-    how = "-c" if sys.platform == "darwin" else "--reflink=auto"
-    if subprocess.run(["cp", how, str(clip), str(target)], capture_output=True).returncode:
-        shutil.copyfile(clip, target)
+    """A copy of its own, so that writing over the clip does not reach it: a clone, which macOS and Linux make at once and without room where the disk can, or else a plain copy. On a Mac it is asked of the system itself, as starting a program for each clip of a film keeps the person waiting."""
+    if sys.platform == "darwin":
+        if ctypes.CDLL(None).clonefile(os.fsencode(clip), os.fsencode(target), 0) == 0:
+            return
+    elif subprocess.run(["cp", "--reflink=auto", str(clip), str(target)], capture_output=True).returncode == 0:
+        return
+    shutil.copyfile(clip, target)
 
 
 def clips_in(folder: Path) -> list:
@@ -106,9 +126,12 @@ class Clips:
 
     def __init__(self, settings: dict):
         self.settings = settings
-        self.waiting = queue.Queue()
+        self.waiting = queue.PriorityQueue()
+        self.count = itertools.count()
         self.lock = threading.Lock()
-        self.asked = set()
+        self.calm = threading.Condition()
+        self.busier = 0
+        self.asked = {}
         self.making = set()
         threading.Thread(target=self.work, daemon=True).start()
 
@@ -149,9 +172,22 @@ class Clips:
             return clip
         played = self.chosen(clip, opened, full)
         known = versions(clip)
-        if known and played == known[-1].path and not full and clip.suffix.lower() in COPIED:
-            self.ask(clip, known[-1])
+        if known and played == known[-1].path and not full:
+            self.ask(clip, known[-1], AT_ONCE)
         return played
+
+    def prepare(self, folder: Path, names: list, when: int) -> None:
+        """Has the light copies of a film's clips made, in the order they are given, before anyone asks to play them."""
+        for name in names:
+            clip = folder / name
+            if self.notice(clip):
+                self.ask(clip, versions(clip)[-1], when)
+
+    def hold(self, by: int) -> None:
+        """While something the person waits for is being made, held once more, no copy is begun."""
+        with self.calm:
+            self.busier += by
+            self.calm.notify_all()
 
     def chosen(self, clip: Path, opened: int, full: bool) -> Path:
         """The version there was at that moment; of a clip added since, the first. The light copy, if it was there as well."""
@@ -169,23 +205,31 @@ class Clips:
             raise Refused(f"{clip.name} has been replaced since this page was opened.")
         return chosen.light if chosen.light_by(opened) and not full else chosen.path
 
-    def ask(self, clip: Path, version: Version) -> None:
+    def ask(self, clip: Path, version: Version, when: int) -> None:
+        """One asked for at once goes before those made ahead, also when it already waits among them."""
+        if clip.suffix.lower() not in COPIED or version.light.exists():
+            return
         with self.lock:
-            if version.mark in self.asked or version.light.exists():
+            if self.asked.get(version.mark, LATER + 1) <= when:
                 return
-            self.asked.add(version.mark)
+            self.asked[version.mark] = when
             self.making.add(version)
-        self.waiting.put((clip, version))
+        self.waiting.put((when, next(self.count), clip, version))
 
     def work(self) -> None:
         while True:
-            clip, version = self.waiting.get()
+            _, _, clip, version = self.waiting.get()
+            with self.calm:
+                self.calm.wait_for(lambda: not self.busier)
+            if version.light.exists():
+                self.making.discard(version)
+                continue
             try:
                 self.clear(clip)
                 if versions(clip)[-1] == version:
                     make_copy(self.settings, version.path, version.light)
                 else:
-                    self.asked.discard(version.mark)
+                    self.asked.pop(version.mark, None)
             except OSError as reason:
                 print(f"No light copy of {clip.name}: {reason}", flush=True)
             finally:
@@ -204,6 +248,24 @@ class Clips:
             for light in room_of(clip.parent).glob(f"light-{clip.name}-*"):
                 if light not in kept:
                     light.unlink()
+
+    def tidy(self, folder: Path, names: list) -> None:
+        """Light copies of clips the film no longer uses are kept up to a limit, the newest longest. Those made a short while ago stay, as an open page may play them."""
+        used = set()
+        for name in names:
+            for version in versions(folder / name):
+                used.add(version.light)
+        spare = []
+        for light in room_of(folder).glob("light-*"):
+            facts = light.stat()
+            if light not in used and light.suffix != ".part":
+                spare.append((facts.st_mtime_ns, facts.st_size, light))
+        room = 0
+        for made, size, light in sorted(spare, reverse=True):
+            room += size
+            if room > MOST_SPARE and made < time.time_ns() - KEPT_FOR:
+                light.unlink(missing_ok=True)
+                self.asked.pop(light.stem.removeprefix("light-"), None)
 
     def news(self, folder: Path, opened: int, full: bool) -> dict:
         """What a page plays for each clip, which of them a page opened now would play from another file, and whether there is more to come."""

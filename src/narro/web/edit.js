@@ -278,9 +278,12 @@ let reopening = 0;
 export function stageFor(slug) {
   if (shownSlug === slug) return;
   shownSlug = slug;
+  emptyStage();
   stage = null;
   openPicture(slug, 3000);
 }
+/* Nothing of a film that is left is kept, neither its clips nor their connections. Its page stays, to be drawn on again. */
+export const emptyStage = () => stage?.clear();
 /* The page of the picture is asked for again when it did not come, as when the server was away, or when another came instead. It replaces the one before it: a page of its own in the history would take the next Back for itself, and leave the film without a place to be drawn. */
 const MOST_PATIENCE = 12000;
 function openPicture(slug, patience) {
@@ -372,9 +375,17 @@ function shape(kind, props) {
 }
 const outline = (box, kind) => shape("polygon", { class: kind, points: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([across, down]) => corner(box, across, down).join(",")).join(" ") });
 
+/* While the film plays the hand stays as it is, so it is not drawn again with every frame. */
+let still = null;
 export function drawHand() {
-  if (!desk.film || !stage) return hand.replaceChildren();
+  if (!desk.film || !stage) {
+    still = null;
+    return hand.replaceChildren();
+  }
   const { width, height } = desk.film;
+  const now = desk.playing && !guides.length ? `${width} ${height} ${desk.film.shape} ${document.body.dataset.guides}` : null;
+  if (now && now === still) return;
+  still = now;
   const svg = shape("svg", { viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" });
   const safe = desk.choices?.shapes[desk.film.shape].safe;
   if (safe && document.body.dataset.guides === "on") svg.append(shape("rect", { class: "safe", x: safe.left, y: safe.top, width: width - safe.left - safe.right, height: height - safe.top - safe.bottom }));

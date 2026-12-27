@@ -1,7 +1,7 @@
 /* The page around the picture: the top row, the scenes, the notes, the list of videos, and the review of rendered versions. */
 import { $, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, shutSheet, toast, within, word } from "./ui.js";
 import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, tell, undo } from "./film.js";
-import { addScreen, boxesNow, addText, addFiles, copy, cutScene, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, sceneCuts, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys, forgetPeaks } from "./edit.js";
+import { addScreen, boxesNow, addText, addFiles, copy, cutScene, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, sceneCuts, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys, emptyStage, forgetPeaks } from "./edit.js";
 import { drawTracks, drawDockTop, dropKeyChoice, focusOn, fitAll, keyedOr, removeKey, rename, sortable, zoomBy } from "./tracks.js";
 import { forgetSheets, renewStills, sheetOf } from "./rail.js";
 import { beside, closeBeside, drawHeads, follow, hear, showBeside } from "./beside.js";
@@ -234,8 +234,9 @@ function showVersion(number, frame = null) {
   current = version;
   wanted = Math.min(seconds, version.duration - 0.5 / version.fps);
   document.documentElement.style.setProperty("--ratio", version.width / version.height);
-  const media = `media/${slug}/${number}`;
-  video.src = api(`${media}/video.mp4`);
+  // While the film is edited nobody sees the version, so only its beginning is read, enough to show it at once.
+  video.preload = mode === "review" ? "auto" : "metadata";
+  video.src = api(`media/${slug}/${number}/video.mp4`);
   drawPictures();
   video.playbackRate = video.defaultPlaybackRate;
   if (playing) video.play().catch(() => {});
@@ -459,8 +460,10 @@ function markScene() {
   const moment = railMoment() + 0.01;
   let now = null;
   for (const card of $("sheets").querySelectorAll("[data-start]")) if (Number(card.dataset.start) <= moment) now = card;
-  for (const card of $("sheets").children) card.toggleAttribute("aria-current", false);
-  now?.setAttribute("aria-current", "page");
+  if (now?.getAttribute("aria-current") !== "page") {
+    for (const card of $("sheets").children) card.toggleAttribute("aria-current", false);
+    now?.setAttribute("aria-current", "page");
+  }
   if (now !== null && now?.dataset.start !== sceneShown) {
     sceneShown = now.dataset.start;
     now.scrollIntoView({ block: "nearest" });
@@ -721,6 +724,7 @@ function setMode(next, drawn = true) {
     requestAnimationFrame(fit);
   } else {
     pause();
+    video.preload = "auto";
     drawPictures();
   }
   comments.over($(mode === "edit" ? "board" : "screen"));
@@ -1420,6 +1424,7 @@ async function enter() {
   enterFilm(slug);
   forgetSheets();
   if (!slug) {
+    emptyStage();
     document.title = "narro";
     drawTop();
     drawHome();

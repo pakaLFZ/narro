@@ -192,6 +192,12 @@ function shape(name, props) {
 }
 export function draw() {
   if (!host) return;
+  const open = host.open();
+  // With nothing to draw nothing is measured either: this runs with every frame the film plays.
+  if (!open && !draft && !live) {
+    if (sketch.firstChild) sketch.replaceChildren();
+    return placeBar();
+  }
   const { width, height } = size();
   if (!width) return;
   const layers = ["tints", "inks"].map((name) => shape("svg", { class: name, viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" }));
@@ -221,7 +227,6 @@ export function draw() {
     else if (note.point && !marks.length) inks.append(shape("circle", { class: "ring", cx: note.point[0] * width, cy: note.point[1] * height, r: 6 }), shape("circle", { class: "dot", cx: note.point[0] * width, cy: note.point[1] * height, r: 1.75 }));
     marks.forEach(mark);
   };
-  const open = host.open();
   if (open) whole(open, open.drawing);
   const now = host.moment();
   if (draft && draft.v === now.v && draft.frame === now.frame) whole(draft, draft.marks);
@@ -266,9 +271,10 @@ function besideBox([bx, by, bw, bh]) {
 }
 function placeBar(held = false) {
   const waiting = !draft && tool === "region";
-  bar.classList.toggle("following", waiting);
+  if (bar.classList.contains("following") !== waiting) bar.classList.toggle("following", waiting);
   if (!waiting && !draft) {
-    if (!bar.hidden && bar.contains(document.activeElement)) document.activeElement.blur();
+    if (bar.hidden) return;
+    if (bar.contains(document.activeElement)) document.activeElement.blur();
     bar.hidden = true;
     return;
   }
