@@ -3,7 +3,7 @@ import { $, api, el, fill, icon, iconButton, keeper, openMenu, openSheet, post, 
 import { change, desk, gesture, isPoster, onChange, pick, pickedLayers, setMusic, short, toFrame, upload, valued } from "./film.js";
 import { addKeys, addVoice, asScreen, boxOf, captionVoice, dragWithCursor, duplicate, paced, removePicked, runs, screenHeight, seek, stage, zoomsFor } from "./edit.js";
 import { layerHead } from "./tracks.js";
-import { chooseMedia } from "./media.js";
+import { chooseMedia, openInFinder } from "./media.js";
 
 const EASE_WORDS = { linear: "Even", in: "Speeds up", out: "Slows down", inout: "Smooth", back: "Overshoots", bounce: "Bounces", elastic: "Springs", hold: "Holds, then jumps" };
 const IN_WORDS = { fade: "Fade", rise: "Rise", drop: "Drop", left: "From the left", right: "From the right", pop: "Pop", zoom: "Zoom", blur: "Blur", wipe: "Wipe", words: "Word by word", type: "Typed" };
@@ -381,8 +381,8 @@ function demoSections(layer) {
 
 function layerPanel(layer) {
   const { type, name, text, start, end, speed, from } = layer;
-  const parts = [part(layer, "top", [type, name, text], () => {
-    const top = el("div", { class: "section" }, naming(name, small("copy", "Duplicate (⌘D)", duplicate), small("trash", "Delete (⌫)", removePicked)));
+  const parts = [part(layer, "top", [type, name, text, layer.src], () => {
+    const top = el("div", { class: "section" }, naming(name, layer.src ? small("folder", "Open in Finder", () => openInFinder({ id: `${desk.slug}/script/${layer.src}` })) : "", small("copy", "Duplicate (⌘D)", duplicate), small("trash", "Delete (⌫)", removePicked)));
     if (type === "text") top.append(area("Text", text, (next) => change([setting(layer, { text: next })])));
     return top;
   })];
