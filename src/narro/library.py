@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import film as films
-from . import styles
+from . import styles, trace
 from .store import Refused, Studio, clean_text, now, write_json
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
@@ -77,10 +77,21 @@ def save_template(studio: Studio, slug: str, label: str, says: str = "") -> str:
     return name
 
 
+def keep_ours(studio: Studio, path: Path, item: str) -> None:
+    app = {
+        "name": "narro",
+        "item": item,
+    }
+    trace.keep(studio, trace.place_of(path), "app", path, app=app)
+
+
 def start_from(studio: Studio, slug: str, title: str, name: str) -> Path:
     source = template_folder(studio, name)
     script = studio.create(slug, title) / "script"
     shutil.copytree(source, script, dirs_exist_ok=True, ignore=shutil.ignore_patterns("template.json"))
+    if source.parent == BUILT_IN:
+        for path in sorted((script / "media").glob("*")):
+            keep_ours(studio, path, f"the template {name}")
     return script / "film.json"
 
 
@@ -238,6 +249,8 @@ def begin(studio: Studio, slug: str, title: str, shape: str = "vertical", kind: 
     elif style:
         path = studio.start(slug, title, shape, kind, empty, styles.starter(style, title, shape, kind))
         styles.copy_media(style, style_folder(studio, folder), path.parent)
+        for name in styles.media_of(style):
+            keep_ours(studio, path.parent / name, f"the style of {folder}")
     else:
         path = studio.start(slug, title, shape, kind, empty)
     if folder:

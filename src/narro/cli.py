@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import bank
+from . import bank, trace
 from .config import ConfigError, load
 from .film import RATES
 from .store import SLUG, Refused, Studio, new_id, now
@@ -97,6 +97,30 @@ def clock(seconds: float) -> str:
     return f"{int(seconds // 60)}:{seconds % 60:05.2f}"
 
 
+def as_typed(slug: str) -> str:
+    """This very command, to make the same thing again for whichever film holds the record."""
+    verb, *words = sys.argv[1:]
+    words[words.index(slug)] = "{video}"
+    return shlex.join(["narro", verb, *words]).replace("'{video}'", "{video}", 1)
+
+
+def print_sources(studio: Studio, slug: str, note: dict) -> None:
+    """The record of what the person points at, or, when no layer is named, of what stood on the picture then."""
+    then = {source["id"] for source in note.get("sources", [])}
+    live = set()
+    for entry in trace.entries(studio, slug, note["v"]):
+        record = entry["record"]
+        if note.get("layer") and entry["layer"] == note["layer"]:
+            print("\n".join(trace.tell(entry, "  ")))
+            live.add(record["id"] if record else None)
+        elif not note.get("layer") and record and entry["start"] is not None and note["frame"] is not None and not entry["hidden"]:
+            if entry["start"] <= note["frame"] / studio.version(slug, note["v"])["fps"] < entry["end"]:
+                print(f"  shown then: {entry['layer']}, {entry['file'] or 'drawn by the layer'}, {trace.made_by(record)}")
+    for source in note.get("sources", []):
+        if source["id"] not in live:
+            print(f"  when they wrote this it was {trace.made_by(source)}")
+
+
 def print_notes(settings: dict, studio: Studio, slug: str, everything: bool) -> None:
     from . import render as engine
     with studio.talk(slug) as talk:
@@ -137,6 +161,7 @@ def print_notes(settings: dict, studio: Studio, slug: str, everything: bool) -> 
             near = engine.close_up(picture, note.get("region"), note.get("point"))
             if near:
                 print(f"  what they point at: {near}")
+        print_sources(studio, slug, note)
         print(f"  {note['text']}")
         for file in note.get("files", []):
             print(f"  attached: {studio.attachment(slug, file['file'])}")
@@ -214,6 +239,11 @@ def doctor(settings: dict) -> None:
         raise Refused("Correct the missing paths in the config.")
 
 
+def takes_source(verb) -> None:
+    verb.add_argument("--script", help="the script that made it; a copy goes into the film's folder")
+    verb.add_argument("--data", nargs="+", action="extend", default=[], metavar="FILE", help="the files it is drawn from; a file of up to 5 MB is copied into the film's folder, a larger one stays where it is and is known by name and sha256")
+
+
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="narro", description=__doc__)
     verbs = top.add_subparsers(dest="verb", required=True)
@@ -284,6 +314,7 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("--fade", type=float, default=0, help="seconds one folder fades into the next, within its rest")
     verb.add_argument("--crop", help="the part to keep, before any turn: 1080x1080 around the middle, or 1080x1080+60+0 from the top left")
     verb.add_argument("--turn", choices=["left", "right"], help="a quarter turn of the finished picture")
+    takes_source(verb)
     verb = verbs.add_parser("beats", help="the beats of the film's music, and how far each scene and layer begins from the nearest strong one")
     verb.add_argument("slug")
     verb.add_argument("--snap", action="store_true", help="move each scene's start to the nearest strong beat; without --write it only says what would change")
@@ -314,6 +345,25 @@ def parser() -> argparse.ArgumentParser:
     goes.add_argument("folder", nargs="?", help="left out, the library itself")
     does.add_parser("path", help="where a file is on this Mac").add_argument("file")
     does.add_parser("drop", help="put a file of the library in the studio's bin").add_argument("file")
+    verb = verbs.add_parser("add", help="give a video a file from anywhere, with the script and the data it was made from, and print the src for its layer; done again after a redraw, it goes in place of the one before")
+    verb.add_argument("slug")
+    verb.add_argument("file", nargs="?", help="a picture, clip, sound or font; one that is in the video's media folder already stays there")
+    verb.add_argument("--layer", help="in place of a file: a layer that draws itself, such as html, or words that come from data")
+    takes_source(verb)
+    verb.add_argument("--command", help="the command that makes it again, as it is run from this folder")
+    verb.add_argument("--app", help="the program it came from, such as folio or canvae")
+    verb.add_argument("--item", help="what it is there, such as talk/s004/fig:a or board/page/card")
+    verb.add_argument("--address", help="the web address it was fetched from")
+    verb.add_argument("--title", help="what it shows, in words to find it by")
+    verb = verbs.add_parser("trace", help="what made each picture, clip and sound of a film, the line that makes it again, and what has changed since")
+    verb.add_argument("video", help="a video's name, or name@3 for version 3")
+    verb.add_argument("layer", nargs="?", help="a layer's id, or a file such as media/chart.png; left out, all of them")
+    verb.add_argument("--json", action="store_true")
+    verb = verbs.add_parser("find", help="where a number, words, a data file or a script is, over all films: the layer and the seconds it is shown")
+    verb.add_argument("words", nargs="+", help="all of them have to be met; 0.674 also finds a 0.67412 that rounds to it")
+    verb.add_argument("--in", dest="slug", help="only this video")
+    verb.add_argument("--most", type=int, default=20, help="answers to print")
+    verb.add_argument("--json", action="store_true")
     verb = verbs.add_parser("taste", help="what the person likes and avoids; read it before making anything")
     does = verb.add_subparsers(dest="does")
     keep = does.add_parser("add")
@@ -328,6 +378,7 @@ def parser() -> argparse.ArgumentParser:
     verb.add_argument("--style", help="bright, calm, lofi, drive, bold or playful")
     verb.add_argument("--take", type=int, default=1, help="another number, another tune")
     verb.add_argument("--file", help="a track to use instead")
+    verb.add_argument("--address", help="with --file, the web address the track came from")
     verb.add_argument("--from", dest="begin", type=float, default=0, help="seconds into the track to start at")
     verb.add_argument("--level", type=float, default=0, help="decibels louder or softer")
     verb.add_argument("--write", action="store_true", help="write every section out, to change its chords, layers and melody")
@@ -362,6 +413,7 @@ def parser() -> argparse.ArgumentParser:
     verb = verbs.add_parser("notes", help="the person's open notes, each with its frame as a picture")
     verb.add_argument("slug")
     verb.add_argument("--all", action="store_true")
+    verb.add_argument("--context", action="store_true", help="first the film itself, for an agent that joins it: scenes, what is shown when, the data behind it, versions, and what was asked before")
     verb = verbs.add_parser("reply", help="answer a note")
     verb.add_argument("slug")
     verb.add_argument("note")
@@ -396,6 +448,10 @@ def set_music(args, settings: dict, studio: Studio) -> None:
         target = script / "music" / source.name
         if source.resolve() != target.resolve():
             target.write_bytes(source.read_bytes())
+        if args.address:
+            trace.keep(studio, trace.place_of(target), "address", target, was=source, address=trace.clean_address(args.address))
+        else:
+            trace.carry(studio, source, target)
         score = {
             "file": f"music/{source.name}",
             "start": args.begin,
@@ -584,7 +640,7 @@ def tell_media(args, settings: dict, studio: Studio) -> None:
             if args.kind and each["kind"] != args.kind or not all(word.casefold() in about for word in args.words):
                 continue
             shown += 1
-            print(f"{each['id']}  {each['kind']}, {size_of(each['bytes'])}")
+            print(f"{each['id']}  {each['kind']}, {trace.size_of(each['bytes'])}")
         if not shown:
             print("Nothing like that. `narro media list --all` shows also what the videos gave and are made of." if not args.all else "Nothing like that.")
         return
@@ -608,12 +664,95 @@ def tell_media(args, settings: dict, studio: Studio) -> None:
     tell(settings, {"type": "media"})
 
 
-def size_of(count: int) -> str:
-    for unit in ("B", "KB", "MB"):
-        if count < 1000:
-            return f"{count:.0f} {unit}"
-        count /= 1000
-    return f"{count:.1f} GB"
+def add_source(args, settings: dict, studio: Studio) -> None:
+    """A file, or a layer that draws itself, with what made it."""
+    from . import media
+    if bool(args.file) == bool(args.layer):
+        raise Refused("Name a file to take in, or with --layer a layer that draws itself.")
+    if args.item and not args.app:
+        raise Refused("--item goes with --app, the program it is in.")
+    app = {
+        "name": args.app,
+        "item": trace.travelling(args.item or "", Path.cwd(), {}),
+    }
+    made = {
+        "script": args.script,
+        "data": args.data,
+        "command": args.command,
+        "app": app if args.app else None,
+        "address": trace.clean_address(args.address) if args.address else None,
+        "title": args.title,
+    }
+    if args.file:
+        path, record = media.take(studio, args.slug, Path(args.file), **made)
+        place = trace.place_of(path)
+        print(f"media/{path.name}")
+    else:
+        film = studio.film(args.slug)
+        layer = None
+        for each in film["layers"] if film else []:
+            if each["id"] == args.layer:
+                layer = each
+        if not layer:
+            raise Refused(f"There is no layer {args.layer} in {args.slug}. `narro check {args.slug}` lists the layers.")
+        if not (args.script or args.data or args.app or args.address):
+            raise Refused("Say what the layer comes from: --script, --data, --app or --address.")
+        place = trace.place_of_layer(studio.folder(args.slug) / "script", args.layer)
+        kind = "script" if args.script else "app" if args.app else "address" if args.address else "data"
+        record = trace.keep(studio, place, kind, layer=layer, **made)
+        print(f"layer {args.layer}")
+    print(trace.made_by(record))
+    if record.get("kept"):
+        print(f"kept with the film: {', '.join(record['kept'].values())}")
+    for name in trace.home_named_in(place, record):
+        print(f"{name} names your home folder, and its copy goes where the film goes.")
+    if record["kind"] == "script" and not record.get("command"):
+        print("No command is recorded, so nothing can say how to make it again: --command \"python chart.py\"")
+    if record["kind"] in trace.UNTRACED:
+        print("Untraced: give --script and --data, or --app, or --address.")
+    changed(settings, args.slug)
+
+
+def tell_trace(args, studio: Studio) -> None:
+    slug, _, number = args.video.partition("@")
+    if number and not number.isdigit():
+        raise Refused(f"{args.video}: a version is a number, as in {slug}@3.")
+    if number:
+        studio.version(slug, int(number))
+    found = trace.entries(studio, slug, int(number) if number else None)
+    if args.layer:
+        found = [entry for entry in found if args.layer in {entry["layer"], entry["file"]}]
+        film = trace.film_of(studio, slug, int(number) if number else None)
+        layers = {layer["id"] for layer in film["layers"]} if film else set()
+        if not found and args.layer in layers:
+            raise Refused(f"{args.layer} shows no file, and nothing says what its content comes from. `narro add {slug} --layer {args.layer} --data FILE` keeps it.")
+        if not found:
+            raise Refused(f"There is no layer or file {args.layer} in {args.video}. `narro trace {args.video}` lists them.")
+    if args.json:
+        print(json.dumps(found, indent=1, ensure_ascii=False))
+        return
+    for entry in found:
+        print("\n".join(trace.tell(entry)))
+    if not found:
+        print("No layer shows a file, and none has a record of its own.")
+
+
+def tell_found(args, studio: Studio) -> None:
+    from . import find
+    found = find.look(studio, args.words, args.slug)
+    if args.json:
+        answer = {
+            "found": found[: args.most],
+            "more": max(0, len(found) - args.most),
+        }
+        print(json.dumps(answer, indent=1, ensure_ascii=False))
+        return
+    for hit in found[: args.most]:
+        print(find.tell(hit))
+    if len(found) > args.most:
+        print(f"{len(found) - args.most} more: --most {len(found)}, or another word.")
+    if not found:
+        print("Nothing like that.")
 
 
 def run(args, settings: dict) -> None:
@@ -673,6 +812,12 @@ def run(args, settings: dict) -> None:
         tell(settings, {"type": "library"})
     elif args.verb == "media":
         tell_media(args, settings, studio)
+    elif args.verb == "add":
+        add_source(args, settings, studio)
+    elif args.verb == "trace":
+        tell_trace(args, studio)
+    elif args.verb == "find":
+        tell_found(args, studio)
     elif args.verb == "style":
         from . import library
         if args.does == "list":
@@ -702,11 +847,15 @@ def run(args, settings: dict) -> None:
             made = demo.play(settings, steps, media, take, (int(width), int(height)))
         try:
             layer = studio.fill_screen(args.slug, made, into, args.at, args.captions, was)
+            opens, pages = demo.opened(steps)
+            clip = media / Path(made["src"]).name
+            trace.keep(studio, trace.place_of(clip), "steps", clip, script=args.steps, data=pages, command=as_typed(args.slug), opens=opens)
         finally:
             used = engine.named_media(studio.film(args.slug))
             for take in media.glob(f"{name}*.mp4"):
                 if f"media/{take.name}" not in used:
                     take.unlink()
+                    trace.forget(take)
         print(f"{layer['id']}: {layer['start']:g} to {layer['end']:g} s, {len(layer['clicks'])} clicks, {len(layer['zooms'])} zooms")
         if made.get("says"):
             print(made["says"])
@@ -715,9 +864,14 @@ def run(args, settings: dict) -> None:
             raise Refused("A clip's name is lower-case letters, digits and hyphens, without .mp4.")
         media = studio.folder(args.slug) / "script" / "media"
         media.mkdir(exist_ok=True)
-        from .clip import join_pictures
+        from .clip import join_pictures, numbered
         says = join_pictures(settings, args.folder, args.fps, media / f"{args.name}.mp4", args.crop, args.turn, alongs=args.along, seconds=args.seconds, soft=args.soft, rest=args.rest, hold=args.hold, fade=args.fade)
-        print(media / f"{args.name}.mp4", *says, sep="\n")
+        clip = media / f"{args.name}.mp4"
+        pictures = []
+        for folder in args.folder:
+            pictures.append(f"{len(numbered(folder))} pictures of {folder.resolve().name}")
+        trace.keep(studio, trace.place_of(clip), "script" if args.script else "pictures", clip, script=args.script, data=[*args.data, *args.along], command=as_typed(args.slug), pictures=", ".join(pictures))
+        print(clip, *says, sep="\n")
     elif args.verb == "beats":
         tell_beats(args, settings, studio)
     elif args.verb == "scene":
@@ -750,6 +904,8 @@ def run(args, settings: dict) -> None:
             print(f"  {layer['start']:6.2f} to {layer['end']:.2f}  {layer['type']:8} {layer['id']}{'  hidden' if layer.get('hidden') else ''}{'  past the end' if layer['start'] >= film['duration'] else ''}")
         if score and "bpm" in score:
             print(f"music: {score['style']}, {score['bpm']:g} bpm, {score['key']}, a beat every {60 / score['bpm']:.3f} s")
+        for line in trace.notes(args.slug, trace.entries(studio, args.slug)):
+            print(line)
         from . import library, styles
         try:
             style = library.style_for(studio, args.slug)
@@ -783,6 +939,7 @@ def run(args, settings: dict) -> None:
         name = f"voice-{new_id()[:6]}"
         spoken = media / f"{name}.{'mp3' if chosen.startswith('eleven:') else 'wav'}"
         lines = voices.speak(settings, args.text, chosen, spoken)
+        trace.keep(studio, trace.place_of(spoken), "voice", spoken, voice=chosen, words=args.text)
         length = engine.media_facts(settings, spoken)["duration"]
         film = studio.film(args.slug)
         layer = {
@@ -862,6 +1019,9 @@ def run(args, settings: dict) -> None:
                 pictures = list(zip(moments, engine.glimpse(settings, studio, args.slug, moments, Path(temporary))))
             print(engine.sheet(pictures, target))
     elif args.verb == "notes":
+        if args.context:
+            from . import find
+            print(find.tell_film(studio, args.slug))
         print_notes(settings, studio, args.slug, args.all)
         tell_kept_taste(studio)
     elif args.verb == "reply":
