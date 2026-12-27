@@ -65,7 +65,7 @@ def why_whole(film: dict, folder: Path) -> str:
 def maker_digest(settings: dict, folder: Path, draft: bool) -> str:
     """What draws and encodes: the engine and its settings, the browser, ffmpeg, and the files every page loads."""
     digest = hashlib.sha256(" ".join([platform.platform(), *engine.engine_options(draft, True)]).encode())
-    for path in (Path(settings["engine"]) / "package-lock.json", Path(settings["chrome"]), Path(engine.tool(settings, "ffmpeg")), folder / "stage.js", folder / "gsap.min.js", folder / "inter.woff2"):
+    for path in (Path(settings["engine"]) / "package-lock.json", Path(engine.browser(settings)), Path(engine.tool(settings, "ffmpeg")), folder / "stage.js", folder / "gsap.min.js", folder / "inter.woff2"):
         digest.update(file_digest(path).encode())
     return digest.hexdigest()
 

@@ -10,7 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from narro import render
 from narro.config import load
-from narro.store import Refused
+from narro.store import Refused, Studio
 from test_edit import open_browser
 
 
@@ -66,3 +66,8 @@ def test_a_browser_that_does_not_come_is_told_in_words(tmp_path, monkeypatch):
         render.get_browser(settings)
     with pytest.raises(render.NoBrowser):
         render.browser(settings)
+    studio = Studio(tmp_path / "studio")
+    studio.start("clip", "Clip", "wide")
+    with pytest.raises(render.NoBrowser, match="`narro setup` gets it"):
+        render.render(settings, studio, "clip", "First")
+    assert studio.versions("clip") == []

@@ -18,6 +18,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import render
 from .record import HOLD_SECONDS, JOIN_SECONDS, LARGEST_ZOOM, LEAD_SECONDS, ROOM, SMALLEST_ZOOM
 from .render import BT709, tool
 from .store import SLUG, Refused
@@ -789,7 +790,7 @@ def play(settings: dict, steps: list, folder: Path, name: str, size=(1280, 800),
     served = {}
     try:
         with sync_playwright() as driver:
-            browser = driver.chromium.launch(executable_path=settings["chrome"], args=[f"--force-device-scale-factor={scale}", "--disable-smooth-scrolling", *GPU])
+            browser = driver.chromium.launch(executable_path=render.browser(settings), args=[f"--force-device-scale-factor={scale}", "--disable-smooth-scrolling", *GPU])
             try:
                 viewport = {
                     "width": size[0],

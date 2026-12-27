@@ -107,13 +107,17 @@ fn own_narro(app: &AppHandle, home: &Path) -> Result<Narro, String> {
         "engine": parts.join("engine"),
         "node_bin": parts.join("node").join("bin"),
         "ffmpeg_bin": parts.join("ffmpeg"),
-        "recorder": inside.join("narro recorder.app"),
         "chrome": chrome,
         "open_command": open,
         "reveal_command": reveal,
     });
     for (name, place) in places.as_object().unwrap() {
         settings.insert(name.clone(), place.clone());
+    }
+    if cfg!(target_os = "macos") {
+        settings.insert("recorder".into(), serde_json::json!(inside.join("narro recorder.app")));
+    } else {
+        settings.remove("recorder");
     }
     let studio = PathBuf::from(settings["studio"].as_str().unwrap_or_default());
     let write = || -> std::io::Result<()> {

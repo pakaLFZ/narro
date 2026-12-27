@@ -39,13 +39,16 @@ Remove-Item $made -Recurse -Force
 Remove-Item "$to\python\Scripts" -Recurse -Force
 Remove-Item "$to\python\Lib\site-packages\narro-*.dist-info\direct_url.json"
 Get-ChildItem "$to\python\Lib\site-packages" -Recurse -Directory -Filter tests | Remove-Item -Recurse -Force
+Get-ChildItem "$to\python" -Recurse -File -Include *.pyi, *.h, *.lib, *.pdb | Remove-Item -Force
 Get-ChildItem "$to\python" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 Run "$to\python\python.exe" -m compileall -q --invalidation-mode unchecked-hash -s $to "$to\python\Lib"
 
 Copy-Item (Get-Command node.exe).Source "$to\node\bin\node.exe"
 Copy-Item "$root\toolchain\ffmpeg\ffmpeg.exe", "$root\toolchain\ffmpeg\ffprobe.exe" "$to\ffmpeg"
 Copy-Item "$root\toolchain\engine" "$to\engine" -Recurse
-Get-ChildItem "$to\engine\node_modules" -Recurse -File -Include *.map, *.d.ts, *.d.mts, *.d.cts | Remove-Item -Force
+# Node reads neither maps nor TypeScript. HyperFrames keeps its own, as it may read them. The readmes stay: some packages have their licence only there.
+Get-ChildItem "$to\engine\node_modules" -Recurse -File -Include *.map | Remove-Item -Force
+Get-ChildItem "$to\engine\node_modules" -Directory | Where-Object Name -ne "hyperframes" | Get-ChildItem -Recurse -File -Include *.ts, *.mts, *.cts | Remove-Item -Force
 Copy-Item "$root\skills\narro" "$to\skill" -Recurse
 Copy-Item "$here\narro.cmd" "$to\bin"
 
@@ -54,9 +57,8 @@ Copy-Item "$here\licences\GPL-3.0.txt", "$here\licences\Node.txt" "$to\licences"
 Copy-Item "$root\LICENSE" "$to\licences\narro.txt"
 Copy-Item "$to\python\LICENSE.txt" "$to\licences\Python.txt"
 & "$to\ffmpeg\ffmpeg.exe" -version | Set-Content "$to\licences\ffmpeg-build.txt"
-$texts = @(Get-Item "$to\licences\README.txt") + @(Get-ChildItem "$to\licences" -Exclude README.txt) + @(Get-ChildItem "$to\engine\node_modules", "$to\python\Lib\site-packages" -Recurse -File | Where-Object { $_.Name -match "^(licen[cs]e|copying|notice)" })
-$notices = foreach ($text in $texts) { "==== $($text.FullName.Substring($to.Length + 1))", (Get-Content $text.FullName -Raw -Encoding UTF8), "" }
-$notices | Set-Content "$app\NOTICES.txt" -Encoding UTF8
+Run "$to\node\bin\node.exe" "$here\notices.mjs" $to "$to\NOTICES.txt"
+Copy-Item "$to\NOTICES.txt" $app
 
 Push-Location $here
 try {
@@ -69,7 +71,6 @@ try {
 Copy-Item "$here\src-tauri\target\release\narro.exe" $app
 
 $one = Join-Path $out "narro-$version-windows-portable.exe"
-Copy-Item "$app\NOTICES.txt" $to
 $longest = Get-ChildItem $app -Recurse | ForEach-Object { $_.FullName.Length - $out.Length } | Sort-Object -Descending | Select-Object -First 1
 "$([math]::Round((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB, the longest path $longest letters"
 Run bun "$here\pack-exe.ts" "$app\narro.exe" $to $one
