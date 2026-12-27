@@ -48,7 +48,12 @@ Copy-Item "$root\toolchain\ffmpeg\ffmpeg.exe", "$root\toolchain\ffmpeg\ffprobe.e
 Copy-Item "$root\toolchain\engine" "$to\engine" -Recurse
 # Node reads neither maps nor TypeScript. HyperFrames keeps its own, as it may read them. The readmes stay: some packages have their licence only there.
 Get-ChildItem "$to\engine\node_modules" -Recurse -File -Include *.map | Remove-Item -Force
-Get-ChildItem "$to\engine\node_modules" -Directory | Where-Object Name -ne "hyperframes" | Get-ChildItem -Recurse -File -Include *.ts, *.mts, *.cts | Remove-Item -Force
+# Not with -Include after a pipe: Windows PowerShell 5.1 ignores it there, and every file would go.
+Get-ChildItem "$to\engine\node_modules" -Recurse -File | Where-Object { $_.Extension -in ".ts", ".mts", ".cts" -and $_.FullName -notlike "$to\engine\node_modules\hyperframes\*" } | Remove-Item -Force
+foreach ($name in (Get-Content "$to\engine\package-lock.json" -Raw | & "$to\node\bin\node.exe" -e "for (const [path, one] of Object.entries(JSON.parse(require('fs').readFileSync(0, 'utf8')).packages)) if (path && !one.optional && !one.dev) console.log(path)")) {
+    if (-not (Test-Path "$to\engine\$name\package.json")) { throw "$name is not whole in the packed engine." }
+}
+Run "$to\node\bin\node.exe" "$to\engine\node_modules\hyperframes\bin\hyperframes.mjs" --version
 Copy-Item "$root\skills\narro" "$to\skill" -Recurse
 Copy-Item "$here\narro.cmd" "$to\bin"
 
