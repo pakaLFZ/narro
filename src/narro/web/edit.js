@@ -1,5 +1,5 @@
 /* The picture being worked on: played with its sound, and changed by hand on the frame. */
-import { $, api, el, iconButton, openMenu, post, toast, within } from "./ui.js";
+import { $, api, el, fitRow, iconButton, openMenu, post, tight, toast, within } from "./ui.js";
 import { chooseMedia } from "./media.js";
 import { drawInk, setTool, toolButtons, undoMark, writing } from "./comment.js";
 import { canRedo, canUndo, change, desk, freeId, gesture, isPoster, layerOf, onChange, pick, pickedLayers, redo, settle, short, tell, toFrame, undo, upload, valued } from "./film.js";
@@ -1188,7 +1188,7 @@ export function addKeys(layer, names) {
 export function drawTools() {
   const hair = () => el("i", { class: "hair" });
   const guidesOn = document.body.dataset.guides === "on";
-  const wide = innerWidth >= 900;
+  const wide = !tight.matches;
   const [arrow, eraser] = toolButtons(["arrow", "eraser"]);
   drawInk();
   $("tools").replaceChildren(...toolButtons(["cursor", "region", "pen", "box"]),
@@ -1196,11 +1196,12 @@ export function drawTools() {
     arrow,
     iconButton("shapes", "Add a shape, picture, captions, cursor or recording", (event) => openAdds(event.currentTarget)),
     eraser,
-    iconButton("undo", "Undo (⌘Z)", () => undoMark() || undo(), { disabled: !canUndo() && !writing(), "data-tool-button": "" }),
+    iconButton("undo", "Undo (⌘Z)", () => undoMark() || undo(), { disabled: !canUndo() && !writing(), "data-tool-button": "undo" }),
     wide ? iconButton("redo", "Redo (⇧⌘Z)", redo, { disabled: !canRedo() }) : "",
     ...(wide ? [hair(),
       iconButton("frame", "Room the apps leave free", toggleGuides, { "aria-pressed": guidesOn }),
       iconButton("magnet", "Snap (N)", toggleSnap, { "aria-pressed": desk.snapping })] : []));
+  fitRow();
 }
 function openAdds(anchor) {
   const poster = isPoster();

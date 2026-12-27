@@ -85,6 +85,25 @@ const ICONS = {
 };
 
 export const $ = (id) => document.getElementById(id);
+export const WINDOWS = navigator.userAgent.includes("Windows");
+/* Whether the top row lacks room for all its buttons; in the app the window's own buttons, or the traffic lights, take some of it. */
+export const tight = matchMedia(`(width < ${window.__TAURI_INTERNALS__ ? (WINDOWS ? 1060 : 990) : 920}px)`);
+/* What a tight row still has no room for folds into "...", from the right; the first five tools and Copy stay. */
+const FOLDS = ["undo", "eraser", "arrow"];
+export const foldedTools = () => [...$("tools").querySelectorAll("[data-tool-button][hidden]")];
+export function fitRow() {
+  const [left, tools, right] = ["left-tools", "tools", "right-tools"].map($);
+  if (!tools.firstElementChild || !right.firstElementChild) return;
+  for (const node of foldedTools()) node.hidden = false;
+  if (!tight.matches) return;
+  const edge = (group, side, end) => group[end].getBoundingClientRect()[side];
+  const touches = () => edge(left, "right", "lastElementChild") > edge(tools, "left", "firstElementChild") - 4 || edge(tools, "right", "lastElementChild") > edge(right, "left", "firstElementChild") - 4 || edge(right, "right", "lastElementChild") > innerWidth - (parseFloat(getComputedStyle(right).paddingRight) || 0) - 4;
+  for (const name of FOLDS) {
+    if (!touches()) return;
+    const node = tools.querySelector(`[data-tool-button="${name}"]`);
+    if (node) node.hidden = true;
+  }
+}
 const base = new URL(document.baseURI);
 export const api = (path) => new URL(path, base).href;
 export const within = (value, low, high) => Math.min(high, Math.max(low, value));

@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-from test_edit import box_of, drag, on_frame, open_film, shot
+from test_edit import box_of, drag, on_frame, open_browser, open_film, shot
 
 
 def beside(bar, spot):
@@ -127,4 +127,52 @@ def test_the_shared_tools(desk):
         picture = re.search(r"with their drawing: (.+)", told).group(1)
         found = Image.open(picture).convert("RGB").getcolors(1 << 24)
         assert any(sum(abs(one - other) for one, other in zip(colour, (0x30, 0xA4, 0x6C))) < 12 for count, colour in found)
+        browser.close()
+
+
+@pytest.mark.parametrize("window", ["browser", "mac", "windows"])
+def test_the_row_fits(desk, window):
+    """From the smallest window on, no two buttons touch. The five tools and Copy are always there; what folds is in "..." and works from there."""
+    settings, studio, url, narro, wait = desk
+    narro("new", "clip", "--title", "Clip")
+    narro("render", "clip", "--summary", "First", "--draft")
+    agents = {
+        "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140.0.0.0",
+        "mac": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15",
+        "windows": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0.0.0 Edg/140.0.0.0",
+    }
+    with sync_playwright() as driver:
+        browser = open_browser(driver, settings)
+        page = browser.new_page(user_agent=agents[window], viewport={"width": 1440, "height": 700})
+        page.set_default_timeout(6000)
+        if window != "browser":
+            page.add_init_script("window.__TAURI_INTERNALS__ = { invoke: async () => false };")
+        page.goto(url + "v/clip")
+        page.wait_for_function("document.getElementById('film').contentDocument?.querySelector('[data-layer]')")
+        if window == "windows":
+            # The room of the window's own three buttons, which the page draws on Windows.
+            page.add_style_tag(content=":root { --lights: 8px !important; } #left-tools { margin-right: 0 !important; } #right-tools { padding-right: 138px !important; } #top { gap: 6px !important; }")
+        end = 138 if window == "windows" else 0
+        for mode in ("Edit", "Review"):
+            if mode == "Review":
+                page.set_viewport_size({"width": 1440, "height": 700})
+                page.get_by_role("button", name="Mode: Edit").click()
+                page.get_by_role("menuitem", name="Review").click()
+            for width in [*range(720, 1101, 20), 919, 989, 1059]:
+                page.set_viewport_size({"width": width, "height": 700})
+                page.wait_for_function("(width) => innerWidth === width", arg=width)
+                page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))")
+                boxes = page.locator("#top .group > :is(button, span):visible").evaluate_all("(all) => all.map((each) => { const box = each.getBoundingClientRect(); return [each.getAttribute('aria-label') ?? each.textContent, box.left, box.right]; })")
+                for left, right in zip(boxes, boxes[1:]):
+                    assert left[2] <= right[1] + 0.5, f"{mode} {width} {boxes}"
+                assert boxes[-1][2] <= width - end, (mode, width)
+                names = " ".join(box[0].split(" ")[0] for box in boxes)
+                assert ("Select Region: Pen Box Text" if mode == "Edit" else "Select Region: Pen Box") in names and " Copy " in names, (mode, width, names)
+        page.set_viewport_size({"width": 720, "height": 480})
+        if window == "windows":
+            undo = page.locator("#tools [data-tool-button='undo']")
+            expect(undo).to_be_hidden()
+            page.get_by_role("button", name="More").click()
+            expect(page.get_by_role("menuitem", name=re.compile("^Undo"))).to_be_visible()
+        shot(page, f"row-{window}-720")
         browser.close()
