@@ -155,6 +155,12 @@ async fn open_editor(app: AppHandle) -> Result<Url, String> {
     Ok(url)
 }
 
+/// For the editor's own menu, as Windows has no menu bar for it.
+#[tauri::command]
+async fn agent_line() -> Result<String, String> {
+    agent_door::line("narro").ok_or_else(|| "The narro command is not ready yet. Try again in a moment.".into())
+}
+
 fn show(app: &AppHandle, url: &Url) -> Result<(), String> {
     *app.state::<Editor>().0.lock().unwrap() = Some(url.clone());
     let window = app.get_webview_window("main").ok_or("The window is gone.")?;
@@ -239,7 +245,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_opener::init())
         .manage(Editor(Arc::new(Mutex::new(None))))
-        .invoke_handler(tauri::generate_handler![open_editor])
+        .invoke_handler(tauri::generate_handler![open_editor, agent_line])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             agent_menu::add(app.handle(), "narro", 2)?;
