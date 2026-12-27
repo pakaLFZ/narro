@@ -1,5 +1,5 @@
 /* The page around the picture: the top row, the scenes, the notes, the list of videos, and the review of rendered versions. */
-import { $, WINDOWS, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, shutSheet, tight, toast, within, word } from "./ui.js";
+import { $, WINDOWS, api, clock, el, icon, iconButton, id, keep, openMenu, openSheet, post, read, row, shutSheet, toast, within, word } from "./ui.js";
 import { adopt, change, desk, enterFilm, isPoster, onChange, pending, pick, redo, short, tell, undo } from "./film.js";
 import { addScreen, boxesNow, addText, addFiles, copy, cutScene, drag, drawTools, duplicate, fit, hush, jump, mark, markHere, nudge, nudgeTime, pause, paste, play, removePicked, sceneCuts, seek, split, stageFor, takeOut, toggleGuides, toggleSnap, trimTo, type, addKeys, emptyStage, forgetPeaks } from "./edit.js";
 import { drawTracks, drawDockTop, dropKeyChoice, focusOn, fitAll, keyedOr, removeKey, rename, sortable, zoomBy } from "./tracks.js";
@@ -371,7 +371,6 @@ function markPanes() {
   for (const name of ["rail", "panel", "dock"]) document.body.classList.toggle(`no-${name}`, !paneOpen(name));
 }
 narrow.addEventListener("change", placePanes);
-tight.addEventListener("change", () => drawTop());
 
 /* A pane's inner edge is its grip; double-click puts the size back. The least and greatest heights are in the style sheet too, so a small window does not forget the height chosen in a large one. */
 const wideTo = (most) => () => Math.min(most, innerWidth * 0.4);
@@ -836,13 +835,18 @@ function onward(path) {
 }
 const wayButtons = () => [iconButton("go-back", "Back", () => history.back(), { disabled: wayAt() === 0 }), iconButton("go-on", "Forward", () => history.forward(), { disabled: wayAt() >= wayEnd() })];
 
-/* The words an agent needs to find this place: the video, the moment and the scene. */
+/* The words an agent needs to find this place: the video, the moment and the scene. The button is lit for a moment. */
+const COPIED_MS = 900;
+let copiedUntil = 0;
 async function copyPlace() {
   const found = scenesNow();
   const moment = railMoment();
   const index = found.scenes.findLastIndex((scene) => scene.start <= moment + 0.01);
   const text = isPoster() ? `narro ${slug} page ${index + 1}` : `narro ${slug}${mode === "review" ? `@${current.v}` : ""} at ${moment.toFixed(2)} s (${found.scenes[index]?.name ?? ""})`;
   await navigator.clipboard.writeText(text).catch(() => {});
+  copiedUntil = Date.now() + COPIED_MS;
+  $("copy")?.toggleAttribute("data-copied", true);
+  setTimeout(() => $("copy")?.toggleAttribute("data-copied", Date.now() < copiedUntil - 20), COPIED_MS);
   toast(`Copied ${text}`);
 }
 
@@ -941,7 +945,13 @@ for (const name of ["scene", "stage"]) $(name).addEventListener("click", (event)
 
 /* What the row has no room for in a narrow window. */
 function folded() {
-  const rows = [{ label: "All videos", pick: () => go("") }, { label: "Copy video and moment", pick: copyPlace }];
+  const rows = [{ label: "All videos", pick: () => go("") }];
+  if (row.folds > 1) {
+    if (wayAt() > 0) rows.push({ label: "Back", pick: () => history.back() });
+    if (wayAt() < wayEnd()) rows.push({ label: "Forward", pick: () => history.forward() });
+    if (!isPoster()) rows.push({ label: paneOpen("dock") ? "Hide the timeline" : "Show the timeline", pick: () => setPane("dock", !paneOpen("dock")) });
+  }
+  if (row.folds > 2) rows.push({ label: paneOpen("rail") ? "Hide the scenes" : "Show the scenes", pick: () => setPane("rail", !paneOpen("rail")) });
   if (rendering === null) rows.push({ label: "Export", pick: exportNow });
   rows.push({ label: waiting() ? `Comments, ${waiting()} answered` : "Comments", pick: askClaude });
   rows.push({ label: `Theme: ${THEMES[theme()].label}`, pick: () => setTheme({ light: "dark", dark: "system", system: "light" }[theme()]) });
@@ -958,7 +968,31 @@ const versionButton = (label) => word(label, (event) => openMenu(event.currentTa
   draw();
 } }))), { menu: true });
 
+const MOST_FOLDS = 3;
+const LEAST_GAP = 4;
+/* No group of the row lies under the next, and the last one ends before the window's own buttons. */
+function rowFits() {
+  let end = 0;
+  for (const name of ["left-tools", "tools", "right-tools"]) {
+    const shown = [...$(name).children].filter((child) => child.getClientRects().length);
+    if (!shown.length) continue;
+    if (end && shown[0].getBoundingClientRect().left < end + LEAST_GAP) return false;
+    end = shown.at(-1).getBoundingClientRect().right;
+  }
+  return end <= innerWidth - ($("window-buttons").getClientRects().length ? $("window-buttons").offsetWidth : 0);
+}
 function drawTop() {
+  if (inCinema()) return layTop();
+  row.folds = 0;
+  layTop();
+  while (row.folds < MOST_FOLDS && !rowFits()) {
+    row.folds += 1;
+    layTop();
+  }
+}
+addEventListener("resize", drawTop);
+
+function layTop() {
   drawOpening();
   document.body.classList.toggle("at-home", !slug);
   $("home").hidden = Boolean(slug);
@@ -968,6 +1002,7 @@ function drawTop() {
     if (comments.tool !== "cursor") comments.setTool("cursor");
     $("strip").hidden = true;
     document.body.classList.remove("strip");
+    comments.drawInk();
     return;
   }
   const versions = state?.versions ?? [];
@@ -978,35 +1013,35 @@ function drawTop() {
   const review = mode === "review";
   const both = desk.film && versions.length;
   const approve = () => act({ kind: "approve", v: approved ? null : current.v });
-  $("left-tools").replaceChildren(...wayButtons(),
-    tight.matches ? "" : iconButton("home", "All videos", () => go("")),
-    iconButton("left", rail ? "Hide the scenes" : "Show the scenes", () => setPane("rail", !rail), { "aria-expanded": rail, "data-pane": "" }),
+  const scenes = iconButton("left", rail ? "Hide the scenes" : "Show the scenes", () => setPane("rail", !rail), { "aria-expanded": rail, "data-pane": "" });
+  $("left-tools").replaceChildren(...(row.folds > 1 ? [] : wayButtons()),
+    row.folds ? "" : iconButton("home", "All videos", () => go("")),
+    row.folds > 2 ? "" : scenes,
     iconButton(MODES[mode].icon, `Mode: ${MODES[mode].label}`, (event) => openMenu(event.currentTarget, Object.entries(MODES).map(([name, each]) => ({ label: each.label, about: each.about, on: name === mode, pick: () => setMode(name) }))), { disabled: !both }),
-    tight.matches ? "" : iconButton("copy", "Copy video and moment", copyPlace));
+    iconButton("copy", "Copy video and moment", copyPlace, { id: "copy", "data-copied": Date.now() < copiedUntil }));
   if (review) {
     const hair = () => el("i", { class: "hair" });
-    const [select, ...marks] = comments.toolButtons(["cursor", "region", "pen", "box", "arrow"]);
-    const [eraser] = comments.toolButtons(["eraser"]);
-    $("tools").replaceChildren(...(current ? [select, hair(), ...marks, hair(),
-      iconButton("undo", "Undo the last mark", comments.undoMark, { disabled: !comments.draft?.marks.length && !comments.draft?.region, "data-tool-button": "" }), eraser, hair(),
-      versionButton(tight.matches ? `v${current.v}` : `Version ${current.v}`),
-      tight.matches ? iconButton("check", approved ? "Approved" : "Approve", approve, { "aria-pressed": approved }) : word(approved ? "Approved" : "Approve", approve, { icon: approved ? "check" : undefined }),
+    comments.drawInk();
+    $("tools").replaceChildren(...(current ? [...comments.toolButtons(["cursor", "region", "pen", "box"]), hair(), ...comments.toolButtons(["arrow", "eraser"]),
+      iconButton("undo", "Undo the last mark", comments.undoMark, { disabled: !comments.draft?.marks.length && !comments.draft?.region, "data-tool-button": "" }), hair(),
+      versionButton(row.folds ? `v${current.v}` : `Version ${current.v}`),
+      row.folds ? iconButton("check", approved ? "Approved" : "Approve", approve, { "aria-pressed": approved }) : word(approved ? "Approved" : "Approve", approve, { icon: approved ? "check" : undefined }),
     ] : []));
   } else {
     drawTools();
   }
   $("right-tools").replaceChildren(
-    rendering !== null ? el("span", { class: "chip rendering", style: `--done:${rendering}%` }, `Rendering ${rendering}%`) : "",
-    recording ? el("button", { type: "button", class: "chip live", onclick: stopRecording }, recording.stopping ? "Finishing…" : `Stop recording ${clock(Math.floor((Date.now() - recording.since) / 1000), 1).slice(0, -3)}`) : "",
-    !review && versions.length && !tight.matches ? versionButton(`v${versions.at(-1).v}`) : "",
-    desk.film && !isPoster() && !tight.matches ? iconButton("film", "Render a version", startRender, { disabled: !stale() || rendering !== null }) : "",
-    isPoster() && !tight.matches ? iconButton("expand", "Show full screen (F)", () => cinema()) : "",
-    ...(tight.matches ? [iconButton("more", "More", (event) => openMenu(event.currentTarget, folded()), { id: "export", class: `icon ${waiting() ? "dot" : ""}` })] : [
+    rendering !== null ? el("span", { class: "chip rendering", style: `--done:${rendering}%` }, row.folds > 2 ? `${rendering}%` : `Rendering ${rendering}%`) : "",
+    recording ? el("button", { type: "button", class: "chip live", onclick: stopRecording }, recording.stopping ? "Finishing…" : `${row.folds > 2 ? "Stop" : "Stop recording"} ${clock(Math.floor((Date.now() - recording.since) / 1000), 1).slice(0, -3)}`) : "",
+    !review && versions.length && !row.folds ? versionButton(`v${versions.at(-1).v}`) : "",
+    desk.film && !isPoster() && !row.folds ? iconButton("film", "Render a version", startRender, { disabled: !stale() || rendering !== null }) : "",
+    isPoster() && !row.folds ? iconButton("expand", "Show full screen (F)", () => cinema()) : "",
+    ...(row.folds ? [iconButton("more", "More", (event) => openMenu(event.currentTarget, folded()), { id: "export", class: `icon ${waiting() ? "dot" : ""}` })] : [
       iconButton("download", "Export", exportNow, { disabled: rendering !== null || !(desk.film || current), id: "export" }),
       iconButton("inbox", "Comments", askClaude, { class: `icon ${waiting() ? "dot" : ""}` }),
       themeButton(),
     ]),
-    isPoster() ? "" : iconButton("bottom", dock ? "Hide the timeline (H)" : "Show the timeline (H)", () => setPane("dock", !dock), { "aria-expanded": dock, "data-pane": "" }),
+    isPoster() || row.folds > 1 ? "" : iconButton("bottom", dock ? "Hide the timeline (H)" : "Show the timeline (H)", () => setPane("dock", !dock), { "aria-expanded": dock, "data-pane": "" }),
     iconButton("right", panel ? "Hide the panel" : "Show the panel", () => setPane("panel", !panel), { "aria-expanded": panel, "data-pane": "" }));
 }
 
@@ -1073,7 +1108,7 @@ function drawTimeline() {
     const from = versionOf(note.v);
     const left = Math.min(1, note.frame / from.fps / current.duration);
     const width = note.end ? Math.min(1 - left, (note.end - note.frame) / from.fps / current.duration) : 0;
-    return el("button", { type: "button", class: `mark ${note.status} ${note.id === selected ? "on" : ""}`, style: `left:${left * 100}%;width:calc(${width * 100}% + 24px)`, "aria-label": `Note: ${note.text}`, onpointerdown: (event) => event.stopPropagation(), onclick: () => open(note) });
+    return el("button", { type: "button", class: `mark ${note.status} ${note.id === selected ? "on" : ""}`, style: `left:${left * 100}%;width:calc(${width * 100}% + 24px)`, "aria-label": `Note: ${note.text || "marked, without words"}`, onpointerdown: (event) => event.stopPropagation(), onclick: () => open(note) });
   }));
 }
 
@@ -1102,12 +1137,13 @@ function card(note) {
   }
   if (on && note.status === "done") acts.push(word("Reopen", stop(() => act({ kind: "status", note: note.id, status: "open" }))));
   if (on && note.by === "person" && !note.replies.length) acts.push(word("Delete", stop(() => act({ kind: "delete", note: note.id })), { kind: "quiet" }));
-  const bubble = (by, text, files) => [text ? el("div", { class: `say ${by === "agent" ? "theirs" : "mine"}` }, text) : null, files?.length ? el("div", { class: by === "agent" ? "theirs-files" : "mine-files" }, comments.pictures(files)) : null];
+  const bubble = (by, text, files) => [by === "agent" ? el("span", { class: "who" }, "Claude") : null, text ? el("div", { class: `say ${by === "agent" ? "theirs" : "mine"}` }, text) : null, files?.length ? el("div", { class: by === "agent" ? "theirs-files" : "mine-files" }, comments.pictures(files)) : null];
   return el("article", { class: `card ${note.status} ${on ? "on" : ""}`, tabindex: 0, onclick: (event) => !getSelection().toString() && !event.target.closest(".input-bar, .files") && open(note), onkeydown: (event) => event.key === "Enter" && event.target === event.currentTarget && open(note) },
     unread(note) ? el("span", { class: "corner bell", "aria-label": "New reply" }, icon("bell", 14)) : null,
     note.status === "done" ? null : iconButton("check", "Resolve", stop(() => { if (on) selected = null; act({ kind: "status", note: note.id, status: "done" }); }), { class: "icon corner resolve", "data-tip": undefined }),
     el("div", { class: "about" }, el("span", {}, where), note.layer ? el("span", {}, note.layer) : null, el("span", { class: "space" }), el("span", {}, status)),
     ...bubble(note.by, note.text, note.files),
+    note.text || note.files?.length ? null : el("div", { class: "say mine", role: "img", "aria-label": "Marked, without words" }, icon(note.drawing[0]?.type ?? "region", 14)),
     ...note.replies.flatMap((reply) => bubble(reply.by, reply.text, reply.files)),
     acts.length ? el("div", { class: "acts" }, ...acts) : null,
     on && note.status !== "done" ? comments.inputBar(answer, { name: "reply", label: "Reply", placeholder: "Message Claude", verb: "Send", done: () => sendReply(note) }) : null);
@@ -1509,7 +1545,11 @@ if (shell && WINDOWS) {
   drawMaximised();
 }
 /* In full screen the traffic lights are away, so the row begins at the edge. */
-const placeLights = () => shell && shell.invoke("plugin:window|is_fullscreen", { label: "main" }).then((full) => document.documentElement.toggleAttribute("data-full", full)).catch(() => {});
+const placeLights = () => shell && shell.invoke("plugin:window|is_fullscreen", { label: "main" }).then((full) => {
+  if (document.documentElement.hasAttribute("data-full") === Boolean(full)) return;
+  document.documentElement.toggleAttribute("data-full", full);
+  drawTop();
+}).catch(() => {});
 /* The window still says it is full screen while it shrinks, and sends no resize once it is not. */
 let settling = [];
 addEventListener("resize", () => {
