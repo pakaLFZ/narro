@@ -28,7 +28,8 @@ def test_the_shared_tools(desk):
         select = page.get_by_role("button", name="Select (V)")
 
         names = page.locator("#tools > *").evaluate_all("(all) => all.map((each) => (each.getAttribute('aria-label') ?? '|').split(/[ :]/)[0])")
-        assert names[:9] == ["Select", "Region", "Pen", "Box", "Text", "|", "Arrow", "Add", "Eraser"]
+        assert [name for name in names if name != "Redo"][:11] == ["Select", "|", "Region", "Pen", "Box", "Arrow", "|", "Undo", "Eraser", "|", "Add"], names
+        assert names[names.index("Add") + 1] == "Text"
 
         # Region: the input stays beside the pointer through the drag and rests where it lets go.
         page.keyboard.press("r")

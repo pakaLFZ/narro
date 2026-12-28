@@ -1184,20 +1184,20 @@ export function addKeys(layer, names) {
   change([{ do: "layer", id: layer.id, set }]);
 }
 
-/* The first five are the same in canvae, folio and narro; after the line, narro's own. */
+/* Choose, comment, take back, then make: the marks of a note stand together, apart from what goes into the film. */
 export function drawTools() {
   const hair = () => el("i", { class: "hair" });
   const guidesOn = document.body.dataset.guides === "on";
   const wide = !row.folds;
-  const [arrow, eraser] = toolButtons(["arrow", "eraser"]);
+  const [select, ...marks] = toolButtons(["cursor", "region", "pen", "box", "arrow"]);
+  const [eraser] = toolButtons(["eraser"]);
   drawInk();
-  $("tools").replaceChildren(...toolButtons(["cursor", "region", "pen", "box"]),
-    iconButton("text", "Text (T)", () => { setTool("cursor"); addText(); }, { "data-tool-button": "text" }), hair(),
-    arrow,
-    iconButton("shapes", "Add a shape, picture, captions, cursor or recording", (event) => openAdds(event.currentTarget)),
-    eraser,
+  $("tools").replaceChildren(select, hair(), ...marks, hair(),
     iconButton("undo", "Undo (⌘Z)", () => undoMark() || undo(), { disabled: !canUndo() && !writing(), "data-tool-button": "" }),
     wide ? iconButton("redo", "Redo (⇧⌘Z)", redo, { disabled: !canRedo() }) : "",
+    eraser, hair(),
+    iconButton("shapes", "Add a shape, picture, captions, cursor or recording", (event) => openAdds(event.currentTarget)),
+    iconButton("text", "Text (T)", () => { setTool("cursor"); addText(); }, { "data-tool-button": "text" }),
     ...(wide ? [hair(),
       iconButton("frame", "Room the apps leave free", toggleGuides, { "aria-pressed": guidesOn }),
       iconButton("magnet", "Snap (N)", toggleSnap, { "aria-pressed": desk.snapping })] : []));

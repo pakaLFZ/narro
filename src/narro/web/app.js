@@ -1022,8 +1022,10 @@ function layTop() {
   if (review) {
     const hair = () => el("i", { class: "hair" });
     comments.drawInk();
-    $("tools").replaceChildren(...(current ? [...comments.toolButtons(["cursor", "region", "pen", "box"]), hair(), ...comments.toolButtons(["arrow", "eraser"]),
-      iconButton("undo", "Undo the last mark", comments.undoMark, { disabled: !comments.draft?.marks.length && !comments.draft?.region, "data-tool-button": "" }), hair(),
+    const [select, ...marks] = comments.toolButtons(["cursor", "region", "pen", "box", "arrow"]);
+    const [eraser] = comments.toolButtons(["eraser"]);
+    $("tools").replaceChildren(...(current ? [select, hair(), ...marks, hair(),
+      iconButton("undo", "Undo the last mark", comments.undoMark, { disabled: !comments.draft?.marks.length && !comments.draft?.region, "data-tool-button": "" }), eraser, hair(),
       versionButton(row.folds ? `v${current.v}` : `Version ${current.v}`),
       row.folds ? iconButton("check", approved ? "Approved" : "Approve", approve, { "aria-pressed": approved }) : word(approved ? "Approved" : "Approve", approve, { icon: approved ? "check" : undefined }),
     ] : []));

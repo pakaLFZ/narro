@@ -319,15 +319,15 @@ Asked what narro lacks, the shared style was named first and the user picked it,
 
 "I also want the space button to be the escape thing as well. Like if the input bar is empty and I press space, that basically means exiting the thing"
 
-The first tools, the second row, the input and the conversations are the same in canvae, folio and narro. Their look comes from `src/narro/web/shared.js` and `shared.css`, copies of adnotae-ui's files that are not edited here. The tools stand in the top row, in Edit and in Review alike; Review has no Text, as nothing is added to a finished version.
+The second row, the input and the conversations look the same in canvae, folio and narro; the tools and their order are narro's own (user, 2026-12-28: "unify the theme not to break the features"). Their look comes from `src/narro/web/shared.js` and `shared.css`, copies of adnotae-ui's files that are not edited here. The tools stand in the top row, in Edit and in Review alike; Review has no Text, as nothing is added to a finished version.
 
 | Tool | Key | What it does |
 |---|---|---|
 | Select | V | choose, move and size layers; in Review, a click plays and pauses |
 | Region | R | a drag takes a box, a click takes the layer under it, or the point on blank space |
-| Pen, Box | P B | draw on the picture |
-| Text | T | adds words to the film, as before |
-| after the line: Arrow, add, Eraser | A, E | draw an arrow; add a shape, a picture and so on; touch a mark to remove it |
+| Pen, Box, Arrow | P B A | draw on the picture; the marks join the comment |
+| after a line: Undo, Redo, Eraser | E | take back; touch a mark to remove it |
+| after a line: add, Text | T | what goes into the film: a shape, a picture and so on; words |
 
 - The input stands 16 px right of the pointer and 14 px below it, on its other side at the edge of the free space. With Region it goes along through the drag and rests where the pointer lets go. With Pen, Box and Arrow it comes where the first mark ends and stays there for all marks of the comment; it moves only when a new one comes to lie under it. *(Superseded: it was out of sight during a drag, and stood at the side of the box or the marks.)*
 - With one of these tools on and the pointer on the picture, a letter goes into the input and chooses no other tool. Taking the last letter away lets the input go on with the pointer. Space in the empty input puts the tool down and keeps nothing, as Esc does; never while an input method composes.
