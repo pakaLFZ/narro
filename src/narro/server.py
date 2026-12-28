@@ -18,7 +18,7 @@ from . import film as films
 from . import comments, library, media, music, render, sound, stills, styles, voice
 from .clips import AT_ONCE, KINDS, LATER, Clips, clips_in, mark_of
 from .store import MAX_ATTACHMENT, Refused, Studio, clean_text
-from .system import WINDOWS, open_to_send
+from .system import WINDOWS, open_to_send, replace
 from .trace import keep, place_of
 
 WEB = Path(__file__).parent / "web"
@@ -53,9 +53,15 @@ def server_file(studio_root) -> Path:
 
 
 def keep_secret(studio_root, port: int) -> str:
+    """Keeps the secret of the last server, so that open pages find this one. The file appears whole: others read it meanwhile."""
     path = server_file(studio_root)
-    secret = json.loads(path.read_text())["secret"] if path.exists() else secrets.token_urlsafe(18)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        secret = json.loads(path.read_text())["secret"]
+    except (FileNotFoundError, ValueError):
+        secret = secrets.token_urlsafe(18)
+    part = path.with_name(f"{path.name}.{os.getpid()}.part")
+    part.unlink(missing_ok=True)
+    descriptor = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w") as file:
         json.dump({
             "secret": secret,
@@ -63,6 +69,7 @@ def keep_secret(studio_root, port: int) -> str:
             "pid": os.getpid(),
             "build": build_mark(),
         }, file)
+    replace(part, path)
     return secret
 
 

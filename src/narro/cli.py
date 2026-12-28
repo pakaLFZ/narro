@@ -22,8 +22,11 @@ BEATS_A_LINE = 12
 
 
 def kept_server(settings: dict) -> dict:
-    path = Path(settings["studio"]) / ".server.json"
-    return json.loads(path.read_text()) if path.exists() else {}
+    """What the server wrote about itself. Nothing while the file is missing, being put in its place, or was left half written."""
+    try:
+        return json.loads((Path(settings["studio"]) / ".server.json").read_text())
+    except (OSError, ValueError):
+        return {}
 
 
 def address(settings: dict):
