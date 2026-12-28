@@ -1,6 +1,6 @@
 [package]
 name = "narro-desktop"
-version = "0.2.1"
+version = "0.2.2"
 description = "narro in its own window"
 license = "Apache-2.0"
 edition = "2021"
